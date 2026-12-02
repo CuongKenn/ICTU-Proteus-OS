@@ -277,7 +277,7 @@ class PluginActionUseCase:
                 f"Payload vượt quá {_MAX_PAYLOAD_BYTES // 1024}KB."
             )
 
-        wf, _ = self._resolve_workflow(plugin_code, action)
+        wf, effective_action = self._resolve_workflow(plugin_code, action)
         if wf.trigger != "webhook":
             raise DSLInvalidParametersError(
                 f"Action '{action}' có trigger='{wf.trigger}' — "
@@ -287,6 +287,26 @@ class PluginActionUseCase:
 
         await self._require_active_installation(ctx, plugin_code)
         await self._require_action_permission(ctx, plugin_code, action, wf)
+
+        # Poka-Yoke guard (#902): chặn transition thiếu trường ngay trước khi gọi webhook
+        from app.core.use_cases.poka_yoke import enforce_transition_guard
+
+        try:
+            manifest = self.manifest_parser.parse(plugin_code)
+        except Exception:
+            manifest = None
+        enforce_transition_guard(
+            manifest,
+            table=str(payload.get("table") or ""),
+            current_record=(
+                payload.get("current_record")
+                if isinstance(payload.get("current_record"), dict)
+                else None
+            ),
+            update_payload=payload,
+            user_roles=ctx.roles,
+            action=effective_action,
+        )
         webhook_url = self._resolve_webhook_url(
             plugin_code, wf, tenant_id=ctx.tenant_id
         )
