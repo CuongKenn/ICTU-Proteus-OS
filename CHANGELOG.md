@@ -6,6 +6,9 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 
 ## [Unreleased] - Sắp tới
 
+### Changed
+- [digital-twin] Gỡ bỏ toàn bộ dữ liệu mẫu/Sandbox (`_build_ictu_campus_demo_entities`, `campus_seed_preview`, `buildCampusSandboxEntities`), `GET /api/v1/context/entities` chỉ đọc từ `context.entity_state` (trả `[]` kèm `empty_hint` và `schema_ready`), `GET /api/v1/context/entities/{id}` trả `404` khi chưa có dữ liệu; bổ sung endpoint nạp thực thể thật `POST /api/v1/context/entities`, `GET /api/v1/context/health` và script `deploy/scripts/seed_context_entities.sql` (Closes #925).
+
 ## [v1.1.0] - 2026-12-02
 
 ### Added

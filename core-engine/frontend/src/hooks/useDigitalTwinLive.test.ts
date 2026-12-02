@@ -79,6 +79,32 @@ describe("useDigitalTwinLive (#881)", () => {
     expect(result.current.total).toBe(1);
     expect(result.current.entities[0].type).toBe("Room");
     expect(result.current.entities[0].status_indicator).toBe("busy");
+    expect("isSandboxMode" in result.current).toBe(false);
+  });
+
+  it("returns empty entities without sandbox/mock fallback when entity_state is empty (#925)", async () => {
+    (api.get as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: {
+        tenant_id: "11111111-1111-4111-8111-111111111111",
+        source: "entity_state",
+        schema_ready: true,
+        empty_hint: "Chưa có thực thể số nào trong context.entity_state.",
+        total: 0,
+        entities: [],
+      },
+    });
+
+    const { result } = renderHook(() => useDigitalTwinLive());
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(result.current.entities).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(result.current.source).toBe("entity_state");
+    expect(result.current.schemaReady).toBe(true);
+    expect(result.current.emptyHint).toContain("context.entity_state");
   });
 
   it("tears down WS and resumes 4s live_poll immediately when Hasura subscription emits error (#881)", async () => {

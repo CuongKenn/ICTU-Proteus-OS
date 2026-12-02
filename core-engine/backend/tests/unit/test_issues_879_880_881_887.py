@@ -43,13 +43,8 @@ SDK_DIR = REPO_ROOT / "sdk"
 if str(SDK_DIR) not in sys.path:
     sys.path.insert(0, str(SDK_DIR))
 
-from proteus_sdk.cli import (  # noqa: E402
-    PROHIBITED_NGSI_COLUMNS as SDK_PROHIBITED_NGSI_COLUMNS,
-)
-from proteus_sdk.cli import (  # noqa: E402
-    init_plugin,
-    validate_plugin,
-)
+from proteus_sdk.cli import PROHIBITED_NGSI_COLUMNS as SDK_PROHIBITED_NGSI_COLUMNS  # noqa: E402
+from proteus_sdk.cli import init_plugin, validate_plugin  # noqa: E402
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ISSUE #879: Database Schema Sync, env.py PostGIS Filter, Migration & init.sql
@@ -432,17 +427,13 @@ async def test_issue_881_get_context_entity_sanitizes_pii_extracts_geo_and_seed_
                 sql_str = str(mock_db.execute.call_args.args[0])
                 assert "ST_AsGeoJSON(location::geometry)" in sql_str
 
-                # 2. Campus preview seed fallback when DB has no row
+                # 2. Missing entity returns 404 (no mock/seed fallback — Issue #925)
                 mock_db.execute.return_value = empty_cursor
                 seed_urn = f"urn:ngsi-ld:Building:{tid}:ictu-c1"
                 r_seed = await client.get(f"/api/v1/context/entities/{seed_urn}")
-                assert r_seed.status_code == 200
-                seed_body = r_seed.json()
-                assert seed_body["source"] == "campus_seed_preview"
-                assert seed_body["entity_id"] == seed_urn
-                assert seed_body["coordinates"] == [105.8064, 21.5850]
+                assert r_seed.status_code == 404
 
-                # 3. Unknown entity still returns 404
+                # 3. Unknown entity also returns 404
                 r_missing = await client.get(
                     f"/api/v1/context/entities/urn:ngsi-ld:Building:{tid}:unknown-999"
                 )

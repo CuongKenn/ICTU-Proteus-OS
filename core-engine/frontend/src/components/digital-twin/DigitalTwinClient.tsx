@@ -35,7 +35,6 @@ import {
   Search,
   Server,
   ShieldCheck,
-  Sparkles,
   Ticket,
   Users,
   X,
@@ -203,8 +202,7 @@ function getStatusConfig(status: TwinStatusIndicator): {
 
 function getConnectionBadge(
   mode: TwinConnectionMode,
-  liveEnabled: boolean,
-  isSandboxMode: boolean
+  liveEnabled: boolean
 ): {
   label: string;
   dotColor: string;
@@ -215,13 +213,6 @@ function getConnectionBadge(
       label: "Tạm dừng Realtime",
       dotColor: "var(--dim)",
       pillClass: "border-line bg-paper-subtle text-muted",
-    };
-  }
-  if (isSandboxMode) {
-    return {
-      label: "Sandbox NGSI-LD Live",
-      dotColor: "var(--violet)",
-      pillClass: "border-line-hi bg-paper-subtle text-ink",
     };
   }
   switch (mode) {
@@ -389,9 +380,8 @@ export const DigitalTwinClient: React.FC = () => {
     isRefreshing,
     error,
     lastUpdatedAt,
-    isSandboxMode,
-    activateSandboxMode,
-    exitSandboxMode,
+    emptyHint,
+    schemaReady,
     refresh,
   } = useDigitalTwinLive();
 
@@ -616,11 +606,7 @@ export const DigitalTwinClient: React.FC = () => {
     [entities]
   );
 
-  const connBadge = getConnectionBadge(
-    connectionMode,
-    liveEnabled,
-    isSandboxMode
-  );
+  const connBadge = getConnectionBadge(connectionMode, liveEnabled);
 
   const handleZoomIn = () => setZoom((z) => Math.min(2.4, +(z + 0.25).toFixed(2)));
   const handleZoomOut = () => setZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)));
@@ -764,27 +750,6 @@ export const DigitalTwinClient: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isSandboxMode ? (
-              <button
-                type="button"
-                onClick={exitSandboxMode}
-                className="btn-ghost btn-sm text-semantic-violet border-semantic-violet/30"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Quay lại dữ liệu thực
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={activateSandboxMode}
-                className="btn-ghost btn-sm"
-                title="Nạp tập thực thể mẫu chuẩn NGSI-LD để trình diễn bản đồ & đồ thị liên kết"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-accent" />
-                Sandbox mẫu ICTU
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => setLiveEnabled(!liveEnabled)}
@@ -979,46 +944,47 @@ export const DigitalTwinClient: React.FC = () => {
           </div>
         </div>
 
-        {/* Thông báo lỗi hoặc gợi ý bật Sandbox khi CSDL chưa có thực thể */}
-        {error && !isSandboxMode && (
+        {/* Thông báo lỗi kết nối hoặc hướng dẫn nạp dữ liệu thật khi CSDL chưa có thực thể */}
+        {error && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg border border-semantic-amber/30 bg-warning-light text-xs text-ink">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-semantic-amber shrink-0" />
-              <span>
-                {error} — Bạn có thể bật{" "}
-                <strong>Sandbox mẫu ICTU</strong> để kiểm tra trực quan Bản đồ
-                PostGIS & Đồ thị NGSI-LD ngay lập tức.
-              </span>
+              <span>{error}</span>
             </div>
             <button
               type="button"
-              onClick={activateSandboxMode}
-              className="btn-accent btn-sm shrink-0"
+              onClick={() => void refresh()}
+              className="btn-ghost btn-sm shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Mở Sandbox Trình diễn
+              <RefreshCw className="w-3.5 h-3.5" />
+              Thử lại
             </button>
           </div>
         )}
 
-        {!isLoading && !error && entities.length === 0 && !isSandboxMode && (
+        {!isLoading && !error && entities.length === 0 && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-line bg-paper-subtle text-xs text-muted">
-            <div className="flex items-center gap-2.5">
-              <MapPin className="w-4 h-4 text-accent shrink-0" />
-              <span>
-                Chưa có bản ghi thực thể nào trong{" "}
-                <code className="font-mono text-ink">context.entity_state</code>{" "}
-                cho tổ chức hiện tại. Khởi tạo dữ liệu từ Plugin hoặc bật chế độ
-                mô phỏng Khuôn viên Số ICTU.
-              </span>
+            <div className="flex items-start gap-2.5">
+              <MapPin className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-ink font-medium">
+                  {schemaReady
+                    ? "Chưa có thực thể số nào trong context.entity_state."
+                    : "Bảng context.entity_state chưa sẵn sàng (cần chạy migration Alembic)."}
+                </p>
+                <p>
+                  {emptyHint ||
+                    "Hãy nạp dữ liệu thật qua POST /api/v1/context/entities, script deploy/scripts/seed_context_entities.sql hoặc kích hoạt đồng bộ từ Plugin / Orion-LD."}
+                </p>
+              </div>
             </div>
             <button
               type="button"
-              onClick={activateSandboxMode}
-              className="btn-accent btn-sm shrink-0"
+              onClick={() => void refresh()}
+              className="btn-ghost btn-sm shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Nạp dữ liệu mẫu ICTU Campus
+              <RefreshCw className="w-3.5 h-3.5" />
+              Kiểm tra lại
             </button>
           </div>
         )}
