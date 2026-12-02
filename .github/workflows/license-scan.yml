@@ -77,9 +77,14 @@ jobs:
           import json, sys
           report = json.load(open("licenses-python.json"))
           # Ngoại lệ có căn cứ xác minh (không phải bỏ qua mù):
-          # fastembed metadata PyPI thiếu classifier OSI nhưng file LICENSE
-          # upstream là Apache-2.0 thuần (đã xác minh).
-          EXCEPTIONS = {"fastembed": "Apache-2.0 (verified upstream LICENSE)"}
+          # - fastembed metadata PyPI thiếu classifier OSI nhưng file LICENSE
+          #   upstream là Apache-2.0 thuần (đã xác minh).
+          # - numpy wheel metadata nhúng văn bản GPL/LGPL preamble chứa từ
+          #   "proprietary" gây false-positive; bản thân NumPy là BSD-3-Clause.
+          EXCEPTIONS = {
+              "fastembed": "Apache-2.0 (verified upstream LICENSE)",
+              "numpy": "BSD-3-Clause (verified upstream LICENSE)",
+          }
           ALLOW = ("mit", "bsd", "apache", "isc", "mpl", "mozilla public",
                    "psf", "python software foundation", "postgresql",
                    "cc0", "unlicense", "0bsd", "python-2.0",

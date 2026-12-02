@@ -1,0 +1,129 @@
+# Copyright (c) 2026 CuongKenn & ICTU Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Plugin Manifest Template — Sao chép thư mục plugins/_template thành plugins/<ten-plugin>-module
+# và thay toàn bộ prefix `template` / `template_` thành mã phân hệ mới của bạn.
+
+name: "template-module"
+display_name: "Template Module"
+version: "1.0.0"
+description: |
+  Khuôn mẫu chuẩn cho Plugin Proteus OS (5 RÕ, Poka-Yoke state machine, SLA, NGSI-LD & MFE).
+author: "ICTU Team"
+license: "AGPL-3.0-or-later"
+icon_url: "/plugins/template-module/icon.png"
+is_official: false
+homepage_url: "https://github.com/CuongKenn/ICTU_Proteus-os"
+category: "Utilities"
+tags:
+  - "template"
+  - "starter"
+credentials_schema: []
+
+compatibility:
+  proteus_os_min_version: "1.0.0"
+  dsl_spec_version: "1.0"
+
+database:
+  tables:
+    - "template_items"
+  seed_file: "db/seed_data.sql"
+
+workflows:
+  - id: "wf_item_create"
+    name: "Tạo bản ghi mẫu"
+    trigger: "webhook"
+    webhook_path: "template/item/create"
+    file: "workflows/item_create.json"
+
+dashboards: []
+
+ui:
+  external_url: "${PLUGINS_MFE_URL}/template-module"
+
+roles:
+  - name: "template_user"
+    display_name: "Người dùng Template"
+    description: "Xem và tạo bản ghi mẫu"
+    permissions:
+      - "template:items:read"
+      - "template:items:write"
+
+  - name: "template_manager"
+    display_name: "Quản lý Template"
+    description: "Toàn quyền quản lý phân hệ mẫu"
+    permissions:
+      - "template:items:read"
+      - "template:items:write"
+      - "template:items:delete"
+
+event_subscriptions: []
+
+event_publications:
+  - event_type: "template.item.created"
+    description: "Phát sự kiện khi tạo mới bản ghi mẫu"
+    payload_schema:
+      item_id: "uuid"
+      priority: "string"
+
+ngsi:
+  entities:
+    - table: "template_items"
+      type: "TemplateItem"
+      id_pattern: "urn:ngsi-ld:TemplateItem:{tenant}:{id}"
+      attributes:
+        - column: "title"
+          target: "title"
+          type: "Property"
+        - column: "priority"
+          target: "priority"
+          type: "Property"
+        - column: "status"
+          target: "status"
+          type: "Property"
+        - column: "created_at"
+          target: "createdAt"
+          type: "Property"
+
+process:
+  entities:
+    - table: "template_items"
+      status_field: "status"
+      initial_state: "OPEN"
+      states:
+        - "OPEN"
+        - "IN_PROGRESS"
+        - "CLOSED"
+      transitions:
+        - from: "OPEN"
+          to: "IN_PROGRESS"
+          required_fields:
+            - "owner_id"
+          guard:
+            required_fields:
+              - "owner_id"
+            error_message: "Cần gán người phụ trách (owner_id) trước khi xử lý."
+        - from: "*"
+          to: "CLOSED"
+          required_fields:
+            - "resolution"
+          guard:
+            required_fields:
+              - "resolution"
+            error_message: "Không thể đóng mục việc khi thiếu kết quả/hướng xử lý (resolution)."
+
+sla:
+  business_hours_only: false
+  rules:
+    - table: "template_items"
+      priority: "HIGH"
+      response_hours: 2
+      resolve_hours: 8
+      escalate_to_role: "template_manager"
+      warning_threshold_pct: 80
+    - table: "template_items"
+      priority: "NORMAL"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "template_manager"
+      warning_threshold_pct: 80

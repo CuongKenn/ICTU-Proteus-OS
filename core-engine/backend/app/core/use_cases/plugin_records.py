@@ -499,10 +499,44 @@ class PluginRecordsUseCase:
         allowed = list(coerced)
         if not allowed:
             raise DSLInvalidParametersError("Không có cột nào hợp lệ để cập nhật.")
+        qt = self._qt(self._schema(ctx), table)
+        rid_param = self._coerce("uuid", "id", record_id)
+
+        # Poka-Yoke guard (#902): kiểm tra chuyển trạng thái và trường bắt buộc
+        from app.core.use_cases.poka_yoke import enforce_transition_guard
+
+        try:
+            manifest = self.manifest_parser.parse(plugin_code)
+        except Exception:
+            manifest = None
+
+        process_cfg = getattr(manifest, "process", None) if manifest else None
+        if process_cfg is not None:
+            proc_ent = next(
+                (e for e in (process_cfg.entities or []) if e.table == table),
+                None,
+            )
+            if proc_ent is not None and (proc_ent.status_field or "status") in coerced:
+                existing_res = await self.session.execute(
+                    text(f"SELECT * FROM {qt} WHERE id = :rid"),
+                    {"rid": rid_param},
+                )
+                existing_row = existing_res.mappings().first()
+                if existing_row is None:
+                    raise PluginNotFoundError(
+                        f"Bản ghi '{record_id}' không tồn tại trong '{table}'."
+                    )
+                enforce_transition_guard(
+                    manifest,
+                    table=table,
+                    current_record=dict(existing_row),
+                    update_payload={**body, **coerced},
+                    user_roles=ctx.roles,
+                )
+
         set_sql = ", ".join(f"{c} = :{c}" for c in allowed)
         params: dict[str, Any] = {c: coerced[c] for c in allowed}
-        params["rid"] = self._coerce("uuid", "id", record_id)
-        qt = self._qt(self._schema(ctx), table)
+        params["rid"] = rid_param
         res = await self.session.execute(
             text(f"UPDATE {qt} SET {set_sql} WHERE id = :rid RETURNING *"),
             params,

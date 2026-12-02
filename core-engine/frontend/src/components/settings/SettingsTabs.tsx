@@ -5,7 +5,18 @@
 
 import React from "react";
 import { clsx } from "clsx";
-import { User, Building2, Palette, Blocks, Shield, KeyRound, Info, Users, BookOpen } from "lucide-react";
+import {
+  User,
+  Building2,
+  Palette,
+  Blocks,
+  Shield,
+  KeyRound,
+  Info,
+  Users,
+  BookOpen,
+  Bot,
+} from "lucide-react";
 import type { SettingsTabId } from "@/app/settings/SettingsClient";
 
 interface SettingsTabsProps {
@@ -38,6 +49,7 @@ const TAB_GROUPS: {
     tabs: [
       { id: "integrations", label: "Kết nối tích hợp", icon: Blocks },
       { id: "knowledge", label: "Kho tri thức AI", icon: BookOpen },
+      { id: "ai-templates", label: "Trợ lý AI (Templates)", icon: Bot },
       { id: "about", label: "Thông tin hệ thống", icon: Info },
     ],
   },

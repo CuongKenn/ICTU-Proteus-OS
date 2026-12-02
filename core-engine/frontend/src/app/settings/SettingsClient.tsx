@@ -11,6 +11,7 @@ import { AppearanceTab } from "@/components/settings/AppearanceTab";
 import { TenantTab } from "@/components/settings/TenantTab";
 import { IntegrationsTab } from "@/components/settings/IntegrationsTab";
 import { KnowledgeTab } from "@/components/settings/KnowledgeTab";
+import { AITemplatesTab } from "@/components/settings/AITemplatesTab";
 import { SecurityTab } from "@/components/settings/SecurityTab";
 import { AboutTab } from "@/components/settings/AboutTab";
 import { UsersTab } from "@/components/settings/UsersTab";
@@ -25,6 +26,7 @@ export type SettingsTabId =
   | "appearance"
   | "integrations"
   | "knowledge"
+  | "ai-templates"
   | "security"
   | "about";
 
@@ -46,6 +48,8 @@ export const SettingsClient = () => {
         return <IntegrationsTab />;
       case "knowledge":
         return <KnowledgeTab />;
+      case "ai-templates":
+        return <AITemplatesTab />;
       case "appearance":
         return <AppearanceTab />;
       case "security":
