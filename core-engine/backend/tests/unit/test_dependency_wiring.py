@@ -77,7 +77,6 @@ async def test_plugin_upgrade_run_upgrade_preserves_was_disabled():
         manifest_parser=mock_manifest_parser,
         n8n_adapter=AsyncMock(),
         metabase_adapter=AsyncMock(),
-        appsmith_adapter=AsyncMock(),
         keycloak_adapter=AsyncMock(),
         mattermost_adapter=AsyncMock(),
         session=AsyncMock(),
@@ -86,7 +85,6 @@ async def test_plugin_upgrade_run_upgrade_preserves_was_disabled():
     use_case._step_db_migrations = AsyncMock(return_value=0)
     use_case._step_n8n_update = AsyncMock(return_value=[])
     use_case._step_metabase_replace = AsyncMock(return_value=[])
-    use_case._step_appsmith_replace = AsyncMock(return_value=[])
     use_case._step_keycloak_roles = AsyncMock()
 
     ctx = MagicMock()

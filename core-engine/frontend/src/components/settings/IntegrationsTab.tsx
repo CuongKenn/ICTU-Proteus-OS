@@ -156,7 +156,6 @@ export const IntegrationsTab: React.FC = () => {
               className="w-full bg-bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary transition-colors"
             >
               <option value="" disabled>-- Chọn dịch vụ --</option>
-              <option value="appsmith">Appsmith (Low-code UI)</option>
               <option value="n8n">n8n (Workflow Engine)</option>
               <option value="metabase">Metabase (Analytics)</option>
               <option value="other">Khác (Tùy chỉnh)</option>

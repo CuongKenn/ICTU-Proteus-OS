@@ -42,11 +42,6 @@ def mock_metabase_adapter():
 
 
 @pytest.fixture
-def mock_appsmith_adapter():
-    return AsyncMock()
-
-
-@pytest.fixture
 def mock_keycloak_adapter():
     return AsyncMock()
 
@@ -67,7 +62,6 @@ def use_case(
     mock_manifest_parser,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     mock_keycloak_adapter,
     mock_mattermost_adapter,
     mock_session,
@@ -77,7 +71,6 @@ def use_case(
         manifest_parser=mock_manifest_parser,
         n8n_adapter=mock_n8n_adapter,
         metabase_adapter=mock_metabase_adapter,
-        appsmith_adapter=mock_appsmith_adapter,
         keycloak_adapter=mock_keycloak_adapter,
         mattermost_adapter=mock_mattermost_adapter,
         session=mock_session,

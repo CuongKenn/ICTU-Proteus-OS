@@ -102,14 +102,13 @@ async def test_plugin_toggle_emits_lifecycle_events():
 
 
 @pytest.mark.asyncio
-async def test_plugin_uninstall_cleans_up_n8n_credentials_and_appsmith():
+async def test_plugin_uninstall_cleans_up_n8n_credentials():
     mock_repo = AsyncMock()
     mock_repo.get_credential_ids.return_value = [
         {"id": "cred-1", "name": "t_cred1", "type": "gmailOAuth2"},
         "cred-2",
     ]
     mock_n8n = AsyncMock()
-    mock_appsmith = AsyncMock()
     mock_session = AsyncMock()
     mock_manifest = MagicMock(spec=PluginManifest)
 
@@ -119,7 +118,6 @@ async def test_plugin_uninstall_cleans_up_n8n_credentials_and_appsmith():
         manifest_parser=MagicMock(),
         n8n_adapter=mock_n8n,
         metabase_adapter=AsyncMock(),
-        appsmith_adapter=mock_appsmith,
         keycloak_adapter=AsyncMock(),
         mattermost_adapter=AsyncMock(),
         session=mock_session,
@@ -141,15 +139,6 @@ async def test_plugin_uninstall_cleans_up_n8n_credentials_and_appsmith():
     assert mock_n8n.delete_credential.call_count == 2
     mock_n8n.delete_credential.assert_any_call("cred-1")
     mock_n8n.delete_credential.assert_any_call("cred-2")
-
-    # Test _step_3_appsmith
-    await use_case._step_3_appsmith(
-        context=ctx,
-        plugin_code_name="hr-module",
-        manifest=mock_manifest,
-        asset_ids=["app-1", "app-2"],
-    )
-    assert mock_appsmith.delete_application.call_count == 2
 
 
 def test_dangerous_sql_regex_blocks_forbidden_commands():

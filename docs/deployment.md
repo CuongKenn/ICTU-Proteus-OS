@@ -6,7 +6,7 @@ Tài liệu này mô tả chi tiết cách thức triển khai toàn bộ hệ s
 
 ## 1. Yêu cầu Cấu hình Phần cứng (Hardware Requirements)
 
-Vì Proteus OS là một hệ sinh thái khổng lồ chạy nhiều dịch vụ cùng lúc (Keycloak, Mattermost, n8n, Appsmith, PostgreSQL, v.v.), việc cấp phát tài nguyên đầy đủ là bắt buộc để hệ thống không bị crash do thiếu RAM.
+Vì Proteus OS là một hệ sinh thái khổng lồ chạy nhiều dịch vụ cùng lúc (Keycloak, Mattermost, n8n, PostgreSQL, v.v.), việc cấp phát tài nguyên đầy đủ là bắt buộc để hệ thống không bị crash do thiếu RAM.
 
 ### 1.1. Cấu hình Khuyến nghị (Production/Staging)
 Dành cho một tổ chức quy mô vừa (khoảng 100 - 500 nhân sự):
@@ -28,7 +28,7 @@ Dành cho lập trình viên chạy thử nghiệm (có thể tắt bớt một 
 ### 2.1. Traefik Proxy - Trái tim của Hệ thống Mạng
 Để giải quyết bài toán giao tiếp giữa các dịch vụ, nhúng Iframe an toàn (vượt rào cản SameSite Cookie), và cung cấp HTTPS tự động, Proteus OS sử dụng **Traefik Proxy** làm cửa ngõ duy nhất (Edge Router).
 
-*   **Ports:** Traefik là dịch vụ duy nhất được phép "mở" cổng (Bind) ra bên ngoài tại Port `80` (HTTP) và `443` (HTTPS). Tất cả các dịch vụ khác (Keycloak, n8n, Appsmith) chỉ giao tiếp nội bộ trong Docker Network.
+*   **Ports:** Traefik là dịch vụ duy nhất được phép "mở" cổng (Bind) ra bên ngoài tại Port `80` (HTTP) và `443` (HTTPS). Tất cả các dịch vụ khác (Keycloak, n8n) chỉ giao tiếp nội bộ trong Docker Network.
 *   **Subdomain-Based Routing:** Toàn bộ hệ thống chạy trên **CÙNG MỘT DOMAIN GỐC** (Ví dụ: `proteus.local`, cấu hình qua biến `DOMAIN` trong `deploy/.env`). Traefik định tuyến dựa vào Host (subdomain), khớp với `deploy/docker-compose.yml`:
     - `https://proteus.local/` 👉 **Next.js App Shell (Launchpad)** (`Host(\`${DOMAIN}\`)`, priority 1; `/api/v1`, `/docs`, `/openapi.json`, `/health` → **FastAPI Core Engine**, priority 10)
     - `https://auth.proteus.local/` 👉 **Keycloak** (`Host(\`auth.${DOMAIN}\`)`)
@@ -36,7 +36,6 @@ Dành cho lập trình viên chạy thử nghiệm (có thể tắt bớt một 
     - `https://wiki.proteus.local/` 👉 **Outline Wiki** (`Host(\`wiki.${DOMAIN}\`)`)
     - `https://workflow.proteus.local/` 👉 **n8n** (`Host(\`workflow.${DOMAIN}\`)`)
     - `https://analytics.proteus.local/` 👉 **Metabase** (`Host(\`analytics.${DOMAIN}\`)`)
-    - `https://apps.proteus.local/` (+ `PathPrefix(\`/proxy/appsmith\`)` trên domain gốc) 👉 **Appsmith**
     - `https://plugins.proteus.local/{plugin-code}` 👉 **Plugin Micro-Frontend Gateway** (`Host(\`plugins.${DOMAIN}\`)`)
     - `https://traefik.proteus.local/` 👉 **Traefik Dashboard** (`Host(\`traefik.${DOMAIN}\`)`)
     - `https://proteus.local/monitoring/` 👉 **Grafana** (`Host(\`${DOMAIN}\`) && PathPrefix(\`/monitoring/\`)`)
@@ -55,7 +54,6 @@ graph TD
         UI["Next.js App Shell"]
         Core["FastAPI Core Engine"]
         Keycloak["Keycloak (auth.*)"]
-        Appsmith["Appsmith (apps.*)"]
         Mattermost["Mattermost (chat.*)"]
         Outline["Outline Wiki (wiki.*)"]
         N8n["n8n Workflow (workflow.*)"]
@@ -69,7 +67,6 @@ graph TD
         Traefik -->|Host domain gốc| UI
         Traefik -->|Host domain gốc + /api/v1, /docs, /health| Core
         Traefik -->|Host auth.*| Keycloak
-        Traefik -->|Host apps.*| Appsmith
         Traefik -->|Host chat.*| Mattermost
         Traefik -->|Host wiki.*| Outline
         Traefik -->|Host workflow.*| N8n
@@ -81,7 +78,6 @@ graph TD
         Core --> Qdrant
         Core --> Redis
         Keycloak --> PG
-        Appsmith --> PG
         N8n --> PG
         Metabase --> PG
     end

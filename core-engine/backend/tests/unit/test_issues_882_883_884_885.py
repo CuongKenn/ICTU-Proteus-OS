@@ -868,7 +868,6 @@ async def test_issue_885_plugin_install_rls_policy_uses_nullif_and_system_bypass
         manifest_parser=parser,
         n8n_adapter=AsyncMock(),
         metabase_adapter=AsyncMock(),
-        appsmith_adapter=AsyncMock(),
         keycloak_adapter=AsyncMock(),
         mattermost_adapter=AsyncMock(),
         session=session,

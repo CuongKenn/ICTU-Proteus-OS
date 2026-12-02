@@ -19,7 +19,7 @@ Trước khi code, hãy chắc chắn bạn đã đọc qua toàn bộ hệ th�
 | **[clarification.md](./docs/clarification.md)** | Làm rõ Multi-Tenancy, RBAC, Human-in-the-loop |
 
 > [!IMPORTANT]
-> **Quy tắc vàng:** Không tự code lại (reinvent the wheel) những chức năng mà Keycloak, n8n, Appsmith, Metabase đã hỗ trợ. Core Engine chỉ đóng vai trò Orchestrator và API Gateway.
+> **Quy tắc vàng:** Không tự code lại (reinvent the wheel) những chức năng mà Keycloak, n8n, Metabase đã hỗ trợ. Core Engine chỉ đóng vai trò Orchestrator và API Gateway.
 
 ---
 

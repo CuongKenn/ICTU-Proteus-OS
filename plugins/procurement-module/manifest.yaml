@@ -72,7 +72,6 @@ dashboards:
 
 
 ui:
-  appsmith_app: "ui/appsmith_app.json"
   external_url: "${PLUGINS_MFE_URL}/procurement-module"
 roles:
   - name: "procurement_staff"

@@ -2,8 +2,8 @@
 # Copyright (c) 2026 CuongKenn & ICTU Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Kiểm định hợp đồng tĩnh cho toàn bộ Plugin dưới `plugins/*`:
-1. Không chứa UTF-8 BOM và parse JSON/YAML hợp lệ cho manifest.yaml, workflows/*.json, dashboards/*.json, ui/*.json.
-2. Đường dẫn tham chiếu trong manifest.yaml (seed_file, workflows[].file, dashboards[].file, ui.appsmith_app)
+1. Không chứa UTF-8 BOM và parse JSON/YAML hợp lệ cho manifest.yaml, workflows/*.json, dashboards/*.json.
+2. Đường dẫn tham chiếu trong manifest.yaml (seed_file, workflows[].file, dashboards[].file)
    tồn tại và không vượt khỏi thư mục plugin (anti path-traversal).
 3. database.tables và các cột ngsi.entities trong manifest.yaml được định nghĩa đầy đủ ở CẢ HAI nơi độc lập:
    - db/seed_data.sql (cài mới / fresh install)
@@ -371,7 +371,7 @@ def verify_all_plugins(plugins_root: Path) -> list[str]:
                         f"[{plugin_dir.name}] Workflow '{wf_file}' webhook_path='{expected_hook}' không khớp node webhook ({webhook_paths})"
                     )
 
-        # 4. Kiểm tra dashboards[].file & ui.appsmith_app
+        # 4. Kiểm tra dashboards[].file
         for db in manifest.get("dashboards") or []:
             db_file = db.get("file")
             if db_file:
@@ -380,15 +380,6 @@ def verify_all_plugins(plugins_root: Path) -> list[str]:
                     errors.append(
                         f"[{plugin_dir.name}] Thiếu dashboard file: {db_file}"
                     )
-
-        ui_cfg = manifest.get("ui") or {}
-        appsmith_app = ui_cfg.get("appsmith_app")
-        if appsmith_app:
-            app_path = _check_safe_path(plugin_dir, appsmith_app)
-            if app_path is None or not app_path.exists():
-                errors.append(
-                    f"[{plugin_dir.name}] Thiếu ui.appsmith_app: {appsmith_app}"
-                )
 
         # 5. Kiểm tra event_subscriptions đối chiếu với source_plugin & event_publications
         for s_idx, sub in enumerate(manifest.get("event_subscriptions") or []):

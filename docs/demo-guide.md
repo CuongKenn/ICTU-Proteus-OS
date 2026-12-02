@@ -45,7 +45,7 @@ Tài liệu này cung cấp kịch bản chuẩn hóa để trình diễn các t
 
 ### Kịch bản 4: Tích hợp hệ sinh thái Low-code (Dashboard / Workflow)
 - **Hành động:** Mở một màn hình Báo cáo (Metabase được nhúng qua iframe).
-- **Thuyết minh:** *"Thay vì code tay lại các biểu đồ phức tạp từ đầu, Proteus OS nhúng trực tiếp sức mạnh của các hệ thống Open-Source hàng đầu thế giới (Metabase cho BI, n8n cho Workflow, Appsmith cho UI) vào chung một giao diện (App Shell) duy nhất thông qua kiến trúc BFF (Backend for Frontend)."*
+- **Thuyết minh:** *"Thay vì code tay lại các biểu đồ phức tạp từ đầu, Proteus OS nhúng trực tiếp sức mạnh của các hệ thống Open-Source hàng đầu thế giới (Metabase cho BI, n8n cho Workflow, Micro-Frontend cho UI) vào chung một giao diện (App Shell) duy nhất thông qua kiến trúc BFF (Backend for Frontend)."*
 
 ---
 

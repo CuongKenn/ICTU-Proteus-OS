@@ -38,7 +38,6 @@ def _use_case(repo: AsyncMock) -> PluginInstallUseCase:
         manifest_parser=parser,
         n8n_adapter=AsyncMock(),
         metabase_adapter=AsyncMock(),
-        appsmith_adapter=AsyncMock(),
         keycloak_adapter=AsyncMock(),
         mattermost_adapter=AsyncMock(),
         session=AsyncMock(spec=AsyncSession),

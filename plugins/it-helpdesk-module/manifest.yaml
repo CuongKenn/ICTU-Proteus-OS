@@ -65,7 +65,6 @@ dashboards:
     file: "dashboards/it_team_performance.json"
 
 ui:
-  appsmith_app: "ui/appsmith_app.json"
   external_url: "${PLUGINS_MFE_URL}/it-helpdesk-module"
 
 roles:

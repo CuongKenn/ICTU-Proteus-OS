@@ -25,7 +25,6 @@ from app.core.domain.ports import (
     AbstractEventBusPort,
     AbstractIdentityProviderPort,
     AbstractManifestParserPort,
-    AbstractUIBuilderPort,
     AbstractWorkflowEnginePort,
 )
 from app.infrastructure.config import settings
@@ -232,7 +231,6 @@ class PluginInstallUseCase:
         manifest_parser: AbstractManifestParserPort,
         n8n_adapter: AbstractWorkflowEnginePort,
         metabase_adapter: AbstractAnalyticsPort,
-        appsmith_adapter: AbstractUIBuilderPort,
         keycloak_adapter: AbstractIdentityProviderPort,
         mattermost_adapter: AbstractChatOpsPort,
         session: AsyncSession,
@@ -243,7 +241,6 @@ class PluginInstallUseCase:
         self.manifest_parser = manifest_parser
         self.n8n_adapter = n8n_adapter
         self.metabase_adapter = metabase_adapter
-        self.appsmith_adapter = appsmith_adapter
         self.keycloak_adapter = keycloak_adapter
         self.mattermost_adapter = mattermost_adapter
         self.session = session
@@ -297,7 +294,6 @@ class PluginInstallUseCase:
         created_assets_init: dict[str, list[str]] = {
             "n8n": [],
             "metabase": [],
-            "appsmith": [],
             "keycloak": [],
             "db_roles": [],
             "events": [],
@@ -438,19 +434,7 @@ class PluginInstallUseCase:
             completed_steps.append("metabase")
             await self._persist_steps(context, plugin.id)
 
-            # BƯỚC 4: Appsmith Import (thu thập dần như bước n8n)
-            self._log_step("appsmith", "RUNNING")
-            await self._step_4_appsmith(
-                context,
-                plugin_code_name,
-                manifest,
-                collected=created_assets["appsmith"],
-            )
-            self._log_step("appsmith", "DONE")
-            completed_steps.append("appsmith")
-            await self._persist_steps(context, plugin.id)
-
-            # BƯỚC 5: Keycloak Roles + DB Roles
+            # BƯỚC 4: Keycloak Roles + DB Roles
             self._log_step("keycloak", "RUNNING")
             kc_roles, db_roles = await self._step_5_keycloak(
                 context, plugin_code_name, manifest
@@ -461,7 +445,7 @@ class PluginInstallUseCase:
             completed_steps.append("keycloak")
             await self._persist_steps(context, plugin.id)
 
-            # BƯỚC 6: Event Subscriptions
+            # BƯỚC 5: Event Subscriptions
             self._log_step("events", "RUNNING")
             events = await self._step_6_events(context, plugin_code_name, manifest)
             created_assets["events"] = events
@@ -1173,50 +1157,6 @@ class PluginInstallUseCase:
                     collected.append(str(did))
         return dashboard_ids
 
-    async def _step_4_appsmith(
-        self,
-        context: TenantContext,
-        plugin_code_name: str,
-        manifest: PluginManifest,
-        collected: list[str] | None = None,
-    ) -> list[str]:
-        """Import UI apps vào Appsmith."""
-        app_ids = []
-        integration_config = None
-        if self.tenant_repo and hasattr(
-            self.tenant_repo, "get_integration_by_provider"
-        ):
-            integration = await self.tenant_repo.get_integration_by_provider(
-                context.tenant_id, "appsmith"
-            )
-            if integration:
-                integration_config = integration.config
-
-        if manifest.ui and manifest.ui.appsmith_app:
-            plugins_base = self.manifest_parser.plugins_dir.resolve()
-            app_path = (
-                self.manifest_parser.plugins_dir
-                / plugin_code_name
-                / manifest.ui.appsmith_app
-            ).resolve()
-            if not app_path.is_relative_to(plugins_base):
-                raise PluginInstallError(
-                    f"Appsmith app path '{manifest.ui.appsmith_app}' "
-                    "vượt khỏi thư mục plugin."
-                )
-            if app_path.exists():
-                with open(app_path, encoding="utf-8-sig") as f:
-                    app_json = json.load(f)
-
-                aid = await self.appsmith_adapter.import_application(
-                    app_json, integration_config=integration_config
-                )
-
-                app_ids.append(aid)
-                if collected is not None:
-                    collected.append(str(aid))
-        return app_ids
-
     async def _step_5_keycloak(
         self, context: TenantContext, plugin_code_name: str, manifest: PluginManifest
     ) -> tuple[list[str], list[str]]:
@@ -1480,25 +1420,6 @@ class PluginInstallUseCase:
                             plugin_code_name,
                             e,
                         )
-                elif step == "appsmith":
-                    if hasattr(self.appsmith_adapter, "delete_application"):
-                        integration_config = None
-                        if self.tenant_repo and hasattr(
-                            self.tenant_repo, "get_integration_by_provider"
-                        ):
-                            integration = (
-                                await self.tenant_repo.get_integration_by_provider(
-                                    context.tenant_id, "appsmith"
-                                )
-                            )
-                            if integration:
-                                integration_config = integration.config
-
-                        app_ids = created_assets.get("appsmith", [])
-                        for aid in reversed(app_ids):
-                            await self.appsmith_adapter.delete_application(
-                                aid, integration_config=integration_config
-                            )
                 elif step == "metabase":
                     if hasattr(self.metabase_adapter, "delete_dashboard"):
                         db_ids = created_assets.get("metabase", [])

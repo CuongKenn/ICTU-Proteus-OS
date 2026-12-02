@@ -3,7 +3,7 @@
 //
 // Launchpad Page — App Shell chính của Proteus OS
 // Hiển thị Plugin Apps dưới dạng Icon Grid.
-// Các app ngoài (Appsmith, Metabase) nhúng qua Iframe trong nội dung.
+// Các app ngoài (Metabase) nhúng qua Iframe trong nội dung.
 
 import type { Metadata } from "next";
 import { LaunchpadClient } from "./LaunchpadClient";

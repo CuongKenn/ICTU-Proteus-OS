@@ -4,7 +4,7 @@
 # Core Domain — Plugin Upgrade Use Case
 # Pipeline nâng cấp plugin lên version mới theo mô hình async job + Saga bù trừ:
 #   validate (sync) → snapshot → migrate DB (atomic + tracking) →
-#   n8n update-in-place → metabase/appsmith blue-green → keycloak roles →
+#   n8n update-in-place → metabase blue-green → keycloak roles →
 #   bump version → ACTIVE.
 # Thất bại ở bước nào cũng rollback phần đã làm + FAILED_DIRTY + cho retry.
 
@@ -33,7 +33,6 @@ from app.core.domain.ports import (
     AbstractEventBusPort,
     AbstractIdentityProviderPort,
     AbstractManifestParserPort,
-    AbstractUIBuilderPort,
     AbstractWorkflowEnginePort,
 )
 from app.infrastructure.config import settings
@@ -177,7 +176,6 @@ class PluginUpgradeUseCase:
         manifest_parser: AbstractManifestParserPort | LocalManifestParser,
         n8n_adapter: AbstractWorkflowEnginePort,
         metabase_adapter: AbstractAnalyticsPort,
-        appsmith_adapter: AbstractUIBuilderPort,
         keycloak_adapter: AbstractIdentityProviderPort,
         mattermost_adapter: AbstractChatOpsPort,
         session: AsyncSession,
@@ -188,7 +186,6 @@ class PluginUpgradeUseCase:
         self.manifest_parser = manifest_parser
         self.n8n_adapter = n8n_adapter
         self.metabase_adapter = metabase_adapter
-        self.appsmith_adapter = appsmith_adapter
         self.keycloak_adapter = keycloak_adapter
         self.mattermost_adapter = mattermost_adapter
         self.session = session
@@ -279,7 +276,6 @@ class PluginUpgradeUseCase:
         created_assets: dict[str, list[str]] = {
             "n8n": [],
             "metabase": [],
-            "appsmith": [],
         }
         try:
             # 1. DB migrations (atomic — fail là rollback toàn bộ, chưa đụng n8n)
@@ -316,26 +312,13 @@ class PluginUpgradeUseCase:
             self._log_step("metabase", "DONE")
             await self._persist_steps(context, plugin.id)
 
-            # 4. Appsmith blue-green
-            self._log_step("appsmith", "RUNNING")
-            new_app_ids = await self._step_appsmith_replace(
-                context,
-                plugin_code_name,
-                manifest,
-                snapshot,
-                collected=created_assets["appsmith"],
-            )
-            created_assets["appsmith"] = new_app_ids
-            self._log_step("appsmith", "DONE")
-            await self._persist_steps(context, plugin.id)
-
-            # 5. Keycloak roles (additive, 409-tolerant)
+            # 4. Keycloak roles (additive, 409-tolerant)
             self._log_step("keycloak", "RUNNING")
             await self._step_keycloak_roles(context, plugin_code_name, manifest)
             self._log_step("keycloak", "DONE")
             await self._persist_steps(context, plugin.id)
 
-            # 6. Bump version + trạng thái (giữ DISABLED nếu trước đó disabled)
+            # 5. Bump version + trạng thái (giữ DISABLED nếu trước đó disabled)
             final_status = (
                 PluginStatus.DISABLED if was_disabled else PluginStatus.ACTIVE
             )
@@ -824,70 +807,6 @@ class PluginUpgradeUseCase:
                 logger.warning("Không xóa được dashboard cũ %s: %s", old_id, e)
         return new_ids
 
-    async def _step_appsmith_replace(
-        self,
-        context: TenantContext,
-        plugin_code_name: str,
-        manifest: PluginManifest,
-        snapshot: dict[str, Any],
-        collected: list[str] | None = None,
-    ) -> list[str]:
-        """Blue-green apps: import mới trước, xóa cũ sau."""
-        integration_config = None
-        if self.tenant_repo and hasattr(
-            self.tenant_repo, "get_integration_by_provider"
-        ):
-            integration = await self.tenant_repo.get_integration_by_provider(
-                context.tenant_id, "appsmith"
-            )
-            if integration:
-                integration_config = (
-                    integration.config
-                    if hasattr(integration, "config")
-                    else integration.get("config")
-                )
-
-        parser = self.manifest_parser
-        plugins_dir = getattr(parser, "plugins_dir", None)
-        if plugins_dir is None:
-            from app.adapters.external.local_manifest_parser import (
-                LocalManifestParser,
-            )
-
-            plugins_dir = LocalManifestParser().plugins_dir
-
-        import json as _json
-
-        # Manifest chỉ có 1 appsmith_app duy nhất (giống luồng install).
-        plugins_base = plugins_dir.resolve()
-        new_ids: list[str] = []
-        app_file = manifest.ui.appsmith_app if manifest.ui else None
-        if app_file:
-            app_path = (plugins_dir / plugin_code_name / app_file).resolve()
-            if not app_path.is_relative_to(plugins_base):
-                raise PluginUpgradeError(
-                    f"Appsmith app path '{app_file}' vượt khỏi thư mục plugin."
-                )
-            if app_path.exists():
-                with open(app_path, encoding="utf-8-sig") as f:
-                    app_json = _json.load(f)
-                aid = await self.appsmith_adapter.import_application(
-                    app_json, integration_config
-                )
-                new_ids.append(str(aid))
-                if collected is not None:
-                    collected.append(str(aid))
-        for old_id in (snapshot.get("config_override", {}) or {}).get(
-            "appsmith", []
-        ) or []:
-            try:
-                await self.appsmith_adapter.delete_application(
-                    str(old_id), integration_config
-                )
-            except Exception as e:
-                logger.warning("Không xóa được app cũ %s: %s", old_id, e)
-        return new_ids
-
     async def _step_keycloak_roles(
         self,
         context: TenantContext,
@@ -1088,34 +1007,12 @@ class PluginUpgradeUseCase:
                 logger.info("Đã restore workflow n8n %s về bản cũ", wid)
             except Exception as e:
                 logger.warning("Không restore được workflow %s: %s", wid, e)
-        # Xóa dashboards/apps MỚI đã import (bản cũ chưa hề bị xóa).
+        # Xóa dashboards MỚI đã import (bản cũ chưa hề bị xóa).
         for did in created_assets.get("metabase", []) or []:
             try:
                 await self.metabase_adapter.delete_dashboard(str(did))
             except Exception as e:
                 logger.warning("Không dọn được dashboard mới %s: %s", did, e)
-        integration_config = None
-        if self.tenant_repo and hasattr(
-            self.tenant_repo, "get_integration_by_provider"
-        ):
-            try:
-                integration = await self.tenant_repo.get_integration_by_provider(
-                    context.tenant_id, "appsmith"
-                )
-                if integration:
-                    integration_config = integration.config
-            except Exception as e:
-                logger.warning("Không lấy được Appsmith integration config: %s", e)
-
-        kwargs = {}
-        if integration_config is not None:
-            kwargs["integration_config"] = integration_config
-
-        for aid in created_assets.get("appsmith", []) or []:
-            try:
-                await self.appsmith_adapter.delete_application(str(aid), **kwargs)
-            except Exception as e:
-                logger.warning("Không dọn được app mới %s: %s", aid, e)
         # n8n workflows MỚI import thêm (không update) → xóa.
         prev_ids = {
             str(wid)

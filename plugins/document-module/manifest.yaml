@@ -80,7 +80,6 @@ dashboards:
 
 
 ui:
-  appsmith_app: "ui/appsmith_app.json"
   external_url: "${PLUGINS_MFE_URL}/document-module"
 roles:
   - name: "document_clerk"

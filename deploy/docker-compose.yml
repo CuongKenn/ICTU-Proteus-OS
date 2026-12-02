@@ -412,32 +412,6 @@ services:
       - "traefik.http.routers.metabase.middlewares=iframe-allow"
 
   # ────────────────────────────────────────────────────────────
-  # APPSMITH — Low-Code UI Builder
-  # ────────────────────────────────────────────────────────────
-  appsmith:
-    image: appsmith/appsmith-ce:v1.35
-    container_name: proteus-appsmith
-    restart: unless-stopped
-    environment:
-      APPSMITH_DISABLE_TELEMETRY: "true"
-      APPSMITH_OAUTH2_GITHUB_CLIENT_ID: appsmith
-      APPSMITH_OAUTH2_GITHUB_CLIENT_SECRET: ${APPSMITH_OIDC_SECRET:-}
-      APPSMITH_OAUTH2_GITHUB_AUTH_URL: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN}${PUBLIC_URL_SUFFIX}/realms/proteus/protocol/openid-connect/auth
-      APPSMITH_OAUTH2_GITHUB_TOKEN_URL: http://keycloak:8080/realms/proteus/protocol/openid-connect/token
-      APPSMITH_OAUTH2_GITHUB_PROFILE_URL: http://keycloak:8080/realms/proteus/protocol/openid-connect/userinfo
-    volumes:
-      - appsmith-data:/appsmith-stacks
-    networks:
-      - proteus-net
-    labels:
-      - "proteus.log=true"
-      - "traefik.enable=true"
-      - "traefik.http.routers.appsmith.rule=Host(`apps.${DOMAIN}`) || PathPrefix(`/proxy/appsmith`)"
-      - "traefik.http.routers.appsmith.entrypoints=web"
-      - "traefik.http.services.appsmith.loadbalancer.server.port=80"
-      - "traefik.http.routers.appsmith.middlewares=iframe-allow"
-
-  # ────────────────────────────────────────────────────────────
   # OUTLINE — Wiki / Knowledge Base
   # ────────────────────────────────────────────────────────────
   outline:
@@ -578,8 +552,6 @@ services:
       METABASE_SECRET_KEY: ${METABASE_SECRET_KEY}
       METABASE_SITE_URL: ${PUBLIC_SCHEME:-http}://analytics.${DOMAIN}${PUBLIC_URL_SUFFIX}
       METABASE_INTERNAL_URL: http://metabase:3000
-      APPSMITH_URL: ${APPSMITH_URL}
-      APPSMITH_API_KEY: ${APPSMITH_API_KEY}
       MATTERMOST_URL: ${MATTERMOST_URL}
       MATTERMOST_BOT_TOKEN: ${MATTERMOST_BOT_TOKEN}
       MATTERMOST_WEBHOOK_SECRET: ${MATTERMOST_WEBHOOK_SECRET}
@@ -630,7 +602,6 @@ services:
         NEXT_PUBLIC_OUTLINE_URL: ${PUBLIC_SCHEME:-http}://wiki.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
         NEXT_PUBLIC_N8N_URL: ${PUBLIC_SCHEME:-http}://workflow.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
         NEXT_PUBLIC_METABASE_URL: ${PUBLIC_SCHEME:-http}://analytics.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
-        NEXT_PUBLIC_APPSMITH_URL: ${PUBLIC_SCHEME:-http}://apps.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
         NEXT_PUBLIC_PLUGINS_MFE_URL: ${PLUGINS_MFE_URL:-${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}/plugins-mfe}
         NEXT_PUBLIC_KEYCLOAK_URL: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
         NEXT_PUBLIC_HASURA_WS_URL: ${NEXT_PUBLIC_HASURA_WS_URL:-}
@@ -660,7 +631,6 @@ services:
       NEXT_PUBLIC_OUTLINE_URL: ${PUBLIC_SCHEME:-http}://wiki.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
       NEXT_PUBLIC_N8N_URL: ${PUBLIC_SCHEME:-http}://workflow.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
       NEXT_PUBLIC_METABASE_URL: ${PUBLIC_SCHEME:-http}://analytics.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
-      NEXT_PUBLIC_APPSMITH_URL: ${PUBLIC_SCHEME:-http}://apps.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
       NEXT_PUBLIC_PLUGINS_MFE_URL: ${PLUGINS_MFE_URL:-${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}/plugins-mfe}
       NEXT_PUBLIC_KEYCLOAK_URL: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}
       NEXT_PUBLIC_HASURA_WS_URL: ${NEXT_PUBLIC_HASURA_WS_URL:-}
@@ -829,7 +799,6 @@ volumes:
   qdrant-data:
   n8n-data:
   metabase-data:
-  appsmith-data:
   outline-data:
   loki-data:
   grafana-data:

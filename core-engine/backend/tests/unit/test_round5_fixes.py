@@ -182,7 +182,6 @@ async def test_plugin_uninstall_drop_tables_uses_set_local_search_path():
         manifest_parser=MagicMock(),
         n8n_adapter=AsyncMock(),
         metabase_adapter=AsyncMock(),
-        appsmith_adapter=AsyncMock(),
         keycloak_adapter=AsyncMock(),
         mattermost_adapter=AsyncMock(),
         session=session,

@@ -231,7 +231,7 @@ Mọi Event phát ra phải tuân thủ cấu trúc sau để đảm bảo Plugi
 **Kịch bản:** Nhân viên mới vào làm, HR tạo hồ sơ → Finance tự động tạo tài khoản lương.
 
 ```
-[Bước 1] Admin HR tạo nhân viên mới trên Appsmith UI
+[Bước 1] Admin HR tạo nhân viên mới trên Micro-Frontend UI
          ↓
 [Bước 2] n8n Workflow của HR Module INSERT vào bảng hr_employees
          ↓

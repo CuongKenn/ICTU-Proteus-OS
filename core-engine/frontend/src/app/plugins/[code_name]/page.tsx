@@ -59,13 +59,6 @@ function isInternalMfeUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
 
-  const appsmithBase = (
-    process.env.NEXT_PUBLIC_APPSMITH_URL || "http://apps.proteus.local"
-  ).toLowerCase();
-  if (trimmed.toLowerCase().startsWith(appsmithBase)) {
-    return false;
-  }
-
   if (trimmed.startsWith("/plugins-mfe")) {
     return true;
   }

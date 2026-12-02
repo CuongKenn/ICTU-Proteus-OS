@@ -67,10 +67,6 @@ class Settings(BaseSettings):
     METABASE_ADMIN_USERNAME: str | None = None
     METABASE_ADMIN_PASSWORD: str | None = None
 
-    # ─── Appsmith (Low-code UI) ───────────────────────────────
-    APPSMITH_URL: str = "http://localhost:8085"
-    APPSMITH_API_KEY: str = ""
-
     # ─── Qdrant (Vector DB) ───────────────────────────────────
     QDRANT_URL: str = "http://localhost:6333"
     # Model embedding đa ngữ (có tiếng Việt) được fastembed hỗ trợ.

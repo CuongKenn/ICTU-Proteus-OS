@@ -38,7 +38,6 @@ apply_public_urls() {
   set_env NEXT_PUBLIC_OUTLINE_URL "$PUBLIC_SCHEME://wiki.$DOMAIN$URL_SUFFIX"
   set_env NEXT_PUBLIC_N8N_URL "$PUBLIC_SCHEME://workflow.$DOMAIN$URL_SUFFIX"
   set_env NEXT_PUBLIC_METABASE_URL "$PUBLIC_SCHEME://analytics.$DOMAIN$URL_SUFFIX"
-  set_env NEXT_PUBLIC_APPSMITH_URL "$PUBLIC_SCHEME://apps.$DOMAIN$URL_SUFFIX"
   set_env PLUGINS_MFE_URL "$PUBLIC_SCHEME://plugins.$DOMAIN$URL_SUFFIX"
 }
 
@@ -226,10 +225,6 @@ if [ ! -f .env ]; then
     mm_pass=${mm_pass:-$(openssl rand -hex 12)}
     sed -i.bak "s|MATTERMOST_ADMIN_PASSWORD=CHANGE_ME_STRONG_PASSWORD_HERE_123|MATTERMOST_ADMIN_PASSWORD=$mm_pass|g" .env
 
-    read -p "APPSMITH_ADMIN_PASSWORD [random]: " appsmith_pass
-    appsmith_pass=${appsmith_pass:-$(openssl rand -hex 12)}
-    sed -i.bak "s|APPSMITH_ADMIN_PASSWORD=CHANGE_ME_STRONG_PASSWORD_HERE|APPSMITH_ADMIN_PASSWORD=$appsmith_pass|g" .env
-
     read -p "GRAFANA_PASSWORD [random]: " grafana_pass
     grafana_pass=${grafana_pass:-$(openssl rand -hex 12)}
     sed -i.bak "s|GRAFANA_PASSWORD=CHANGE_ME_STRONG_PASSWORD_HERE|GRAFANA_PASSWORD=$grafana_pass|g" .env
@@ -276,11 +271,7 @@ else
     set_env METABASE_SECRET_KEY "$(openssl rand -hex 32)"
     echo "✅ Đã sinh METABASE_SECRET_KEY còn thiếu."
   fi
-  # Bù các biến OIDC mới cho .env cũ (fix WARN "APPSMITH_OIDC_SECRET is not set")
-  if ! grep -qE "^APPSMITH_OIDC_SECRET=" .env; then
-    set_env APPSMITH_OIDC_SECRET "CHANGE_ME_GET_FROM_KEYCLOAK_UI"
-    echo "✅ Đã thêm APPSMITH_OIDC_SECRET còn thiếu."
-  fi
+  # Bù các biến OIDC mới cho .env cũ
   if ! grep -qE "^N8N_OIDC_SECRET=" .env; then
     set_env N8N_OIDC_SECRET "CHANGE_ME_GET_FROM_KEYCLOAK_UI"
     echo "✅ Đã thêm N8N_OIDC_SECRET còn thiếu."
@@ -601,16 +592,15 @@ fi
 # NOTE: Keycloak 26+ lưu client ở bảng CLIENT/COMPONENT (Hibernate), KHÔNG có
 # bảng keycloak.client — query SQL cũ luôn rỗng + dùng -U proteus hardcode gây
 # "role proteus does not exist". Đồng bộ chuẩn qua Keycloak Admin API ở mục 10
-# bên dưới (đã mở rộng cho cả 4 clients: proteus-bff, outline, appsmith, n8n).
+# bên dưới (đã mở rộng cho cả 3 clients: proteus-bff, outline, n8n).
 # Giữ block này làm fallback đọc secret mặc định từ realm-import.json khi
 # Keycloak chưa sẵn sàng, để compose không cảnh báo thiếu biến.
 if grep -q "CHANGE_ME_GET_FROM_KEYCLOAK_UI" .env; then
-  for _pair in "outline:outline-secret" "n8n:n8n-secret" "appsmith:appsmith-secret" "proteus-bff:proteus-bff-secret"; do
+  for _pair in "outline:outline-secret" "n8n:n8n-secret" "proteus-bff:proteus-bff-secret"; do
     _cid="${_pair%%:*}"; _csec="${_pair##*:}"
     case "$_cid" in
       outline)     _key=OUTLINE_OIDC_SECRET;;
       n8n)         _key=N8N_OIDC_SECRET;;
-      appsmith)    _key=APPSMITH_OIDC_SECRET;;
       proteus-bff) _key=KEYCLOAK_BFF_CLIENT_SECRET;;
     esac
     if grep -q "${_key}=CHANGE_ME_GET_FROM_KEYCLOAK_UI" .env; then
@@ -619,54 +609,6 @@ if grep -q "CHANGE_ME_GET_FROM_KEYCLOAK_UI" .env; then
   done
   rm -f .env.bak
   echo "ℹ️  Đã điền secret mặc định từ realm-import.json; mục 10 sẽ đồng bộ giá trị thực qua Admin API."
-fi
-
-# 9. Tự động hóa cấu hình Appsmith (qua container network - Issue #739)
-echo "⚙️  Đang cấu hình Appsmith (Tạo Admin & API Key)..."
-APPSMITH_ADMIN_PASS=$(grep -E "^APPSMITH_ADMIN_PASSWORD=" .env | cut -d '=' -f2)
-
-# Chờ Appsmith sẵn sàng qua docker compose exec
-APP_TIMEOUT=180
-APP_ELAPSED=0
-while [ $APP_ELAPSED -lt $APP_TIMEOUT ]; do
-  if docker compose exec -T appsmith curl -sf http://localhost:80/api/v1/users > /dev/null 2>&1; then
-    break
-  fi
-  sleep 5
-  APP_ELAPSED=$((APP_ELAPSED + 5))
-done
-
-if [ $APP_ELAPSED -lt $APP_TIMEOUT ] && grep -q "APPSMITH_API_KEY=CHANGE_ME_GET_FROM_APPSMITH" .env; then
-  # 9.1 Tạo Super Admin (Bỏ qua nếu đã tạo)
-  docker compose exec -T appsmith curl -sf -X POST "http://localhost:80/api/v1/users/super" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "email": "admin@proteus.local",
-      "password": "'"$APPSMITH_ADMIN_PASS"'",
-      "name": "Proteus Admin",
-      "allowCollectingAnonymousData": false,
-      "signupForNewsletter": false
-    }' > /dev/null 2>&1 || true
-
-  # 9.2 Đăng nhập lấy Session Token
-  docker compose exec -T appsmith curl -sf -c /tmp/appsmith_cookie.txt -X POST "http://localhost:80/api/v1/users/login" \
-    -H "Content-Type: application/json" \
-    -d '{"username":"admin@proteus.local","password":"'"$APPSMITH_ADMIN_PASS"'"}' > /dev/null 2>&1 || true
-
-  # 9.3 Tạo API Key
-  APPSMITH_API_KEY=$(docker compose exec -T appsmith curl -sf -b /tmp/appsmith_cookie.txt -X POST "http://localhost:80/api/v1/users/api-key" \
-    -H "Content-Type: application/json" \
-    -d '{"label":"proteus-os-bot"}' | jq -r '.data.apiKey // empty' 2>/dev/null || true)
-
-  if [ -n "$APPSMITH_API_KEY" ] && [ "$APPSMITH_API_KEY" != "null" ]; then
-    sed -i.bak "s|APPSMITH_API_KEY=CHANGE_ME_GET_FROM_APPSMITH|APPSMITH_API_KEY=$APPSMITH_API_KEY|g" .env
-    rm -f .env.bak
-    echo "✅ Đã tạo APPSMITH_API_KEY và ghi vào .env"
-    docker compose restart backend
-  else
-    echo "⚠️ Không thể tự động lấy APPSMITH_API_KEY. Vui lòng lấy thủ công tại: $SCHEME://apps.$DOMAIN"
-  fi
-  docker compose exec -T appsmith rm -f /tmp/appsmith_cookie.txt 2>/dev/null || true
 fi
 
 # 10. Tự động hóa lấy Keycloak Secrets và Outline Secrets
@@ -709,7 +651,7 @@ if [ $KC_ELAPSED -lt $KC_TIMEOUT ]; then
   KC_TOKEN=$(curl $CURL_K -s -X POST "$KC_URL_TRAEFIK/realms/master/protocol/openid-connect/token"     -H "$HOST_HEADER"     -d "client_id=admin-cli&grant_type=password&username=$KC_ADMIN_USER&password=$KC_ADMIN_PASS"     | jq -r '.access_token // empty')
 
   if [ -n "$KC_TOKEN" ]; then
-    # Đồng bộ secret cho cả 4 clients qua Admin API (fix thiếu appsmith/n8n).
+    # Đồng bộ secret cho cả 3 clients qua Admin API (fix thiếu n8n).
     # Hàm dùng chung: _sync_kc_secret <clientId> <ENV_KEY>
     _sync_kc_secret() {
       local _cid="$1" _envkey="$2" _uuid _sec
@@ -725,13 +667,12 @@ if [ $KC_ELAPSED -lt $KC_TIMEOUT ]; then
     }
     _sync_kc_secret "proteus-bff" "KEYCLOAK_BFF_CLIENT_SECRET"
     _sync_kc_secret "outline" "OUTLINE_OIDC_SECRET"
-    _sync_kc_secret "appsmith" "APPSMITH_OIDC_SECRET"
     _sync_kc_secret "n8n" "N8N_OIDC_SECRET"
 
     rm -f .env.bak
 
     # Restart các service dùng secret vừa đồng bộ
-    docker compose restart frontend outline backend appsmith
+    docker compose restart frontend outline backend
   else
     echo "⚠️ Không thể đăng nhập vào Keycloak Admin CLI để lấy Secret. Vui lòng kiểm tra lại KEYCLOAK_ADMIN_PASSWORD."
   fi

@@ -154,7 +154,6 @@ dashboards:
 # ════════════════════════════════════════════════
 
 ui:
-  appsmith_app: "ui/appsmith_app.json"
   external_url: "${PLUGINS_MFE_URL}/hr-module"
 # ════════════════════════════════════════════════
 # PHẦN 7: ROLES

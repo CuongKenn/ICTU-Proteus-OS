@@ -64,7 +64,6 @@ dashboards:
     file: "dashboards/budget_vs_actual.json"
 
 ui:
-  appsmith_app: "ui/appsmith_app.json"
   external_url: "${PLUGINS_MFE_URL}/finance-module"
 
 roles:

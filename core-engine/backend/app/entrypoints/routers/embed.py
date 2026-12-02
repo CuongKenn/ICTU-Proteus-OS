@@ -1,7 +1,7 @@
 # Copyright (c) 2026 CuongKenn & ICTU Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Entrypoint Router — Embed URLs (Metabase, Appsmith)
+# Entrypoint Router — Embed URLs (Metabase)
 
 import json
 import time

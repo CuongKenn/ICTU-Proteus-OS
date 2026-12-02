@@ -16,7 +16,6 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.external.appsmith_adapter import AppsmithAdapter
 from app.adapters.external.keycloak_adapter import KeycloakAdapter, KeycloakAdapterError
 from app.adapters.external.mattermost_adapter import MattermostAdapter
 from app.adapters.external.metabase_adapter import MetabaseAdapter
@@ -129,11 +128,6 @@ async def get_metabase_adapter(request: Request) -> MetabaseAdapter:
     return MetabaseAdapter(client=request.app.state.http_client)
 
 
-async def get_appsmith_adapter(request: Request) -> AppsmithAdapter:
-    """Inject AppsmithAdapter."""
-    return AppsmithAdapter(client=request.app.state.http_client)
-
-
 async def get_redis_event_bus(request: Request) -> RedisEventBusPublisher:
     """Inject RedisEventBusPublisher."""
     return request.app.state.redis_event_bus
@@ -171,7 +165,6 @@ async def get_plugin_install_use_case(
     request: Request,
     n8n_adapter: N8nAdapter = Depends(get_n8n_adapter),
     metabase_adapter: MetabaseAdapter = Depends(get_metabase_adapter),
-    appsmith_adapter: AppsmithAdapter = Depends(get_appsmith_adapter),
     keycloak_adapter: KeycloakAdapter = Depends(get_keycloak_adapter),
     mattermost_adapter: MattermostAdapter = Depends(get_mattermost_adapter),
     db: AsyncSession = Depends(get_db_transactional),
@@ -184,7 +177,6 @@ async def get_plugin_install_use_case(
         manifest_parser=LocalManifestParser(),
         n8n_adapter=n8n_adapter,
         metabase_adapter=metabase_adapter,
-        appsmith_adapter=appsmith_adapter,
         keycloak_adapter=keycloak_adapter,
         mattermost_adapter=mattermost_adapter,
         session=db,
@@ -196,7 +188,6 @@ async def get_plugin_install_use_case(
 async def get_plugin_uninstall_use_case(
     n8n_adapter: N8nAdapter = Depends(get_n8n_adapter),
     metabase_adapter: MetabaseAdapter = Depends(get_metabase_adapter),
-    appsmith_adapter: AppsmithAdapter = Depends(get_appsmith_adapter),
     keycloak_adapter: KeycloakAdapter = Depends(get_keycloak_adapter),
     mattermost_adapter: MattermostAdapter = Depends(get_mattermost_adapter),
     db: AsyncSession = Depends(get_db_transactional),
@@ -210,11 +201,10 @@ async def get_plugin_uninstall_use_case(
         manifest_parser=LocalManifestParser(),
         n8n_adapter=n8n_adapter,
         metabase_adapter=metabase_adapter,
-        appsmith_adapter=appsmith_adapter,
         keycloak_adapter=keycloak_adapter,
         mattermost_adapter=mattermost_adapter,
         session=db,
-        event_bus=event_bus,
+        event_bus=request.app.state.redis_event_bus,
         tenant_repo=SQLAlchemyTenantRepository(session=db),
     )
 
@@ -244,7 +234,6 @@ async def get_plugin_upgrade_use_case(
     request: Request,
     n8n_adapter: N8nAdapter = Depends(get_n8n_adapter),
     metabase_adapter: MetabaseAdapter = Depends(get_metabase_adapter),
-    appsmith_adapter: AppsmithAdapter = Depends(get_appsmith_adapter),
     keycloak_adapter: KeycloakAdapter = Depends(get_keycloak_adapter),
     mattermost_adapter: MattermostAdapter = Depends(get_mattermost_adapter),
     db: AsyncSession = Depends(get_db_transactional),
@@ -257,7 +246,6 @@ async def get_plugin_upgrade_use_case(
         manifest_parser=LocalManifestParser(),
         n8n_adapter=n8n_adapter,
         metabase_adapter=metabase_adapter,
-        appsmith_adapter=appsmith_adapter,
         keycloak_adapter=keycloak_adapter,
         mattermost_adapter=mattermost_adapter,
         session=db,

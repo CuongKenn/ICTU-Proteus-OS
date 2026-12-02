@@ -48,11 +48,6 @@ def mock_metabase_adapter():
 
 
 @pytest.fixture
-def mock_appsmith_adapter():
-    return AsyncMock()
-
-
-@pytest.fixture
 def mock_keycloak_adapter():
     return AsyncMock()
 
@@ -85,7 +80,6 @@ def plugin_install_use_case(
     mock_manifest_parser,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     mock_keycloak_adapter,
     mock_mattermost_adapter,
     mock_session,
@@ -96,7 +90,6 @@ def plugin_install_use_case(
         manifest_parser=mock_manifest_parser,
         n8n_adapter=mock_n8n_adapter,
         metabase_adapter=mock_metabase_adapter,
-        appsmith_adapter=mock_appsmith_adapter,
         keycloak_adapter=mock_keycloak_adapter,
         mattermost_adapter=mock_mattermost_adapter,
         session=mock_session,
@@ -584,7 +577,6 @@ async def test_rollback_db_roles_error_best_effort(
     assets = {
         "n8n": [],
         "metabase": [],
-        "appsmith": [],
         "keycloak": [],
         "db_roles": ["hr_manager"],
         "events": [],
@@ -1014,7 +1006,6 @@ async def test_rollback_all_branches(
     plugin_install_use_case,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     mock_keycloak_adapter,
     mock_session,
     tenant_context,
@@ -1039,7 +1030,6 @@ async def test_rollback_all_branches(
     assets = {
         "n8n": ["w1", "w2"],
         "metabase": ["d1"],
-        "appsmith": ["a1"],
         "keycloak": ["mini-plugin_hr_manager"],
         "db_roles": ["hr_manager"],
         "events": ["e1"],
@@ -1057,7 +1047,6 @@ async def test_rollback_all_branches(
                 "database",
                 "n8n",
                 "metabase",
-                "appsmith",
                 "keycloak",
                 "events",
             ],
@@ -1073,9 +1062,6 @@ async def test_rollback_all_branches(
     assert mock_n8n_adapter.delete_workflow.await_count == 2
     mock_keycloak_adapter.delete_role.assert_awaited_once_with(
         realm="r1", role_name="mini-plugin_hr_manager"
-    )
-    mock_appsmith_adapter.delete_application.assert_awaited_once_with(
-        "a1", integration_config={"url": "x"}
     )
     assert mock_n8n_adapter.delete_credential.await_count == 2
     executed = [str(c.args[0]) for c in mock_session.execute.call_args_list]
@@ -1125,35 +1111,7 @@ async def test_step_5_keycloak_existing_and_error(
     assert len(kc_roles) == 2 and db_roles == []
 
 
-# ─── 13. _step_4_appsmith + _step_3_metabase file thiếu ───────────
-
-
-@pytest.mark.asyncio
-async def test_step_4_appsmith_with_integration(
-    plugin_install_use_case,
-    mock_manifest_parser,
-    mock_appsmith_adapter,
-    tenant_context,
-    tmp_path,
-):
-    plugindir = tmp_path / "mini-plugin"
-    plugindir.mkdir(exist_ok=True)
-    (plugindir / "app.json").write_text('{"app": 1}', encoding="utf-8")
-    mock_manifest_parser.plugins_dir = tmp_path
-    plugin_install_use_case.tenant_repo = AsyncMock()
-    plugin_install_use_case.tenant_repo.get_integration_by_provider = AsyncMock(
-        return_value=types.SimpleNamespace(config={"url": "appsmith"})
-    )
-    mock_appsmith_adapter.import_application = AsyncMock(return_value="app-1")
-    manifest = _minimal_manifest(ui={"appsmith_app": "app.json"})
-    ids = await plugin_install_use_case._step_4_appsmith(
-        tenant_context, "mini-plugin", manifest, collected=[]
-    )
-    assert ids == ["app-1"]
-    mock_appsmith_adapter.import_application.assert_awaited_once()
-    assert mock_appsmith_adapter.import_application.await_args.kwargs[
-        "integration_config"
-    ] == {"url": "appsmith"}
+# ─── 13. _step_3_metabase file thiếu ──────────────────────────────
 
 
 @pytest.mark.asyncio

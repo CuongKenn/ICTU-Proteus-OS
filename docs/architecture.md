@@ -29,7 +29,6 @@ graph TD
         Metabase[Metabase - BI]
         PG[(PostgreSQL)]
         Qdrant[(Qdrant - Vector DB)]
-        Appsmith[Appsmith - Lowcode UI]
         EventBus[[Redis Pub/Sub - Event Bus]]
     end
 
@@ -50,7 +49,6 @@ graph TD
     n8n <--> EventBus : Pub/Sub Giao tiếp chéo Plugin
     API --> EventBus : Bắn sự kiện
 
-    Appsmith -.-> UI : Nhúng qua Iframe
     Metabase -.-> UI : Nhúng qua Iframe
 ```
 
@@ -85,14 +83,14 @@ graph LR
 ```
 
 **Đặc điểm kỹ thuật Frontend:**
-- **App Shell Design:** Tạo ra một khung viền giao diện duy nhất. Các ứng dụng khác (Appsmith, Metabase, Mattermost) được nhúng vào vị trí nội dung (Main Content Area) để giữ lại thanh điều hướng (Navbar) của Proteus OS. Để khắc phục lỗi SameSite Cookie và X-Frame-Options khi nhúng Iframe, hệ thống sử dụng **Single-Domain Path-Based Routing** qua Traefik (tất cả các app chạy chung một domain gốc, vd: `proteus.local/chat`, `proteus.local/apps`).
+- **App Shell Design:** Tạo ra một khung viền giao diện duy nhất. Các ứng dụng khác (Metabase, Mattermost) được nhúng vào vị trí nội dung (Main Content Area) để giữ lại thanh điều hướng (Navbar) của Proteus OS. Để khắc phục lỗi SameSite Cookie và X-Frame-Options khi nhúng Iframe, hệ thống sử dụng **Single-Domain Path-Based Routing** qua Traefik (tất cả các app chạy chung một domain gốc, vd: `proteus.local/chat`, `proteus.local/plugins/hr-module`).
 - **BFF Pattern & Token Storage:** Client (Trình duyệt) không bao giờ gọi trực tiếp xuống FastAPI. Mọi request đi qua Next.js API Routes (BFF). Sau khi Keycloak trả về Access Token, **Next.js Server** (không phải browser) lưu Token vào **HttpOnly, Secure, SameSite=Strict Cookie**. Token không bao giờ xuất hiện ở JavaScript client, giúp chống lại tấn công XSS. Khi cần gọi FastAPI, Next.js API Route đọc Token từ Cookie phía server và đính kèm vào `Authorization: Bearer` Header trước khi forward request.
 - **Zustand — Chỉ dùng cho UI State:** Zustand chỉ lưu trữ các trạng thái UI không nhạy cảm như: trạng thái sidebar (mở/đóng), theme (dark/light), ngôn ngữ hiển thị. **Tuyệt đối không lưu JWT Token, user credentials, hay bất kỳ thông tin nhạy cảm nào vào Zustand.**
 - **Kiến trúc Custom Hooks & Zustand (Thay thế MVVM):** Thay vì áp dụng mô hình MVVM truyền thống (vốn đi ngược lại triết lý One-way Data Flow của React), Frontend sử dụng mô hình Component-Based kết hợp Custom Hooks.
   - *ViewModel (Custom Hooks):* Đóng gói toàn bộ Business Logic và State Management (sử dụng **Zustand**) vào các hooks như `useAppStore()`, `useAuth()`. Điều này giúp tách biệt hoàn toàn giao diện khỏi logic nghiệp vụ, dễ dàng viết Unit Test.
 
 ### 2.1.1. Luồng Xác thực SSO & Nhúng Iframe (Sequence Diagram)
-Việc truyền Token vào Iframe (Appsmith/Metabase) một cách bảo mật thường vấp phải giới hạn SameSite Cookie hoặc CORS. Để khắc phục, hệ thống định tuyến Iframe đi qua Traefik Proxy và tận dụng cơ chế **HttpOnly Cookie chia sẻ cùng domain**.
+Việc truyền Token vào Iframe (Metabase/Micro-Frontend) một cách bảo mật thường vấp phải giới hạn SameSite Cookie hoặc CORS. Để khắc phục, hệ thống định tuyến Iframe đi qua Traefik Proxy và tận dụng cơ chế **HttpOnly Cookie chia sẻ cùng domain**.
 
 > [!WARNING]
 > **Anti-pattern cần tránh:** Tuyệt đối **KHÔNG** truyền JWT Token vào URL query parameter (VD: `?token=xxx`). Token trong URL sẽ bị lộ trong: browser history, server access log, `Referer` header khi click link, và màn hình shoulder-surfing. Đây là vi phạm nghiêm trọng OWASP A02:2021.
@@ -104,22 +102,22 @@ sequenceDiagram
     participant NextJS as Next.js Server (BFF)
     participant Keycloak as Keycloak (SSO)
     participant Traefik as Traefik Proxy
-    participant Appsmith as Appsmith (Iframe)
+    participant PluginsMFE as Plugins MFE (Iframe)
 
-    User->>Browser: Truy cập ứng dụng (VD: proteus.local/apps/hr)
-    Browser->>NextJS: GET /apps/hr (chưa có session)
+    User->>Browser: Truy cập ứng dụng (VD: proteus.local/plugins/hr-module)
+    Browser->>NextJS: GET /plugins/hr-module (chưa có session)
     NextJS->>Keycloak: Redirect đăng nhập (OIDC Authorization Code Flow)
     User->>Keycloak: Nhập username/password
     Keycloak-->>NextJS: Callback với Authorization Code
     NextJS->>Keycloak: Đổi Code lấy Access Token + Refresh Token
     Note over NextJS,Keycloak: Bước này xảy ra phía SERVER, browser không thấy Token
     NextJS->>Browser: Set-Cookie: session=<encrypted_token>; HttpOnly; Secure; SameSite=Strict
-    Browser->>NextJS: GET /proxy/appsmith (tự động kèm HttpOnly Cookie)
+    Browser->>NextJS: GET /plugins-mfe/hr-module (tự động kèm HttpOnly Cookie)
     NextJS->>NextJS: Đọc Token từ Cookie (phía server), gắn vào Authorization Header
     NextJS->>Traefik: Forward request kèm Bearer Token (nội mạng)
     Note over NextJS,Traefik: Single-Domain Path-Based Routing (cùng domain proteus.local)
-    Traefik->>Appsmith: Chuyển tiếp Request nội mạng (Kèm Session/Auth)
-    Appsmith-->>Browser: Render HTML (Đã đăng nhập thành công)
+    Traefik->>PluginsMFE: Chuyển tiếp Request nội mạng (Kèm Session/Auth)
+    PluginsMFE-->>Browser: Render HTML (Đã đăng nhập thành công)
     Browser-->>User: Hiển thị giao diện liền mạch
 ```
 

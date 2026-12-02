@@ -21,7 +21,6 @@ from app.core.domain.ports import (
     AbstractChatOpsPort,
     AbstractEventBusPort,
     AbstractIdentityProviderPort,
-    AbstractUIBuilderPort,
     AbstractWorkflowEnginePort,
 )
 from app.infrastructure.config import settings
@@ -37,7 +36,7 @@ class PluginUninstallError(Exception):
 
 class PluginUninstallUseCase:
     """
-    Điều phối việc gỡ cài đặt plugin theo 6 bước ngược lại (Saga pattern).
+    Điều phối việc gỡ cài đặt plugin theo 5 bước ngược lại (Saga pattern).
     """
 
     def __init__(
@@ -46,7 +45,6 @@ class PluginUninstallUseCase:
         manifest_parser: LocalManifestParser,
         n8n_adapter: AbstractWorkflowEnginePort,
         metabase_adapter: AbstractAnalyticsPort,
-        appsmith_adapter: AbstractUIBuilderPort,
         keycloak_adapter: AbstractIdentityProviderPort,
         mattermost_adapter: AbstractChatOpsPort,
         session: AsyncSession,
@@ -57,7 +55,6 @@ class PluginUninstallUseCase:
         self.manifest_parser = manifest_parser
         self.n8n_adapter = n8n_adapter
         self.metabase_adapter = metabase_adapter
-        self.appsmith_adapter = appsmith_adapter
         self.keycloak_adapter = keycloak_adapter
         self.mattermost_adapter = mattermost_adapter
         self.session = session
@@ -116,7 +113,7 @@ class PluginUninstallUseCase:
             or {}
         )
 
-        # Thực hiện 6 bước ngược
+        # Thực hiện 5 bước ngược
         completed_steps: list[str] = []
 
         try:
@@ -138,18 +135,8 @@ class PluginUninstallUseCase:
             )
             completed_steps.append("keycloak")
 
-            # BƯỚC 3: Xóa Appsmith Apps
+            # BƯỚC 3: Xóa Metabase Dashboards
             self._log_step("keycloak", "DONE")
-            await self._persist_steps(context, plugin_id)
-            self._log_step("appsmith", "RUNNING")
-            await self._persist_steps(context, plugin_id)
-            await self._step_3_appsmith(
-                context, plugin_code_name, manifest, config_override.get("appsmith", [])
-            )
-            completed_steps.append("appsmith")
-
-            # BƯỚC 4: Xóa Metabase Dashboards
-            self._log_step("appsmith", "DONE")
             await self._persist_steps(context, plugin_id)
             self._log_step("metabase", "RUNNING")
             await self._persist_steps(context, plugin_id)
@@ -158,7 +145,7 @@ class PluginUninstallUseCase:
             )
             completed_steps.append("metabase")
 
-            # BƯỚC 5: Xóa n8n Workflows
+            # BƯỚC 4: Xóa n8n Workflows
             self._log_step("metabase", "DONE")
             await self._persist_steps(context, plugin_id)
             self._log_step("n8n", "RUNNING")
@@ -172,7 +159,7 @@ class PluginUninstallUseCase:
             )
             completed_steps.append("n8n")
 
-            # BƯỚC 6: Drop Database Tables
+            # BƯỚC 5: Drop Database Tables
             self._log_step("n8n", "DONE")
             await self._persist_steps(context, plugin_id)
             self._log_step("database", "RUNNING")
@@ -428,38 +415,6 @@ class PluginUninstallUseCase:
                     await role_repo.delete_role(r.id, context.tenant_id)
         except Exception as e:
             logger.warning("Không thể xóa DB roles của %s: %s", plugin_code_name, e)
-
-    async def _step_3_appsmith(
-        self,
-        context: TenantContext,
-        plugin_code_name: str,
-        manifest: PluginManifest,
-        asset_ids: list[str],
-    ) -> None:
-        """Xóa UI apps khỏi Appsmith."""
-        integration_config = None
-        if self.tenant_repo and hasattr(
-            self.tenant_repo, "get_integration_by_provider"
-        ):
-            integration = await self.tenant_repo.get_integration_by_provider(
-                context.tenant_id, "appsmith"
-            )
-            if integration:
-                integration_config = integration.config
-
-        for app_id in asset_ids:
-            delete_fn = getattr(
-                self.appsmith_adapter, "delete_application", None
-            ) or getattr(self.appsmith_adapter, "delete_app", None)
-            if delete_fn:
-                try:
-                    code_obj = getattr(delete_fn, "__code__", None)
-                    if code_obj and "integration_config" in code_obj.co_varnames:
-                        await delete_fn(app_id, integration_config=integration_config)
-                    else:
-                        await delete_fn(app_id)
-                except Exception as e:
-                    logger.warning("Không thể xóa Appsmith app %s: %s", app_id, e)
 
     async def _step_4_metabase(
         self,

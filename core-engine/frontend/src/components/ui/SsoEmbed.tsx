@@ -1,7 +1,7 @@
 // Copyright (c) 2026 CuongKenn & ICTU Team
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// SsoEmbed — Iframe nhúng dịch vụ SSO (Mattermost / Outline / Appsmith).
+// SsoEmbed — Iframe nhúng dịch vụ SSO (Mattermost / Outline).
 // Mục tiêu: login Launchpad 1 lần (Keycloak) -> mở dịch vụ không hỏi pass nữa.
 // - src iframe trỏ thẳng SSO entry (VD: Mattermost /oauth/gitlab/login) để bỏ 1 click.
 // - Toolbar "Đăng nhập SSO (tab mới)" mở first-party login nhằm né chặn

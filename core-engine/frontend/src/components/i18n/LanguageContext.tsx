@@ -42,7 +42,7 @@ const translations: Record<string, Record<Lang, string>> = {
   "features.h.title": { vi: "Môi trường làm việc số tích hợp", en: "Integrated Digital Workspace" },
   "features.h.desc": { vi: "Đăng nhập 1 lần qua Keycloak SSO, truy cập toàn bộ. Giao tiếp Mattermost, tri thức với Outline Wiki.", en: "Single sign-on via Keycloak SSO, access everything. Communicate via Mattermost, knowledge with Outline Wiki." },
   "features.p.title": { vi: "Tự động hóa Workflow Event-Driven", en: "Event-Driven Workflow Automation" },
-  "features.p.desc": { vi: "Form Appsmith → n8n workflow tự động. Poka-yoke validation chặn dữ liệu rác ngay tại giao diện.", en: "Appsmith forms → n8n auto-workflow. Poka-yoke validation catches bad data at the UI level." },
+  "features.p.desc": { vi: "Form Micro-Frontend → n8n workflow tự động. Poka-yoke validation chặn dữ liệu rác ngay tại giao diện.", en: "Micro-Frontend forms → n8n auto-workflow. Poka-yoke validation catches bad data at the UI level." },
   "features.d.title": { vi: "Nguồn sự thật duy nhất (Unified DB)", en: "Single Source of Truth (Unified DB)" },
   "features.d.desc": { vi: "PostgreSQL + RLS cô lập Multi-Tenant. Metabase cung cấp 3 cấp phân tích.", en: "PostgreSQL + RLS for Multi-Tenant isolation. Metabase provides 3 analytics levels." },
   "features.i.title": { vi: "Trí tuệ Nhân tạo Tự hành (Agentic)", en: "Agentic Artificial Intelligence" },

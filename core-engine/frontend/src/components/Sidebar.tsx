@@ -15,7 +15,6 @@ import {
   Settings,
   MessageSquare,
   FileText,
-  LayoutGrid,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -46,7 +45,6 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "chat", label: "Mattermost", icon: MessageSquare, href: "/chat" },
       { id: "wiki", label: "Outline Wiki", icon: FileText, href: "/wiki" },
-      { id: "apps", label: "Apps (Low-code)", icon: LayoutGrid, href: "/apps" },
     ],
   },
   {

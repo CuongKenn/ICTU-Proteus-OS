@@ -12,7 +12,6 @@ from app.core.domain.ports import (
     AbstractChatOpsPort,
     AbstractEventBusPort,
     AbstractIdentityProviderPort,
-    AbstractUIBuilderPort,
     AbstractWorkflowEnginePort,
 )
 from app.core.use_cases.plugin_uninstall import PluginUninstallUseCase
@@ -35,7 +34,6 @@ class PluginCleanupAgent:
         manifest_parser: LocalManifestParser,
         n8n_adapter: AbstractWorkflowEnginePort,
         metabase_adapter: AbstractAnalyticsPort,
-        appsmith_adapter: AbstractUIBuilderPort,
         keycloak_adapter: AbstractIdentityProviderPort,
         mattermost_adapter: AbstractChatOpsPort,
         session: AsyncSession,
@@ -48,7 +46,6 @@ class PluginCleanupAgent:
             manifest_parser=manifest_parser,
             n8n_adapter=n8n_adapter,
             metabase_adapter=metabase_adapter,
-            appsmith_adapter=appsmith_adapter,
             keycloak_adapter=keycloak_adapter,
             mattermost_adapter=mattermost_adapter,
             session=session,

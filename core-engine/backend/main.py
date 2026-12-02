@@ -22,7 +22,6 @@ from sqlalchemy import text as sa_text
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__
-from app.adapters.external.appsmith_adapter import AppsmithAdapter
 from app.adapters.external.keycloak_adapter import KeycloakAdapter
 from app.adapters.external.local_manifest_parser import LocalManifestParser
 from app.adapters.external.mattermost_adapter import MattermostAdapter
@@ -99,7 +98,6 @@ async def lifespan(app: FastAPI):
                     manifest_parser=LocalManifestParser(),
                     n8n_adapter=N8nAdapter(client=app.state.http_client),
                     metabase_adapter=MetabaseAdapter(client=app.state.http_client),
-                    appsmith_adapter=AppsmithAdapter(client=app.state.http_client),
                     keycloak_adapter=KeycloakAdapter(client=app.state.http_client),
                     mattermost_adapter=MattermostAdapter(client=app.state.http_client),
                     session=session,

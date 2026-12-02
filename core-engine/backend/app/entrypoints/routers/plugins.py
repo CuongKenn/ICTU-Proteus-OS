@@ -211,7 +211,6 @@ async def _run_install_plugin_background(
         "[BG_TASK] _run_install_plugin_background STARTED: %s", plugin_code_name
     )
 
-    from app.adapters.external.appsmith_adapter import AppsmithAdapter
     from app.adapters.external.keycloak_adapter import KeycloakAdapter
     from app.adapters.external.local_manifest_parser import LocalManifestParser
     from app.adapters.external.mattermost_adapter import MattermostAdapter
@@ -229,7 +228,6 @@ async def _run_install_plugin_background(
                 manifest_parser=LocalManifestParser(),
                 n8n_adapter=N8nAdapter(client=app_state.http_client),
                 metabase_adapter=MetabaseAdapter(client=app_state.http_client),
-                appsmith_adapter=AppsmithAdapter(client=app_state.http_client),
                 keycloak_adapter=KeycloakAdapter(client=app_state.http_client),
                 mattermost_adapter=MattermostAdapter(client=app_state.http_client),
                 session=session,
@@ -456,7 +454,6 @@ async def _run_uninstall_plugin_background(
     tenant_id_ctx.set(str(ctx.tenant_id))
     logger.info("[BG_TASK] _run_uninstall_plugin_background STARTED: %s", plugin_id)
 
-    from app.adapters.external.appsmith_adapter import AppsmithAdapter
     from app.adapters.external.keycloak_adapter import KeycloakAdapter
     from app.adapters.external.local_manifest_parser import LocalManifestParser
     from app.adapters.external.mattermost_adapter import MattermostAdapter
@@ -478,7 +475,6 @@ async def _run_uninstall_plugin_background(
                 manifest_parser=LocalManifestParser(),
                 n8n_adapter=N8nAdapter(client=app_state.http_client),
                 metabase_adapter=MetabaseAdapter(client=app_state.http_client),
-                appsmith_adapter=AppsmithAdapter(client=app_state.http_client),
                 keycloak_adapter=KeycloakAdapter(client=app_state.http_client),
                 mattermost_adapter=MattermostAdapter(client=app_state.http_client),
                 event_bus=app_state.redis_event_bus,
@@ -661,7 +657,6 @@ async def _run_upgrade_plugin_background(
         "[BG_TASK] _run_upgrade_plugin_background STARTED: %s", plugin_code_name
     )
 
-    from app.adapters.external.appsmith_adapter import AppsmithAdapter
     from app.adapters.external.keycloak_adapter import KeycloakAdapter
     from app.adapters.external.local_manifest_parser import LocalManifestParser
     from app.adapters.external.mattermost_adapter import MattermostAdapter
@@ -681,7 +676,6 @@ async def _run_upgrade_plugin_background(
                 manifest_parser=LocalManifestParser(),
                 n8n_adapter=N8nAdapter(client=app_state.http_client),
                 metabase_adapter=MetabaseAdapter(client=app_state.http_client),
-                appsmith_adapter=AppsmithAdapter(client=app_state.http_client),
                 keycloak_adapter=KeycloakAdapter(client=app_state.http_client),
                 mattermost_adapter=MattermostAdapter(client=app_state.http_client),
                 session=session,

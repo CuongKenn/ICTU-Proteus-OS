@@ -23,8 +23,6 @@ plugins/
     │   └── employee_onboarding.json
     ├── dashboards/
     │   └── hr_metrics.json
-    ├── ui/
-    │   └── appsmith_app.json
     └── migrations/
         ├── V1.0.0__initial.sql
         └── V1.1.0__add_department.sql
@@ -136,14 +134,11 @@ dashboards:
     description: "Tổng quan nhân sự: headcount, nghỉ phép, chấm công"
 
 # ============================================================
-# PHẦN 6: UI — Giao diện Hybrid (Appsmith hoặc Micro-Frontend)
+# PHẦN 6: UI — Giao diện Micro-Frontend
 # ============================================================
 ui:
-  # Lựa chọn 1: Dùng nền tảng Low-code Appsmith (Khuyến nghị cho tác vụ CRUD nhanh)
-  appsmith_app: "ui/appsmith_app.json"
-  
-  # Lựa chọn 2: Dùng giao diện ngoài tự code bằng React/Next.js/Vue (Micro-Frontend)
-  # Nếu được cung cấp, App Shell sẽ ưu tiên nhúng Iframe vào external_url này thay vì gọi Appsmith.
+  # URL giao diện Micro-Frontend tự build bằng React/Next.js/Vue.
+  # App Shell nhúng Iframe vào external_url này.
   external_url: "http://hr-frontend.proteus.local"
 
 # ============================================================
@@ -306,13 +301,12 @@ Khi `trigger: cron`, **bắt buộc** cung cấp thêm trường `cron_expressio
 
 Mỗi Dashboard trong Metabase phải được export ra file JSON từ Metabase UI. Plugin Manager dùng Metabase API để import. Metabase sẽ tự động áp filter `tenant_id` theo cấu hình Locked Parameter.
 
-### 3.5. PHẦN 6: UI (Giao diện Hybrid)
+### 3.5. PHẦN 6: UI (Giao diện Micro-Frontend)
 
-| Lựa chọn | Mô tả |
+| Trường | Mô tả |
 |---|---|
-| **`appsmith_app`** | Đường dẫn tới file JSON export từ Appsmith. Thích hợp cho các module nội bộ cần làm nhanh. |
-| **`external_url`** | (Mới v1.2.0) Đường dẫn (URL) tới một Micro-Frontend tự build (React/Vue). Nếu có trường này, App Shell sẽ ưu tiên nhúng Iframe vào URL này. |
-| **Bảo mật (Iframe)** | Nếu dùng `external_url`, frontend container của plugin đó phải cấu hình cho phép iframe embedding từ domain của App Shell (`X-Frame-Options` hoặc `Content-Security-Policy`). |
+| **`external_url`** | Đường dẫn (URL) tới một Micro-Frontend tự build (React/Vue). App Shell nhúng Iframe vào URL này. |
+| **Bảo mật (Iframe)** | Frontend container của plugin phải cấu hình cho phép iframe embedding từ domain của App Shell (`X-Frame-Options` hoặc `Content-Security-Policy`). |
 
 ### 3.6. PHẦN 7: Roles
 
@@ -380,10 +374,8 @@ TENANT_PLUGIN.status = INSTALLING
 │           → Đăng ký Webhook URL hoặc Cron Expression             │
 │  Bước 3: Nạp dashboards[] vào Metabase                           │
 │           → Import Dashboard JSON + set Locked Parameter         │
-│  Bước 4: Nạp ui_apps[] vào Appsmith                              │
-│           → Import App JSON + kiểm tra PATH_CONFLICT             │
-│  Bước 5: Tạo roles[] trong Keycloak Realm + bảng ROLE (DB)       │
-│  Bước 6: Đăng ký event_subscriptions[] vào n8n Webhook           │
+│  Bước 4: Tạo roles[] trong Keycloak Realm + bảng ROLE (DB)       │
+│  Bước 5: Đăng ký event_subscriptions[] vào n8n Webhook           │
 └─────────────────────────────────────────────────────────────────┘
          ↓ Tất cả thành công           ↓ Có bước thất bại
 TENANT_PLUGIN.status = ACTIVE  TENANT_PLUGIN.status = FAILED_DIRTY
@@ -415,10 +407,9 @@ TENANT_PLUGIN.status = UNINSTALLING
 │  Bước 1: Hủy đăng ký event_subscriptions[] khỏi n8n Webhook     │
 │  Bước 2: Xóa roles[] khỏi Keycloak Realm + bảng ROLE (DB)        │
 │           → Thu hồi Role của tất cả User trong Tenant            │
-│  Bước 3: Xóa ui_apps[] khỏi Appsmith                            │
-│  Bước 4: Xóa dashboards[] khỏi Metabase                         │
-│  Bước 5: Xóa workflows[] khỏi n8n                               │
-│  Bước 6: DROP bảng DB (danh sách trong database.tables[])        │
+│  Bước 3: Xóa dashboards[] khỏi Metabase                         │
+│  Bước 4: Xóa workflows[] khỏi n8n                               │
+│  Bước 5: DROP bảng DB (danh sách trong database.tables[])        │
 │           → Toàn bộ dữ liệu nghiệp vụ bị xóa vĩnh viễn         │
 └─────────────────────────────────────────────────────────────────┘
          ↓ Tất cả thành công           ↓ Có bước thất bại

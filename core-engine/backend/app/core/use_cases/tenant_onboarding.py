@@ -353,21 +353,17 @@ class TenantOnboardingUseCase:
         mm_config = is_configured(settings.MATTERMOST_BOT_TOKEN) or is_configured(
             settings.MATTERMOST_WEBHOOK_SECRET
         )
-        appsmith_config = is_configured(settings.APPSMITH_API_KEY)
         n8n_config = is_configured(settings.N8N_API_KEY)
         mb_config = is_configured(settings.METABASE_SECRET_KEY)
 
         # M4: reuse 1 pool + gather parallel với overall timeout (5s).
         async with httpx.AsyncClient(verify=_ssl_ctx, timeout=1.5) as _client:
             try:
-                kc_active, mm_active, appsmith_active, n8n_active, mb_active = (
+                kc_active, mm_active, n8n_active, mb_active = (
                     await asyncio.wait_for(
                         asyncio.gather(
                             check_service(_client, settings.KEYCLOAK_URL, kc_config),
                             check_service(_client, settings.MATTERMOST_URL, mm_config),
-                            check_service(
-                                _client, settings.APPSMITH_URL, appsmith_config
-                            ),
                             check_service(_client, settings.N8N_URL, n8n_config),
                             check_service(
                                 _client,
@@ -381,7 +377,7 @@ class TenantOnboardingUseCase:
                 )
             except TimeoutError:
                 logger.warning("Kiểm tra integrations timeout sau 5s.")
-                kc_active = mm_active = appsmith_active = n8n_active = mb_active = False
+                kc_active = mm_active = n8n_active = mb_active = False
 
         sys_integrations = [
             TenantIntegrationEntity(
@@ -398,14 +394,6 @@ class TenantOnboardingUseCase:
                 provider="mattermost",
                 config={"role": "Nền tảng Chat & Webhook", "type": "Core Component"},
                 is_active=mm_active,
-                is_system=True,
-            ),
-            TenantIntegrationEntity(
-                id=uuid.uuid4(),
-                tenant_id=context.tenant_id,
-                provider="appsmith",
-                config={"role": "Low-code UI Engine", "type": "Core Component"},
-                is_active=appsmith_active,
                 is_system=True,
             ),
             TenantIntegrationEntity(

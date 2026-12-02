@@ -57,11 +57,11 @@ Khi nghi ngờ secret bị lộ hoặc theo chu kỳ kiểm toán định kỳ, 
    - Đăng nhập Keycloak Admin Console (`https://<DOMAIN>/auth` hoặc `http://localhost:8080`).
    - Vào **Users** > chọn user admin > tab **Credentials** > đặt mật khẩu mới.
    - Cập nhật `KEYCLOAK_ADMIN_PASSWORD` trong `deploy/.env`.
-2. **Client Secret (`KEYCLOAK_BFF_CLIENT_SECRET`, `APPSMITH_OIDC_SECRET`, `OUTLINE_OIDC_SECRET`)**:
+2. **Client Secret (`KEYCLOAK_BFF_CLIENT_SECRET`, `OUTLINE_OIDC_SECRET`)**:
    - Vào **Clients** trong Keycloak Admin UI > chọn client (ví dụ `proteus-bff`).
    - Tab **Credentials** > nhấn **Regenerate Secret**.
    - Cập nhật secret mới tương ứng vào `deploy/.env`.
-   - Khởi động lại service frontend/appsmith/outline.
+   - Khởi động lại service frontend/outline.
 
 ### 2.4. Next.js BFF Secret (`NEXTAUTH_SECRET`)
 1. Sinh secret mới:

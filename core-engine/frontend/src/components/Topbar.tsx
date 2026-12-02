@@ -41,7 +41,6 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
     if (pathname.startsWith("/settings")) return "Settings";
     if (pathname.startsWith("/chat")) return "Mattermost";
     if (pathname.startsWith("/wiki")) return "Outline Wiki";
-    if (pathname.startsWith("/apps")) return "Apps (Low-code)";
     if (pathname.startsWith("/plugins/")) {
       const slug = pathname.replace("/plugins/", "").split("/")[0];
       return slug ? slug.replace(/-/g, " ") : "Plugin";

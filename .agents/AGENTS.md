@@ -7,12 +7,12 @@ Chào AI Agent, khi bạn được giao nhiệm vụ viết code, phân tích ho
   - `core-engine/`: Phần lõi (Innovation Layer) tự code (Next.js & FastAPI).
   - `plugins/`: Chứa các phân hệ mở rộng (VD: `hr-module`). Mỗi Plugin phải có `manifest.yaml` đi kèm.
   - `deploy/`: Cấu hình Docker Compose và Traefik proxy.
-- **Hệ sinh thái Open-Source**: Hệ thống tích hợp Keycloak (SSO), Mattermost (Chat), n8n (Workflow), Appsmith (Low-code UI), Metabase (BI) và PostgreSQL, Qdrant. **Tuyệt đối không tự code lại (reinvent the wheel)** những chức năng cốt lõi mà các công cụ này đã hỗ trợ.
+- **Hệ sinh thái Open-Source**: Hệ thống tích hợp Keycloak (SSO), Mattermost (Chat), n8n (Workflow), Metabase (BI) và PostgreSQL, Qdrant. **Tuyệt đối không tự code lại (reinvent the wheel)** những chức năng cốt lõi mà các công cụ này đã hỗ trợ.
 
 ## 2. Quy tắc cho Frontend (core-engine/frontend)
 - **Framework**: Next.js (React) + TailwindCSS.
 - **State Management**: **TUYỆT ĐỐI KHÔNG DÙNG MVVM**. Bắt buộc sử dụng Custom Hooks kết hợp với **Zustand** để tách biệt Business Logic ra khỏi UI.
-- **UI/UX**: Áp dụng phong cách thiết kế **Glassmorphism**, ưu tiên Dark Mode (tông Deep Blue/Neon Purple). Các ứng dụng ngoài (Appsmith, Metabase) luôn được nhúng qua Iframe bên trong App Shell.
+- **UI/UX**: Áp dụng phong cách thiết kế **Glassmorphism**, ưu tiên Dark Mode (tông Deep Blue/Neon Purple). Các ứng dụng ngoài (Metabase, Micro-Frontend) luôn được nhúng qua Iframe bên trong App Shell.
 - **Bảo mật (BFF Pattern)**: Trình duyệt không bao giờ gọi trực tiếp xuống FastAPI Backend. Mọi Request phải gửi qua Next.js API Routes (BFF) để đính kèm Token (JWT) đã lưu trữ an toàn, chống XSS.
 
 ## 3. Quy tắc cho Backend (core-engine/backend)

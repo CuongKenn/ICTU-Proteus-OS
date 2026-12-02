@@ -72,7 +72,7 @@ class InstallStepLog(BaseModel):
     """Một bước trong quá trình cài đặt plugin."""
 
     step: str = Field(
-        description="Tên bước: database | n8n | metabase | appsmith | keycloak | events | credentials | complete"
+        description="Tên bước: database | n8n | metabase | keycloak | events | credentials | complete"
     )
     status: Literal["PENDING", "RUNNING", "DONE", "FAILED"] = "PENDING"
     at: str | None = Field(None, description="ISO8601 timestamp")

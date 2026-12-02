@@ -28,7 +28,6 @@ def agent(mock_plugin_repo, mock_mattermost_adapter):
         manifest_parser=AsyncMock(),
         n8n_adapter=AsyncMock(),
         metabase_adapter=AsyncMock(),
-        appsmith_adapter=AsyncMock(),
         keycloak_adapter=AsyncMock(),
         mattermost_adapter=mock_mattermost_adapter,
         session=AsyncMock(),

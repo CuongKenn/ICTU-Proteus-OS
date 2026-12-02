@@ -39,7 +39,6 @@ async def test_plugin_install_marks_failed_dirty_when_manifest_parse_raises():
         manifest_parser=manifest_parser,
         n8n_adapter=AsyncMock(),
         metabase_adapter=AsyncMock(),
-        appsmith_adapter=AsyncMock(),
         keycloak_adapter=AsyncMock(),
         mattermost_adapter=AsyncMock(),
     )

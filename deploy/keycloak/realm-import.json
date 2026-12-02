@@ -161,28 +161,6 @@
       "protocol": "openid-connect"
     },
     {
-      "clientId": "appsmith",
-      "name": "Appsmith Logic",
-      "enabled": true,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "appsmith-secret",
-      "redirectUris": [
-        "http://localhost:8080/*",
-        "https://apps.${DOMAIN}/*",
-        "http://apps.${DOMAIN}/*"
-      ],
-      "webOrigins": [
-        "http://localhost:8080",
-        "https://apps.${DOMAIN}",
-        "http://apps.${DOMAIN}",
-        "+"
-      ],
-      "publicClient": false,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": false,
-      "protocol": "openid-connect"
-    },
-    {
       "clientId": "mattermost",
       "name": "Mattermost Chat",
       "enabled": true,

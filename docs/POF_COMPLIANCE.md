@@ -81,7 +81,7 @@
 
 - **Yêu cầu:** Có thông tin làm rõ các thư viện, gói đính kèm được sử dụng.
 - **Rà soát các lỗi bị trừ điểm:**
-  - *Không cố gắng sử dụng các thư viện sẵn có trong hệ thống (-5 điểm):* ❌ **Không bị trừ.** Dự án kế thừa tối đa các nền tảng nguồn mở sẵn có hàng đầu thế giới (Keycloak, n8n, Appsmith, Metabase, Mattermost, PostgreSQL, Redis, Qdrant, Traefik).
+  - *Không cố gắng sử dụng các thư viện sẵn có trong hệ thống (-5 điểm):* ❌ **Không bị trừ.** Dự án kế thừa tối đa các nền tảng nguồn mở sẵn có hàng đầu thế giới (Keycloak, n8n, Metabase, Mattermost, PostgreSQL, Redis, Qdrant, Traefik).
   - *Phát hành cùng với gói đính kèm của các dự án khác mà nó phụ thuộc vào (-5 điểm):* ❌ **Không bị trừ.** Áp dụng chính sách **Zero Bundling** — không commit mã nguồn của thư viện bên thứ 3 vào git, mà quản lý phụ thuộc thông qua `requirements.txt` và `package.json`.
   - *Mã nguồn của gói đính kèm đã bị chỉnh sửa (-5 điểm):* ❌ **Không bị trừ.** Toàn bộ thư viện được cài đặt nguyên bản từ PyPI và npmjs chính thức, không can thiệp hay vá mã nguồn nội bộ thư viện.
 - **Minh chứng:** [docs/LICENSE_NOTICE.md §4](./LICENSE_NOTICE.md#4-danh-mục-phụ-thuộc--chính-sách-zero-bundling-hợp-nhất-từ-dependenciesmd), workflow [license-scan.yml](../.github/workflows/license-scan.yml)

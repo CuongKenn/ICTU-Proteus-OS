@@ -39,7 +39,7 @@ Mã nguồn Proteus OS được xây dựng hoàn toàn tuân thủ tính tươn
 
 ### Kết luận về tính tương thích:
 - Tất cả các thư viện liên kết trực tiếp trong mã nguồn đều có giấy phép thuộc nhóm Permissive (MIT, BSD, Apache 2.0) — được FSF công nhận là **hoàn toàn tương thích** khi kết hợp vào tác phẩm mang giấy phép Copyleft mạnh mẽ như GNU AGPLv3.
-- Các hệ sinh thái bên ngoài (Keycloak, n8n, Appsmith, Metabase, Mattermost) hoạt động dưới dạng các dịch vụ độc lập (independent services) trong mạng nội bộ Docker và giao tiếp qua API chuẩn, tuân thủ nghiêm ngặt ranh giới phân tách giấy phép (Separate Works Boundary).
+- Các hệ sinh thái bên ngoài (Keycloak, n8n, Metabase, Mattermost) hoạt động dưới dạng các dịch vụ độc lập (independent services) trong mạng nội bộ Docker và giao tiếp qua API chuẩn, tuân thủ nghiêm ngặt ranh giới phân tách giấy phép (Separate Works Boundary).
 
 ---
 
@@ -85,7 +85,7 @@ Next.js, React, Zustand, TailwindCSS, Axios, Vitest, Testing Library → **MIT**
 | Traefik, Ollama, curlimages | `traefik:v3.7`, `ollama/ollama:0.3.4`, `curlimages/curl` | MIT | ✅ |
 | PostgreSQL | `postgres:16.4` | PostgreSQL License | ✅ |
 | Redis | `redis:7.2.16-alpine` (ghim cứng, cấm tag `:latest`) | BSD-3-Clause | ✅ |
-| Keycloak, Qdrant, vLLM, Appsmith CE | `quay.io/keycloak/keycloak:26`, `qdrant/qdrant:v1.8`, `vllm/vllm-openai`, `appsmith/appsmith-ce` | Apache-2.0 | ✅ |
+| Keycloak, Qdrant, vLLM | `quay.io/keycloak/keycloak:26`, `qdrant/qdrant:v1.8`, `vllm/vllm-openai` | Apache-2.0 | ✅ |
 | Metabase, Grafana, Loki, Promtail | `metabase/metabase`, `grafana/*` | AGPLv3 | ✅ |
 | n8n | `n8nio/n8n` | Sustainable Use License 1.0 (fair-code) | ❌ không phải OSI |
 | Mattermost | `mattermost-team-edition:10.0.2` | MIT/AGPLv3 | ✅ |

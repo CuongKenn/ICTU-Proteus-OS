@@ -39,11 +39,6 @@ def mock_metabase_adapter():
 
 
 @pytest.fixture
-def mock_appsmith_adapter():
-    return AsyncMock()
-
-
-@pytest.fixture
 def mock_keycloak_adapter():
     return AsyncMock()
 
@@ -60,7 +55,6 @@ def use_case(
     mock_session,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     mock_keycloak_adapter,
     mock_mattermost_adapter,
 ):
@@ -69,7 +63,6 @@ def use_case(
         manifest_parser=mock_manifest_parser,
         n8n_adapter=mock_n8n_adapter,
         metabase_adapter=mock_metabase_adapter,
-        appsmith_adapter=mock_appsmith_adapter,
         keycloak_adapter=mock_keycloak_adapter,
         mattermost_adapter=mock_mattermost_adapter,
         session=mock_session,
@@ -496,9 +489,6 @@ async def test_run_upgrade_success(
             use_case, "_step_metabase_replace", new=AsyncMock(return_value=["mb-1"])
         ),
         patch.object(
-            use_case, "_step_appsmith_replace", new=AsyncMock(return_value=["app-1"])
-        ),
-        patch.object(
             use_case, "_step_keycloak_roles", new=AsyncMock(return_value=["admin"])
         ),
     ):
@@ -511,7 +501,6 @@ async def test_run_upgrade_success(
     config_kwargs = mock_plugin_repo.update_config.await_args.kwargs
     assert config_kwargs["config_override"]["n8n"] == ["n8n-1"]
     assert config_kwargs["config_override"]["metabase"] == ["mb-1"]
-    assert config_kwargs["config_override"]["appsmith"] == ["app-1"]
     assert config_kwargs["config_override"]["keep"] == 1
     task_kwargs = mock_plugin_repo.set_upgrade_task_id.await_args.kwargs
     assert task_kwargs["task_id"] if "task_id" in task_kwargs else True
@@ -547,9 +536,6 @@ async def test_run_upgrade_success_keeps_disabled(
         patch.object(use_case, "_step_n8n_update", new=AsyncMock(return_value=[])),
         patch.object(
             use_case, "_step_metabase_replace", new=AsyncMock(return_value=[])
-        ),
-        patch.object(
-            use_case, "_step_appsmith_replace", new=AsyncMock(return_value=[])
         ),
         patch.object(use_case, "_step_keycloak_roles", new=AsyncMock(return_value=[])),
     ):
@@ -657,7 +643,6 @@ async def test_compensate_restores_and_cleans(
     use_case,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     tenant_context,
     plugin_id,
 ):
@@ -665,13 +650,12 @@ async def test_compensate_restores_and_cleans(
         "n8n_exports": {"w1": {"name": "old"}},
         "config_override": {"n8n": ["w1"]},
     }
-    created = {"n8n": ["w1", "w-new"], "metabase": ["mb-new"], "appsmith": ["app-new"]}
+    created = {"n8n": ["w1", "w-new"], "metabase": ["mb-new"]}
     await use_case._compensate(
         tenant_context, plugin_id, PLUGIN_CODE, snapshot, created
     )
     mock_n8n_adapter.update_workflow.assert_awaited_once_with("w1", {"name": "old"})
     mock_metabase_adapter.delete_dashboard.assert_awaited_once_with("mb-new")
-    mock_appsmith_adapter.delete_application.assert_awaited_once_with("app-new")
     mock_n8n_adapter.delete_workflow.assert_awaited_once_with("w-new")
 
 
@@ -680,19 +664,17 @@ async def test_compensate_tolerates_adapter_errors(
     use_case,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     tenant_context,
     plugin_id,
 ):
     mock_n8n_adapter.update_workflow.side_effect = RuntimeError("x")
     mock_n8n_adapter.delete_workflow.side_effect = RuntimeError("x")
     mock_metabase_adapter.delete_dashboard.side_effect = RuntimeError("x")
-    mock_appsmith_adapter.delete_application.side_effect = RuntimeError("x")
     snapshot = {
         "n8n_exports": {"w1": {"name": "old"}},
         "config_override": {"n8n": ["w1"]},
     }
-    created = {"n8n": ["w-new"], "metabase": ["mb-new"], "appsmith": ["app-new"]}
+    created = {"n8n": ["w-new"], "metabase": ["mb-new"]}
     await use_case._compensate(
         tenant_context, plugin_id, PLUGIN_CODE, snapshot, created
     )
@@ -738,7 +720,6 @@ async def test_find_n8n_credential_no_session(
     mock_manifest_parser,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     mock_keycloak_adapter,
     mock_mattermost_adapter,
 ):
@@ -749,7 +730,6 @@ async def test_find_n8n_credential_no_session(
         manifest_parser=mock_manifest_parser,
         n8n_adapter=mock_n8n_adapter,
         metabase_adapter=mock_metabase_adapter,
-        appsmith_adapter=mock_appsmith_adapter,
         keycloak_adapter=mock_keycloak_adapter,
         mattermost_adapter=mock_mattermost_adapter,
         session=None,
@@ -1084,70 +1064,6 @@ async def test_step_metabase_replace_missing_file_skipped(
     mock_metabase_adapter.import_dashboard.assert_not_awaited()
 
 
-# ─── _step_appsmith_replace ───────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_step_appsmith_replace_happy(
-    use_case,
-    mock_manifest_parser,
-    mock_appsmith_adapter,
-    tenant_context,
-    tmp_path,
-):
-    mock_manifest_parser.plugins_dir = tmp_path
-    plug_dir = tmp_path / PLUGIN_CODE
-    plug_dir.mkdir(parents=True, exist_ok=True)
-    (plug_dir / "app.json").write_text(json.dumps({"name": "A"}), encoding="utf-8")
-    mock_appsmith_adapter.import_application.return_value = "app-9"
-    mock_appsmith_adapter.delete_application.side_effect = RuntimeError("gone")
-    manifest = SimpleNamespace(ui=SimpleNamespace(appsmith_app="app.json"))
-    snapshot = {"config_override": {"appsmith": ["old-app"]}}
-    ids = await use_case._step_appsmith_replace(
-        tenant_context, PLUGIN_CODE, manifest, snapshot
-    )
-    assert ids == ["app-9"]
-    mock_appsmith_adapter.import_application.assert_awaited_once()
-    assert mock_appsmith_adapter.delete_application.await_count == 1
-
-
-@pytest.mark.asyncio
-async def test_step_appsmith_replace_no_ui(
-    use_case,
-    mock_manifest_parser,
-    mock_appsmith_adapter,
-    tenant_context,
-    tmp_path,
-):
-    mock_manifest_parser.plugins_dir = tmp_path
-    manifest = SimpleNamespace(ui=None)
-    snapshot = {"config_override": {"appsmith": ["old-app"]}}
-    ids = await use_case._step_appsmith_replace(
-        tenant_context, PLUGIN_CODE, manifest, snapshot
-    )
-    assert ids == []
-    mock_appsmith_adapter.import_application.assert_not_awaited()
-    mock_appsmith_adapter.delete_application.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_step_appsmith_replace_import_error(
-    use_case,
-    mock_manifest_parser,
-    mock_appsmith_adapter,
-    tenant_context,
-    tmp_path,
-):
-    mock_manifest_parser.plugins_dir = tmp_path
-    plug_dir = tmp_path / PLUGIN_CODE
-    plug_dir.mkdir(parents=True, exist_ok=True)
-    (plug_dir / "app.json").write_text(json.dumps({"name": "A"}), encoding="utf-8")
-    mock_appsmith_adapter.import_application.side_effect = RuntimeError("as down")
-    manifest = SimpleNamespace(ui=SimpleNamespace(appsmith_app="app.json"))
-    with pytest.raises(RuntimeError, match="as down"):
-        await use_case._step_appsmith_replace(tenant_context, PLUGIN_CODE, manifest, {})
-
-
 # ─── _step_keycloak_roles ─────────────────────────────────────────────
 
 
@@ -1195,7 +1111,6 @@ async def test_step_keycloak_roles_default_realm_no_session(
     mock_manifest_parser,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     mock_keycloak_adapter,
     mock_mattermost_adapter,
     tenant_context,
@@ -1207,7 +1122,6 @@ async def test_step_keycloak_roles_default_realm_no_session(
         manifest_parser=mock_manifest_parser,
         n8n_adapter=mock_n8n_adapter,
         metabase_adapter=mock_metabase_adapter,
-        appsmith_adapter=mock_appsmith_adapter,
         keycloak_adapter=mock_keycloak_adapter,
         mattermost_adapter=mock_mattermost_adapter,
         session=None,
@@ -1298,9 +1212,6 @@ async def test_run_upgrade_success_tolerates_notify_errors(
         patch.object(
             use_case, "_step_metabase_replace", new=AsyncMock(return_value=[])
         ),
-        patch.object(
-            use_case, "_step_appsmith_replace", new=AsyncMock(return_value=[])
-        ),
         patch.object(use_case, "_step_keycloak_roles", new=AsyncMock(return_value=[])),
     ):
         await use_case.run_upgrade(
@@ -1365,14 +1276,12 @@ async def test_steps_fallback_plugins_dir(
     mock_manifest_parser,
     mock_n8n_adapter,
     mock_metabase_adapter,
-    mock_appsmith_adapter,
     tenant_context,
 ):
     mock_manifest_parser.plugins_dir = None
     manifest = SimpleNamespace(
         workflows=[SimpleNamespace(file="wf.json")],
         dashboards=[SimpleNamespace(file="db.json")],
-        ui=SimpleNamespace(appsmith_app="app.json"),
     )
     with (
         patch.object(
@@ -1399,15 +1308,8 @@ async def test_steps_fallback_plugins_dir(
         )
         == []
     )
-    assert (
-        await use_case._step_appsmith_replace(
-            tenant_context, "no-such-plugin-xyz", manifest, {}
-        )
-        == []
-    )
     mock_n8n_adapter.import_workflow.assert_not_awaited()
     mock_metabase_adapter.import_dashboard.assert_not_awaited()
-    mock_appsmith_adapter.import_application.assert_not_awaited()
 
 
 # ─── n8n: list error + alerts channel branches ────────────────────────
@@ -1557,33 +1459,7 @@ async def test_step_n8n_update_alerts_channel_error_tolerated(
     assert ids == ["new-3"]
 
 
-# ─── appsmith integration config + keycloak sync warning ──────────────
-
-
-@pytest.mark.asyncio
-async def test_step_appsmith_replace_with_integration_config(
-    use_case,
-    mock_manifest_parser,
-    mock_appsmith_adapter,
-    tenant_context,
-    tmp_path,
-):
-    mock_manifest_parser.plugins_dir = tmp_path
-    plug_dir = tmp_path / PLUGIN_CODE
-    plug_dir.mkdir(parents=True, exist_ok=True)
-    (plug_dir / "app.json").write_text(json.dumps({"name": "A"}), encoding="utf-8")
-    mock_appsmith_adapter.import_application.return_value = "app-1"
-    use_case.tenant_repo = AsyncMock()
-    use_case.tenant_repo.get_integration_by_provider.return_value = {
-        "config": {"baseUrl": "http://appsmith"}
-    }
-    manifest = SimpleNamespace(ui=SimpleNamespace(appsmith_app="app.json"))
-    ids = await use_case._step_appsmith_replace(
-        tenant_context, PLUGIN_CODE, manifest, {}
-    )
-    assert ids == ["app-1"]
-    args, _ = mock_appsmith_adapter.import_application.await_args
-    assert args[1] == {"baseUrl": "http://appsmith"}
+# ─── keycloak sync warning ────────────────────────────────────────────
 
 
 @pytest.mark.asyncio

@@ -65,12 +65,6 @@ services:
       - "traefik.http.routers.metabase.tls=true"
       - "traefik.http.routers.metabase.tls.certresolver=letsencrypt"
 
-  appsmith:
-    labels:
-      - "traefik.http.routers.appsmith.entrypoints=websecure"
-      - "traefik.http.routers.appsmith.tls=true"
-      - "traefik.http.routers.appsmith.tls.certresolver=letsencrypt"
-
   outline:
     labels:
       - "traefik.http.routers.outline.entrypoints=websecure"

@@ -88,7 +88,6 @@ class ManifestDashboard(BaseModel):
 
 
 class ManifestUI(BaseModel):
-    appsmith_app: str | None = None
     external_url: str | None = None
 
 

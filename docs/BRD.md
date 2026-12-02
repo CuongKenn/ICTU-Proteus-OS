@@ -39,7 +39,7 @@ Hệ thống được chia làm 2 phân hệ cốt lõi: **Phân hệ Tích hợ
 
 #### FR2. Không gian [P] - Tự động hóa luồng việc (Workflow Engine)
 - **Mô tả:** Chuyển giao quy trình chạy bằng "cơm" sang quy trình chạy bằng thuật toán hướng sự kiện (Event-driven).
-- **Luồng nghiệp vụ:** Nhập liệu qua biểu mẫu Appsmith/Budibase -> Hệ thống gọi Webhook tới n8n/Camunda -> Tự động rẽ nhánh logic (gửi email, nhắn tin Mattermost, lưu Database).
+- **Luồng nghiệp vụ:** Nhập liệu qua biểu mẫu Micro-Frontend -> Hệ thống gọi Webhook tới n8n/Camunda -> Tự động rẽ nhánh logic (gửi email, nhắn tin Mattermost, lưu Database).
 - **Rào chắn Poka-yoke:** Bắt buộc kiểm tra tính hợp lệ của dữ liệu ngay tại giao diện nhập liệu (VD: Chặn form xin phép nếu số ngày nghỉ > quỹ phép còn lại). Tuyệt đối không cho đẩy dữ liệu rác vào DB.
 - **Tiêu chí nghiệm thu (AC):** Một quy trình (VD: duyệt chi) từ lúc trình form đến lúc hoàn tất không cần bất kỳ thao tác copy/paste hay gửi email thủ công nào.
 
@@ -81,8 +81,8 @@ Hệ thống được chia làm 2 phân hệ cốt lõi: **Phân hệ Tích hợ
 
 #### FR5. Proteus OS Plugin Manager & Marketplace
 - **Mô tả:** Hệ thống cốt lõi do đội tự code (Python/Node.js) để quản lý vòng đời của các Plugin. Bao gồm một giao diện Web "App Store" (Marketplace) để **Quản trị viên Tenant** (`tenant_admin`) cài đặt các module nghiệp vụ chỉ bằng một cú click chuột. Chỉ `tenant_admin` (Admin của tổ chức) và `superadmin` (ICTU Platform Team) mới có quyền này.
-- **Luồng xử lý Cài đặt:** `tenant_admin` bấm nút "Cài đặt" trên giao diện Marketplace (hoặc lệnh `proteus-os install`) -> Hệ thống đọc `manifest.yaml` -> Tự động gọi API Postgres để tạo bảng -> Gọi API n8n để nạp luồng quy trình -> Gọi API Metabase để tạo Dashboard -> **Gọi API Appsmith để nạp Giao diện người dùng (UI Injection)**.
-- **Tự động phục hồi (Auto-Rollback & Cleanup):** Vì cài đặt qua nhiều hệ thống (DB, n8n, Metabase, Appsmith) là giao dịch phân tán (Distributed Transaction), hệ thống sử dụng cơ chế **Compensating Transaction**. Nếu mạng gặp sự cố khiến việc xóa thất bại, trạng thái Plugin sẽ được đánh dấu là `FAILED_DIRTY`. Một **Tác tử Dọn dẹp (Cleanup Agent)** chạy ngầm định kỳ sẽ tự động quét và xóa rác dữ liệu.
+- **Luồng xử lý Cài đặt:** `tenant_admin` bấm nút "Cài đặt" trên giao diện Marketplace (hoặc lệnh `proteus-os install`) -> Hệ thống đọc `manifest.yaml` -> Tự động gọi API Postgres để tạo bảng -> Gọi API n8n để nạp luồng quy trình -> Gọi API Metabase để tạo Dashboard.
+- **Tự động phục hồi (Auto-Rollback & Cleanup):** Vì cài đặt qua nhiều hệ thống (DB, n8n, Metabase) là giao dịch phân tán (Distributed Transaction), hệ thống sử dụng cơ chế **Compensating Transaction**. Nếu mạng gặp sự cố khiến việc xóa thất bại, trạng thái Plugin sẽ được đánh dấu là `FAILED_DIRTY`. Một **Tác tử Dọn dẹp (Cleanup Agent)** chạy ngầm định kỳ sẽ tự động quét và xóa rác dữ liệu.
 - **Giao tiếp liên Plugin (Event Bus):** Các Plugin giao tiếp lỏng lẻo với nhau qua một Event Bus trung tâm sử dụng **Redis Pub/Sub**. Plugin A phát sự kiện (Publish), Plugin B lắng nghe (Subscribe) thông qua n8n Webhook, đảm bảo không bị "dính" logic (Decoupled). *(ADR-001: Redis được chọn thay vì RabbitMQ vì nhẹ hơn và phù hợp với use case fire-and-forget notification. Chi tiết tại `docs/architecture.md`)*
 - **Cập nhật & Nâng cấp (Versioning & Migration):** Hỗ trợ vòng đời nâng cấp Plugin. `manifest.yaml` đi kèm thư mục `migrations/` chứa các script SQL để cập nhật schema DB an toàn khi người dùng bấm "Cập nhật" lên phiên bản mới.
 > **Schema đầy đủ của `manifest.yaml`** (metadata, database, workflows, dashboards, roles, event_subscriptions, migrations) xem tại: [`docs/plugin-manifest-spec.md`](./plugin-manifest-spec.md).
@@ -115,7 +115,7 @@ Hệ thống được chia làm 2 phân hệ cốt lõi: **Phân hệ Tích hợ
   - Wiki/CMS: **Outline** (Viết bằng Markdown, giao diện hiện đại).
 - **Không gian [P] (Quy trình):**
   - Tự động hóa Workflow: **n8n** (Hỗ trợ xuất/nhập luồng dạng JSON, phù hợp để đóng gói Plugin).
-  - Low-code UI: **Appsmith** (Kết nối trực tiếp API/DB dễ dàng).
+  - Micro-Frontend UI: **React/Next.js** (giao diện tự build, nhúng qua Iframe).
 - **Không gian [D] (Dữ liệu):**
   - Cơ sở dữ liệu: **PostgreSQL** (Lưu trữ cả dữ liệu quan hệ và JSON).
   - Dashboard: **Metabase** (Trực quan hóa dữ liệu mạnh mẽ).
@@ -157,10 +157,8 @@ Proteus-OS-Monorepo/
 │   │   │   └── seed_data.sql    # Khởi tạo bảng & dữ liệu mẫu (PostgreSQL)
 │   │   ├── workflows/           
 │   │   │   └── leave_request.json # Luồng quy trình n8n (Export file JSON)
-│   │   ├── dashboards/
-│   │   │   └── hr_metrics.json  # Biểu đồ báo cáo Metabase (Export file JSON)
-│   │   └── ui/
-│   │       └── appsmith_app.json # Giao diện màn hình nhập liệu (Appsmith export)
+│   │   └── dashboards/
+│   │       └── hr_metrics.json  # Biểu đồ báo cáo Metabase (Export file JSON)
 │   └── finance-module/
 │
 ├── docs/                        # 4. TÀI LIỆU DỰ ÁN

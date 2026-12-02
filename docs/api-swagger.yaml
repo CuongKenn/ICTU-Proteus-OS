@@ -982,7 +982,7 @@ paths:
       summary: Cài đặt một Plugin mới (Async Provisioning)
       description: >
         Core Engine sẽ tải manifest, chạy script SQL tạo bảng (schema-per-tenant),
-        gọi n8n/Metabase/Appsmith để nạp dữ liệu. Toàn bộ là **background task** (async).
+        gọi n8n/Metabase để nạp dữ liệu. Toàn bộ là **background task** (async).
 
         **Quyền truy cập:** Yêu cầu role `tenant_admin` (cho Tenant của mình) hoặc `superadmin` (cho bất kỳ Tenant). Người dùng thông thường (VD: `hr_manager`) sẽ nhận lỗi 403.
 
@@ -1118,7 +1118,7 @@ paths:
       description: >
         Chuyển trạng thái Plugin sang `UNINSTALLING`. Tác tử Dọn dẹp (Cleanup Agent)
         sẽ tự động chạy ngầm để: DROP bảng schema, xóa workflow trên n8n,
-        xóa dashboard trên Metabase, và xóa UI khỏi Appsmith.
+        và xóa dashboard trên Metabase.
         Hành động này **không thể hoàn tác** và sẽ xóa toàn bộ dữ liệu nghiệp vụ của Plugin.
       tags: [Plugin Marketplace]
       parameters:

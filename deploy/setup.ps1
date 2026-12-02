@@ -40,7 +40,6 @@ function Set-PublicUrls([string]$Scheme, [string]$Domain, [string]$Suffix) {
     Set-EnvValue "NEXT_PUBLIC_OUTLINE_URL"    "$Scheme`://wiki.$Domain$Suffix"
     Set-EnvValue "NEXT_PUBLIC_N8N_URL"        "$Scheme`://workflow.$Domain$Suffix"
     Set-EnvValue "NEXT_PUBLIC_METABASE_URL"   "$Scheme`://analytics.$Domain$Suffix"
-    Set-EnvValue "NEXT_PUBLIC_APPSMITH_URL"   "$Scheme`://apps.$Domain$Suffix"
     Set-EnvValue "PLUGINS_MFE_URL"            "$Scheme`://plugins.$Domain$Suffix"
 }
 
@@ -205,9 +204,6 @@ if (-Not (Test-Path $envFile)) {
         $mmPass = Read-Host "MATTERMOST_ADMIN_PASSWORD [random]"
         if (-not $mmPass) { $mmPass = Get-RandomHex 12 }
         
-        $appsmithPass = Read-Host "APPSMITH_ADMIN_PASSWORD [random]"
-        if (-not $appsmithPass) { $appsmithPass = Get-RandomHex 12 }
-
         $grafanaPass = Read-Host "GRAFANA_PASSWORD [random]"
         if (-not $grafanaPass) { $grafanaPass = Get-RandomHex 12 }
 
@@ -217,7 +213,6 @@ if (-Not (Test-Path $envFile)) {
         $envContent = $envContent -replace "KEYCLOAK_ADMIN_USER=admin", "KEYCLOAK_ADMIN_USER=$kcUser"
         $envContent = $envContent -replace "KEYCLOAK_ADMIN_PASSWORD=CHANGE_ME_ADMIN_PASSWORD_HERE", "KEYCLOAK_ADMIN_PASSWORD=$kcPass"
         $envContent = $envContent -replace "MATTERMOST_ADMIN_PASSWORD=CHANGE_ME_STRONG_PASSWORD_HERE_123", "MATTERMOST_ADMIN_PASSWORD=$mmPass"
-        $envContent = $envContent -replace "APPSMITH_ADMIN_PASSWORD=CHANGE_ME_STRONG_PASSWORD_HERE", "APPSMITH_ADMIN_PASSWORD=$appsmithPass"
         $envContent = $envContent -replace "GRAFANA_PASSWORD=CHANGE_ME_STRONG_PASSWORD_HERE", "GRAFANA_PASSWORD=$grafanaPass" 
 
         Set-Content -Path $envFile -Value $envContent -Encoding UTF8
@@ -539,56 +534,17 @@ if ($envContent -match "N8N_API_KEY=CHANGE_ME") {
 Write-Host "[INFO] Syncing Keycloak OIDC Secrets (defaults)..." -ForegroundColor Cyan
 $envContent = Get-Content .env -Raw -Encoding UTF8
 if ($envContent -match "CHANGE_ME_GET_FROM_KEYCLOAK_UI") {
-    $defaults = @{ "outline" = "outline-secret"; "n8n" = "n8n-secret"; "appsmith" = "appsmith-secret"; "proteus-bff" = "proteus-bff-secret" }
+    $defaults = @{ "outline" = "outline-secret"; "n8n" = "n8n-secret"; "proteus-bff" = "proteus-bff-secret" }
     foreach ($cid in $defaults.Keys) {
         $sec = $defaults[$cid]
         if ($cid -eq "outline" -and ($envContent -match "OUTLINE_OIDC_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI")) { $envContent = $envContent -replace "OUTLINE_OIDC_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI.*", "OUTLINE_OIDC_SECRET=$sec" }
         if ($cid -eq "n8n" -and ($envContent -match "N8N_OIDC_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI")) { $envContent = $envContent -replace "N8N_OIDC_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI.*", "N8N_OIDC_SECRET=$sec" }
-        if ($cid -eq "appsmith" -and ($envContent -match "APPSMITH_OIDC_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI")) { $envContent = $envContent -replace "APPSMITH_OIDC_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI.*", "APPSMITH_OIDC_SECRET=$sec" }
         if ($cid -eq "proteus-bff" -and ($envContent -match "KEYCLOAK_BFF_CLIENT_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI")) { $envContent = $envContent -replace "KEYCLOAK_BFF_CLIENT_SECRET=CHANGE_ME_GET_FROM_KEYCLOAK_UI.*", "KEYCLOAK_BFF_CLIENT_SECRET=$sec" }
     }
-    # Bu bien moi cho .env cu (fix WARN APPSMITH_OIDC_SECRET is not set)
-    if ($envContent -notmatch "(?m)^APPSMITH_OIDC_SECRET=") { $envContent += "`r`nAPPSMITH_OIDC_SECRET=appsmith-secret`r`n" }
+    # Bu bien moi cho .env cu
     if ($envContent -notmatch "(?m)^N8N_OIDC_SECRET=") { $envContent += "`r`nN8N_OIDC_SECRET=n8n-secret`r`n" }
     Set-Content .env -Value $envContent -Encoding UTF8
     Write-Host "[INFO] Filled default OIDC secrets; Admin API step will sync real values." -ForegroundColor Yellow
-}
-
-# 9. Appsmith Automated Configuration (Issue #739)
-Write-Host "[INFO] Configuring Appsmith (Admin & API Key)..." -ForegroundColor Cyan
-$appsmithPassLine = Get-Content .env -Encoding UTF8 | Where-Object { $_ -match "^APPSMITH_ADMIN_PASSWORD=" }
-$appsmithPass = if ($appsmithPassLine) { ($appsmithPassLine[0] -split '=', 2)[1].Trim() } else { "Admin_Secret123!" }
-
-$appElapsed = 0
-$appTimeout = 180
-while ($appElapsed -lt $appTimeout) {
-    $check = docker compose exec -T appsmith curl -sf http://localhost:80/api/v1/users 2>$null
-    if ($LASTEXITCODE -eq 0) { break }
-    Start-Sleep -Seconds 5
-    $appElapsed += 5
-}
-
-$envContent = Get-Content .env -Raw -Encoding UTF8
-if ($appElapsed -lt $appTimeout -and $envContent -match "APPSMITH_API_KEY=CHANGE_ME") {
-    $superJson = "{`"email`":`"admin@proteus.local`",`"password`":`"$appsmithPass`",`"name`":`"Proteus Admin`",`"allowCollectingAnonymousData`":false,`"signupForNewsletter`":false}"
-    docker compose exec -T appsmith curl -sf -X POST "http://localhost:80/api/v1/users/super" -H "Content-Type: application/json" -d $superJson 2>$null | Out-Null
-
-    $loginJson = "{`"username`":`"admin@proteus.local`",`"password`":`"$appsmithPass`"}"
-    docker compose exec -T appsmith curl -sf -c /tmp/appsmith_cookie.txt -X POST "http://localhost:80/api/v1/users/login" -H "Content-Type: application/json" -d $loginJson 2>$null | Out-Null
-
-    $keyRes = docker compose exec -T appsmith curl -sf -b /tmp/appsmith_cookie.txt -X POST "http://localhost:80/api/v1/users/api-key" -H "Content-Type: application/json" -d "{`"label`":`"proteus-os-bot`"}" 2>$null
-    if ($keyRes) {
-        try {
-            $parsedKey = ($keyRes | ConvertFrom-Json).data.apiKey
-            if ($parsedKey) {
-                $envContent = $envContent -replace "APPSMITH_API_KEY=CHANGE_ME.*", "APPSMITH_API_KEY=$parsedKey"
-                Set-Content .env -Value $envContent -Encoding UTF8
-                docker compose restart backend
-                Write-Host "[OK] APPSMITH_API_KEY injected into .env" -ForegroundColor Green
-            }
-        } catch {}
-    }
-    docker compose exec -T appsmith rm -f /tmp/appsmith_cookie.txt 2>$null | Out-Null
 }
 
 # 9.5 Configure Keycloak SMTP from .env (fix "invite khong gui duoc mail").

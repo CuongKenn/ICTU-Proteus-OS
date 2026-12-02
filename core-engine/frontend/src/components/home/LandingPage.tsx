@@ -73,7 +73,7 @@ export function LandingPage() {
       title: t("features.p.title"),
       desc: t("features.p.desc"),
       icon: Workflow,
-      chips: ["n8n Workflow", "Appsmith Low-code", "Poka-yoke"],
+      chips: ["n8n Workflow", "Micro-Frontend React", "Poka-yoke"],
       accentText: "var(--emerald)",
       accentBg: "var(--emerald-fill)",
     },

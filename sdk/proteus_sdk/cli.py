@@ -672,7 +672,7 @@ def validate_plugin(plugin_path: Path) -> tuple[int, list[str]]:
                         f"không khớp với node webhook ({webhook_nodes})."
                     )
 
-    # 5. Kiểm tra path traversal trên dashboards & ui.appsmith_app (nếu có)
+    # 5. Kiểm tra path traversal trên dashboards (nếu có)
     for idx, dash in enumerate(manifest.get("dashboards") or []):
         if isinstance(dash, dict) and dash.get("file"):
             dpath = _resolve_safe_subpath(root, str(dash["file"]))
@@ -680,14 +680,6 @@ def validate_plugin(plugin_path: Path) -> tuple[int, list[str]]:
                 errors.append(
                     f"dashboards[{idx}].file không hợp lệ hoặc thiếu: {dash['file']}"
                 )
-
-    ui_cfg = manifest.get("ui")
-    if isinstance(ui_cfg, dict) and ui_cfg.get("appsmith_app"):
-        ui_path = _resolve_safe_subpath(root, str(ui_cfg["appsmith_app"]))
-        if ui_path is None or not ui_path.exists():
-            errors.append(
-                f"ui.appsmith_app không hợp lệ hoặc thiếu: {ui_cfg['appsmith_app']}"
-            )
 
     # 6. Kiểm tra PII Gatekeeper trên khối ngsi.entities (Chuẩn bảo mật L3-004)
     ngsi_cfg = manifest.get("ngsi")
