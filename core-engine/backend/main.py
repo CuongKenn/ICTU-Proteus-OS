@@ -36,6 +36,7 @@ from app.adapters.repositories.hr_leave_repo import SQLAlchemyHRLeaveRepository
 from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
 from app.core.domain import exceptions as domain_exc
 from app.core.use_cases.ai_timeout_worker import AITimeoutWorker
+from app.core.use_cases.data_export import run_nightly_data_export
 from app.core.use_cases.event_subscriber_worker import EventSubscriberWorker
 from app.core.use_cases.plugin_cleanup_agent import PluginCleanupAgent
 from app.core.use_cases.proactive_monitor import ProactiveMonitorAgent
@@ -45,6 +46,7 @@ from app.entrypoints.routers import (
     auth,
     context,
     embed,
+    export,
     health,
     keycloak_webhook,
     mattermost_webhook,
@@ -186,6 +188,7 @@ async def lifespan(app: FastAPI):
                 for plugin_path in plugins_dir.iterdir():
                     if (
                         not plugin_path.is_dir()
+                        or plugin_path.name.startswith(("_", "."))
                         or plugin_path.name not in allowed_names
                     ):
                         continue
@@ -377,6 +380,18 @@ async def lifespan(app: FastAPI):
         minute=0,
         id="rag_ingestion",
     )
+
+    async def run_nightly_export() -> None:
+        """Data Sovereignty: kết xuất snapshot JSON/CSV hằng đêm cho mọi tenant."""
+        mm = MattermostAdapter(client=app.state.http_client)
+        await run_nightly_data_export(
+            session_factory=AsyncSessionLocal,
+            mattermost_adapter=mm,
+            export_dir=settings.EXPORT_DIR,
+            formats=settings.export_formats_list,
+            retention_days=settings.EXPORT_RETENTION_DAYS,
+        )
+
     # Knowledge sync: nguồn ngoài -> Outline lúc 3:00 AM (nếu cấu hình)
     scheduler.add_job(
         run_knowledge_sync,
@@ -384,6 +399,14 @@ async def lifespan(app: FastAPI):
         hour=3,
         minute=0,
         id="knowledge_sync",
+    )
+    # Data Sovereignty: kết xuất snapshot định kỳ hằng đêm theo cấu hình
+    scheduler.add_job(
+        run_nightly_export,
+        "cron",
+        hour=settings.EXPORT_CRON_HOUR,
+        minute=settings.EXPORT_CRON_MINUTE,
+        id="nightly_data_export",
     )
     scheduler.start()
     # Khởi động Event Subscriber Worker (Redis Pub/Sub)
@@ -513,4 +536,5 @@ app.include_router(users.router, prefix="/api/v1", tags=["Users"])
 app.include_router(mattermost_webhook.router, prefix="/api/v1")
 app.include_router(keycloak_webhook.router, prefix="/api/v1")
 app.include_router(embed.router, prefix="/api/v1", tags=["Embed"])
+app.include_router(export.router, prefix="/api/v1", tags=["Data Sovereignty"])
 app.include_router(context.router, prefix="/api/v1", tags=["Context & Realtime"])

@@ -1,0 +1,42 @@
+{
+  "_license": "Copyright (c) 2026 CuongKenn & ICTU Team | SPDX-License-Identifier: AGPL-3.0-or-later",
+  "name": "Radar Độ chín Số HPDI",
+  "description": "Metabase dashboard trực quan hóa điểm độ chín số 4 trục H-P-D-I",
+  "cards": [
+    {
+      "name": "Tổng điểm HPDI Mới nhất (0-100)",
+      "display": "scalar",
+      "dataset_query": {
+        "type": "native",
+        "native": {
+          "query": "SELECT overall_score FROM {{TENANT_SCHEMA}}.maturity_assessments ORDER BY created_at DESC LIMIT 1",
+          "template-tags": {"tenant_id": {"type": "text", "required": true}}
+        }
+      }
+    },
+    {
+      "name": "Cấp độ Trưởng thành Số (Level 1-5)",
+      "display": "scalar",
+      "dataset_query": {
+        "type": "native",
+        "native": {
+          "query": "SELECT maturity_level FROM {{TENANT_SCHEMA}}.maturity_assessments ORDER BY created_at DESC LIMIT 1",
+          "template-tags": {"tenant_id": {"type": "text", "required": true}}
+        }
+      }
+    },
+    {
+      "name": "Điểm Radar 4 Trục H-P-D-I",
+      "display": "bar",
+      "dataset_query": {
+        "type": "native",
+        "native": {
+          "query": "SELECT axis, score FROM (SELECT 'Human (H)' AS axis, h_score AS score, created_at FROM {{TENANT_SCHEMA}}.maturity_assessments UNION ALL SELECT 'Process (P)', p_score, created_at FROM {{TENANT_SCHEMA}}.maturity_assessments UNION ALL SELECT 'Data (D)', d_score, created_at FROM {{TENANT_SCHEMA}}.maturity_assessments UNION ALL SELECT 'Infra (I)', i_score, created_at FROM {{TENANT_SCHEMA}}.maturity_assessments) t ORDER BY created_at DESC LIMIT 4",
+          "template-tags": {"tenant_id": {"type": "text", "required": true}}
+        }
+      }
+    }
+  ],
+  "collection": "maturity-assessment",
+  "parameters": [{"name": "tenant_id", "slug": "tenant_id", "type": "string", "required": true}]
+}

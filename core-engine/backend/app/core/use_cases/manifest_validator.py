@@ -17,7 +17,11 @@ import yaml
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.domain.exceptions import DSLInvalidParametersError
-from app.core.domain.plugin_manifest import VALID_PLUGIN_CATEGORIES
+from app.core.domain.plugin_manifest import (
+    VALID_PLUGIN_CATEGORIES,
+    ManifestProcess,
+    ManifestSLA,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +290,10 @@ class ManifestEntity(BaseModel):
 
     # NGSI-LD (Lớp 3)
     ngsi: NGSIEntry | None = None
+
+    # Process & SLA (#901)
+    process: ManifestProcess | None = None
+    sla: ManifestSLA | None = None
 
     @field_validator("name")
     @classmethod
@@ -630,6 +638,54 @@ class ManifestValidator:
                         )
                     ngsi_entry = NGSIEntry(entities=parsed_entities)
 
+        # ─── 11. Validate optional process & sla blocks (#901) ───
+        process_entry: ManifestProcess | None = None
+        if raw.get("process") is not None:
+            try:
+                process_entry = ManifestProcess.model_validate(raw["process"])
+            except Exception as exc:
+                errors.append(f"process: cấu trúc không hợp lệ ({exc})")
+            else:
+                for p_idx, p_ent in enumerate(process_entry.entities):
+                    if tables and p_ent.table not in tables:
+                        errors.append(
+                            f"process.entities[{p_idx}]: bảng '{p_ent.table}' chưa khai báo trong database.tables"
+                        )
+                    if not p_ent.states:
+                        errors.append(
+                            f"process.entities[{p_idx}]: 'states' không được rỗng"
+                        )
+                    state_set = set(p_ent.states)
+                    if p_ent.initial_state and p_ent.initial_state not in state_set:
+                        errors.append(
+                            f"process.entities[{p_idx}]: initial_state '{p_ent.initial_state}' không nằm trong states"
+                        )
+                    for t_idx, tr in enumerate(p_ent.transitions):
+                        if tr.to_state not in state_set:
+                            errors.append(
+                                f"process.entities[{p_idx}].transitions[{t_idx}]: to '{tr.to_state}' không nằm trong states"
+                            )
+                        if tr.from_state != "*" and tr.from_state not in state_set:
+                            errors.append(
+                                f"process.entities[{p_idx}].transitions[{t_idx}]: from '{tr.from_state}' không nằm trong states"
+                            )
+
+        sla_entry: ManifestSLA | None = None
+        if raw.get("sla") is not None:
+            try:
+                sla_entry = ManifestSLA.model_validate(raw["sla"])
+            except Exception as exc:
+                errors.append(f"sla: cấu trúc không hợp lệ ({exc})")
+            else:
+                for s_idx, rule in enumerate(sla_entry.rules):
+                    if (
+                        rule.response_hours is not None
+                        and rule.response_hours > rule.resolve_hours
+                    ):
+                        errors.append(
+                            f"sla.rules[{s_idx}]: response_hours ({rule.response_hours}) không được lớn hơn resolve_hours ({rule.resolve_hours})"
+                        )
+
         # ─── Raise tất cả lỗi nếu có ───
         if errors:
             raise DSLInvalidParametersError(
@@ -697,6 +753,9 @@ class ManifestValidator:
                 ],
                 # NGSI-LD
                 ngsi=ngsi_entry,
+                # Process & SLA
+                process=process_entry,
+                sla=sla_entry,
             )
         except Exception as exc:
             raise DSLInvalidParametersError(

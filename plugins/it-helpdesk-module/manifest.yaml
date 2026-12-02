@@ -5,7 +5,7 @@
 
 name: "it-helpdesk-module"
 display_name: "IT Service Desk nội bộ"
-version: "1.0.0"
+version: "1.1.0"
 description: |
   Hỗ trợ CNTT nội bộ, quản lý ticket, phân công kỹ thuật viên, theo dõi SLA và tự động hóa quy trình onboarding/offboarding IT.
 author: "ICTU Team"
@@ -176,3 +176,71 @@ ngsi:
           id_pattern: "urn:ngsi-ld:ITCategory:{tenant}:{category_id}"
       geo_attribute:
         target: "location"
+
+process:
+  entities:
+    - table: "it_tickets"
+      status_field: "status"
+      initial_state: "OPEN"
+      states:
+        - "OPEN"
+        - "IN_PROGRESS"
+        - "WAITING_ON_USER"
+        - "RESOLVED"
+        - "CLOSED"
+      transitions:
+        - from: "OPEN"
+          to: "IN_PROGRESS"
+          required_fields:
+            - "assignee_id"
+          guard:
+            required_fields:
+              - "assignee_id"
+            error_message: "Phải phân công kỹ thuật viên (assignee_id) trước khi chuyển sang IN_PROGRESS."
+        - from: "*"
+          to: "WAITING_ON_USER"
+        - from: "*"
+          to: "RESOLVED"
+          required_fields:
+            - "resolution"
+          guard:
+            required_fields:
+              - "resolution"
+            error_message: "Không thể hoàn tất ticket khi thiếu hướng xử lý (resolution)."
+        - from: "*"
+          to: "CLOSED"
+          action: "wf_ticket_feedback"
+          required_fields:
+            - "resolution"
+          guard:
+            required_fields:
+              - "resolution"
+            error_message: "Không thể đóng ticket khi thiếu hướng xử lý (resolution)."
+
+sla:
+  business_hours_only: false
+  rules:
+    - table: "it_tickets"
+      priority: "P1"
+      response_hours: 1
+      resolve_hours: 4
+      escalate_to_role: "it_manager"
+      warning_threshold_pct: 75
+    - table: "it_tickets"
+      priority: "P2"
+      response_hours: 2
+      resolve_hours: 8
+      escalate_to_role: "it_manager"
+      warning_threshold_pct: 80
+    - table: "it_tickets"
+      priority: "P3"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "it_manager"
+      warning_threshold_pct: 80
+    - table: "it_tickets"
+      priority: "P4"
+      response_hours: 8
+      resolve_hours: 72
+      escalate_to_role: "it_manager"
+      warning_threshold_pct: 80

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS it_tickets (
     priority VARCHAR(20) NOT NULL DEFAULT 'P3', -- P1, P2, P3, P4
     status VARCHAR(50) NOT NULL DEFAULT 'OPEN', -- OPEN, IN_PROGRESS, WAITING_ON_USER, RESOLVED, CLOSED
     assignee_id UUID, -- Link to hr_employees (IT Staff)
+    resolution TEXT,
     sla_deadline TIMESTAMPTZ,
     escalated BOOLEAN NOT NULL DEFAULT FALSE,
     feedback_rating INT,

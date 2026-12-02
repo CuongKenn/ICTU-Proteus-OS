@@ -27,6 +27,7 @@ const codes = [
   'meeting-module',
   'procurement-module',
   'it-helpdesk-module',
+  'maturity-assessment',
 ];
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });

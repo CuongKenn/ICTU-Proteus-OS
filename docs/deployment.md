@@ -234,6 +234,30 @@ Nếu hệ thống gặp sự cố mất dữ liệu PostgreSQL, bạn có thể
 2. Chạy script phục hồi từ bản backup gần nhất.
 3. Xác nhận dữ liệu nguyên vẹn (RTO/RPO).
 
+### 6.4. Chủ quyền Dữ liệu & Chiến lược Sao lưu Chuẩn 3-2-1
+
+Để bảo đảm **Chủ quyền Dữ liệu (Data Sovereignty)** và không bị khóa chặt vào nhà cung cấp (Vendor Lock-in), Proteus OS hỗ trợ kết xuất dữ liệu từng tenant ra định dạng mở (`JSON` và `CSV`) kèm **bảng nhật ký snapshot bất biến `data_snapshots`** (append-only, bật RLS theo `tenant_id`).
+
+#### Quy tắc 3-2-1
+| Thành phần | Quy chuẩn | Triển khai thực tế trong Proteus OS |
+|---|---|---|
+| **3 Bản sao (Copies)** | 1 dữ liệu gốc + ít nhất 2 bản sao dự phòng | (1) PostgreSQL Volume live; (2) Snapshot định dạng mở `EXPORT_DIR` + `pg_dump` local; (3) Bản sao đồng bộ ra lưu trữ độc lập/offsite. |
+| **2 Loại phương tiện (Media)** | Lưu trên ít nhất 2 loại hạ tầng lưu trữ khác nhau | (1) Ổ đĩa SSD/NVMe cục bộ của Docker host (`./data/exports`, `./backups/postgres`); (2) NAS / S3-compatible Object Storage hoặc ổ đĩa rời mã hóa. |
+| **1 Bản Offsite** | Ít nhất 1 bản nằm ngoài địa điểm vật lý chính | Đồng bộ `rclone` / `restic` thư mục `EXPORT_DIR` và `./backups/postgres` sang Object Storage ngoài site (kiểm tra checksum `sha256` sau khi truyền). |
+
+#### Cấu hình Biến môi trường & Lịch tự động
+Trong `deploy/.env`:
+```env
+EXPORT_DIR=data/exports
+EXPORT_FORMATS=json,csv
+EXPORT_RETENTION_DAYS=30
+EXPORT_CRON_HOUR=2
+EXPORT_CRON_MINUTE=0
+```
+- **Cronjob hằng đêm (`nightly_data_export`):** Tự động kết xuất toàn bộ tenant đang hoạt động, ghi bản ghi checksum SHA-256 vào `data_snapshots`, tự dọn file quá hạn `EXPORT_RETENTION_DAYS`, và gửi cảnh báo về kênh Mattermost (`MATTERMOST_SYSTEM_CHANNEL_ID`) ngay khi có lỗi.
+- **Kết xuất chủ động theo yêu cầu:** Quản trị viên tenant (`tenant_admin` / `superadmin`) gọi `POST /api/v1/export` với payload `{"format": "json"}` hoặc `{"format": "csv", "tables": ["users", "audit_logs"]}`.
+- **Kiểm chứng toàn vẹn:** Đối chiếu `sha256sum <file>` với cột `checksum` trong `GET /api/v1/export/snapshots` trước khi lưu trữ offsite hoặc phục hồi.
+
 ---
 
 ## 7. AI Services — Yêu cầu Hạ tầng

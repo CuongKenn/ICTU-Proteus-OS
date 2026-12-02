@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # ─────────────────────────────────────────────────────────────
 # CREDENTIAL SCHEMA (§3.0 — mới)
@@ -168,6 +168,73 @@ class ManifestNGSI(BaseModel):
 
 
 # ─────────────────────────────────────────────────────────────
+# PROCESS (STATE MACHINE & POKA-YOKE GUARDS) + SLA (#901, #902)
+# ─────────────────────────────────────────────────────────────
+
+
+class ManifestTransitionGuard(BaseModel):
+    """Rào chắn Poka-Yoke kiểm tra điều kiện bắt buộc khi chuyển trạng thái."""
+
+    required_fields: list[str] = Field(default_factory=list)
+    non_empty_fields: list[str] = Field(default_factory=list)
+    allowed_roles: list[str] = Field(default_factory=list)
+    error_message: str | None = None
+
+
+class ManifestProcessTransition(BaseModel):
+    """Chuyển đổi trạng thái hợp lệ giữa 2 trạng thái của thực thể plugin."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_state: str = Field(alias="from")
+    to_state: str = Field(alias="to")
+    action: str | None = None
+    required_fields: list[str] = Field(default_factory=list)
+    guard: ManifestTransitionGuard | None = None
+
+
+class ManifestProcessEntity(BaseModel):
+    """Định nghĩa State Machine + Poka-Yoke cho 1 bảng nghiệp vụ."""
+
+    table: str
+    status_field: str = "status"
+    states: list[str] = Field(default_factory=list)
+    initial_state: str | None = None
+    transitions: list[ManifestProcessTransition] = Field(default_factory=list)
+
+
+class ManifestProcess(BaseModel):
+    """Khối `process` tùy chọn trong manifest.yaml (hỗ trợ cả shorthand đơn bảng)."""
+
+    entities: list[ManifestProcessEntity] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_single_entity_shorthand(cls, values: Any) -> Any:
+        if isinstance(values, dict) and "entities" not in values and "table" in values:
+            return {"entities": [values]}
+        return values
+
+
+class ManifestSLARule(BaseModel):
+    """Quy tắc cam kết SLA theo mức ưu tiên / bảng dữ liệu."""
+
+    table: str | None = None
+    priority: str | None = None
+    response_hours: float | None = Field(default=None, gt=0)
+    resolve_hours: float = Field(..., gt=0)
+    escalate_to_role: str | None = None
+    warning_threshold_pct: int = Field(default=80, ge=1, le=100)
+
+
+class ManifestSLA(BaseModel):
+    """Khối `sla` tùy chọn trong manifest.yaml."""
+
+    business_hours_only: bool = False
+    rules: list[ManifestSLARule] = Field(default_factory=list)
+
+
+# ─────────────────────────────────────────────────────────────
 # ROOT ENTITY
 # ─────────────────────────────────────────────────────────────
 
@@ -248,6 +315,10 @@ class PluginManifest(BaseModel):
 
     # ─── NGSI-LD (Lớp 3 — Context Broker & Digital Twin) ──────
     ngsi: ManifestNGSI | None = None
+
+    # ─── Process & SLA (5 RÕ / Poka-Yoke — #901) ───────────────
+    process: ManifestProcess | None = None
+    sla: ManifestSLA | None = None
 
     @model_validator(mode="before")
     @classmethod
