@@ -104,12 +104,12 @@ async def get_keycloak_adapter(request: Request) -> KeycloakAdapter:
 
 async def get_mattermost_adapter(request: Request) -> MattermostAdapter:
     """Inject MattermostAdapter."""
-    return MattermostAdapter(client=request.app.state.http_client)
+    return MattermostAdapter(client=getattr(request.app.state, "http_client", None))
 
 
 async def get_outline_adapter(request: Request) -> OutlineAdapter:
     """Inject OutlineAdapter."""
-    return OutlineAdapter(client=request.app.state.http_client)
+    return OutlineAdapter(client=getattr(request.app.state, "http_client", None))
 
 
 async def get_qdrant_adapter(request: Request) -> QdrantAdapter:
