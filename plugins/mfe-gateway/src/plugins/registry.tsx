@@ -22,6 +22,8 @@ import { ProcurementModuleApp } from '../_plugins/procurement-module/App';
 import { procurementMeta } from '../_plugins/procurement-module/meta';
 import { ItHelpdeskModuleApp } from '../_plugins/it-helpdesk-module/App';
 import { itHelpdeskMeta } from '../_plugins/it-helpdesk-module/meta';
+import { MaturityAssessmentModuleApp } from '../_plugins/maturity-assessment/App';
+import { maturityAssessmentMeta } from '../_plugins/maturity-assessment/meta';
 
 export interface PluginEntry {
   code: string;
@@ -94,5 +96,12 @@ export const registry: PluginEntry[] = [
     description: itHelpdeskMeta.description,
     ready: true,
     render: (p) => <ItHelpdeskModuleApp {...p} />,
+  },
+  {
+    code: maturityAssessmentMeta.code,
+    displayName: maturityAssessmentMeta.displayName,
+    description: maturityAssessmentMeta.description,
+    ready: true,
+    render: (p) => <MaturityAssessmentModuleApp {...p} />,
   },
 ];
