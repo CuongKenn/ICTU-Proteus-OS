@@ -222,6 +222,8 @@ class AICommandUseCase:
                 ),
             }
         if body.action == "core.knowledge.search":
+            from app.adapters.external.qdrant_adapter import filter_valid_citations
+
             if self.qdrant_adapter is None:
                 raise ValueError("RAG chưa cấu hình (thiếu Qdrant adapter).")
             query = (body.parameters or {}).get("raw_input") or (
@@ -230,16 +232,12 @@ class AICommandUseCase:
             hits = await self.qdrant_adapter.search(
                 tenant_id=str(ctx.tenant_id), query=str(query), limit=5
             )
-            citations = [
-                {
-                    "document": h.get("document"),
-                    "score": h.get("score"),
-                    "doc_title": (h.get("metadata") or {}).get("doc_title"),
-                    "source_url": (h.get("metadata") or {}).get("source_url"),
-                }
-                for h in hits
-            ]
-            return True, {"query": query, "citations": citations}
+            citations, dropped_count = filter_valid_citations(hits)
+            return True, {
+                "query": query,
+                "citations": citations,
+                "dropped_incomplete_count": dropped_count,
+            }
 
         if body.action == "core.users.list":
             if self.user_repo:

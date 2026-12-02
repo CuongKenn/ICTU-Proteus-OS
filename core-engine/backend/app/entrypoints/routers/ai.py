@@ -636,19 +636,22 @@ async def search_knowledge(
     except Exception as e:
         logger.warning("Knowledge search thất bại: %s", e)
         return {"query": query, "citations": [], "warning": f"RAG chưa khả dụng: {e}"}
-    return {
+
+    from app.adapters.external.qdrant_adapter import filter_valid_citations
+    from app.core.use_cases.ai_chat import NO_CITATION_REFUSAL_MESSAGE
+    from app.infrastructure.config import settings
+
+    citations, dropped_count = filter_valid_citations(hits)
+    grounded = bool(citations)
+    response: dict[str, Any] = {
         "query": query,
-        "citations": [
-            {
-                "document": h.get("document"),
-                "score": h.get("score"),
-                "doc_title": (h.get("metadata") or {}).get("doc_title"),
-                "source_url": (h.get("metadata") or {}).get("source_url"),
-                "para_space": (h.get("metadata") or {}).get("para_space"),
-            }
-            for h in hits
-        ],
+        "citations": citations,
+        "grounded": grounded,
+        "dropped_incomplete_count": dropped_count,
     }
+    if not grounded and getattr(settings, "RAG_GROUNDED_ONLY", True):
+        response["refusal_message"] = NO_CITATION_REFUSAL_MESSAGE
+    return response
 
 
 @router.get(

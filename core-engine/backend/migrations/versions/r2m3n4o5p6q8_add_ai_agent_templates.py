@@ -4,7 +4,7 @@
 """add ai_agent_templates table with RLS and default templates seed
 
 Revision ID: r2m3n4o5p6q8
-Revises: q1l2m3n4o5p6
+Revises: r2m3n4o5p6q7
 Create Date: 2026-12-02
 
 Closes:
@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "r2m3n4o5p6q8"
-down_revision: str | None = "q1l2m3n4o5p6"
+down_revision: str | None = "r2m3n4o5p6q7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
