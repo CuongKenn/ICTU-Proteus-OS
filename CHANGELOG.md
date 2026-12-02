@@ -6,6 +6,8 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 
 ## [Unreleased] - Sắp tới
 
+## [v1.1.0] - 2026-12-02
+
 ### Added
 - [dx-os/poka-yoke] Phủ rào chắn Poka-Yoke (`process` + `sla`) đồng bộ cho 4 plugin lõi (`plugins/crm-module` v1.2.0, `plugins/procurement-module` v1.1.0, `plugins/finance-module` v1.1.0, `plugins/hr-module` v1.3.0) kèm migration đồng bộ `seed_data.sql`; bổ sung cổng Public Intake Form `/intake/[tenantSlug]` & API `GET/POST /api/v1/public/intake/{tenant_slug}` tiếp nhận ticket không cần đăng nhập và tự khớp khách hàng CRM.
 - [dx-os/offboarding] Bổ sung cơ chế Cắt quyền 1 chạm toàn hệ sinh thái (`UserOffboardingUseCase`, `POST /api/v1/users/{user_id}/offboard`, nâng cấp `PATCH /deactivate`, `UsersTab.tsx`) thu hồi đồng thời Keycloak SSO, Mattermost (`deactivate_user_by_email`), Outline Wiki (`suspend_user_by_email`), PostgreSQL và ghi `AuditLog`.
