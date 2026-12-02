@@ -3,8 +3,6 @@
 
 """Entrypoint — Privacy & NĐ 13/2023 Compliance Router."""
 
-from __future__ import annotations
-
 import re
 import uuid
 from typing import Literal

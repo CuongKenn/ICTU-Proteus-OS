@@ -3,8 +3,6 @@
 
 """Entrypoint — Public Intake Router (DX-Ticket Ch. 6.2.1, không cần đăng nhập)."""
 
-from __future__ import annotations
-
 import re
 import uuid
 from typing import Literal
