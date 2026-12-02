@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 class AIChatDTO:
     session_id: uuid.UUID
     natural_language_input: str
+    template_id: uuid.UUID | None = None
 
 
 # P0: planner-executor giữ đơn giản cho model nhỏ (llama3 local).
@@ -174,15 +175,56 @@ class AIChatUseCase:
         conversation_repo=None,
         plugin_repo=None,
         manifest_parser=None,
+        template_repo=None,
     ):
         self.llm_port = llm_port
         self.ai_command_use_case = ai_command_use_case
         self.conversation_repo = conversation_repo
         self.plugin_repo = plugin_repo
         self.manifest_parser = manifest_parser
+        self.template_repo = template_repo
+
+    async def _resolve_template(
+        self, ctx: Any, template_id: uuid.UUID | None
+    ) -> dict[str, Any] | None:
+        if template_id is None or self.template_repo is None:
+            return None
+        tenant_id = (
+            ctx.get("tenant_id")
+            if isinstance(ctx, dict)
+            else getattr(ctx, "tenant_id", None)
+        )
+        if tenant_id is None:
+            return None
+        tpl = await self.template_repo.get_by_id(tenant_id, template_id)
+        if tpl is None or not tpl.get("is_active", True):
+            raise ValueError("AI Agent Template không tồn tại hoặc đã bị vô hiệu hóa.")
+        return tpl
+
+    @staticmethod
+    def _allowed_actions_set(template: dict[str, Any] | None) -> set[str] | None:
+        if not template:
+            return None
+        allowed = [str(a).strip() for a in (template.get("allowed_actions") or []) if a]
+        if not allowed:
+            return None
+        return set(allowed) | {"core.chat.reply"}
+
+    @classmethod
+    def _filter_catalog_for_template(
+        cls, catalog: list[Any], template: dict[str, Any] | None
+    ) -> list[Any]:
+        allowed_set = cls._allowed_actions_set(template)
+        if allowed_set is None:
+            return catalog
+        return [c for c in catalog if getattr(c, "action", None) in allowed_set]
 
     async def _build_messages(
-        self, ctx: Any, user_text: str, session_id: uuid.UUID | None = None
+        self,
+        ctx: Any,
+        user_text: str,
+        session_id: uuid.UUID | None = None,
+        template: dict[str, Any] | None = None,
     ) -> list[dict[str, str]]:
         try:
             tenant_id = (
@@ -193,11 +235,19 @@ class AIChatUseCase:
             catalog = await build_catalog_for_tenant(
                 self.plugin_repo, self.manifest_parser, tenant_id
             )
+            catalog = self._filter_catalog_for_template(catalog, template)
         except Exception as e:
             logger.warning("Không dựng được catalog động, dùng fallback: %s", e)
             catalog = []
         action_list = render_for_prompt(catalog) if catalog else FALLBACK_PROMPT_ACTIONS
+        tpl_prefix = ""
+        if template and template.get("system_prompt"):
+            tpl_prefix = (
+                f"[Vai trò trợ lý: {template.get('name') or template.get('slug')}]\n"
+                f"{str(template['system_prompt']).strip()}\n\n"
+            )
         system_prompt = (
+            f"{tpl_prefix}"
             "Bạn là trợ lý AI (Proteus AI) đóng vai trò là một Orchestrator. "
             "Nhiệm vụ của bạn là chuyển đổi câu lệnh ngôn ngữ tự nhiên của "
             "người dùng thành một lệnh hệ thống chuẩn DX-DSL.\n\n"
@@ -404,6 +454,7 @@ class AIChatUseCase:
         goal: str,
         done: list[dict[str, Any]],
         suggestion: list[AICommandDTO],
+        template: dict[str, Any] | None = None,
     ) -> list[dict[str, str]]:
         """Prompt 1 vòng ReAct: mục tiêu + đã làm + gợi ý + tools."""
         try:
@@ -415,6 +466,7 @@ class AIChatUseCase:
             catalog = await build_catalog_for_tenant(
                 self.plugin_repo, self.manifest_parser, tenant_id
             )
+            catalog = self._filter_catalog_for_template(catalog, template)
         except Exception as e:
             logger.warning("Không dựng được catalog động, dùng fallback: %s", e)
             catalog = []
@@ -508,6 +560,7 @@ class AIChatUseCase:
         dto: AIChatDTO,
         ctx: Any,
         on_event=None,
+        template: dict[str, Any] | None = None,
     ) -> tuple[AICommandStatus, str, dict]:
         """ReAct in-turn: step mồi chạy ngay, các bước sau do LLM quyết định.
 
@@ -528,14 +581,33 @@ class AIChatUseCase:
         thoughts: list[str] = []
         total_hint = len(seed_plan)
         t0 = _time.monotonic()
+        allowed_set = self._allowed_actions_set(template)
+        tpl_collections = [
+            str(c).strip() for c in ((template or {}).get("collection_ids") or []) if c
+        ]
 
         async def _do_step(
             index: int, step: AICommandDTO
         ) -> tuple[AICommandStatus, dict[str, Any] | None]:
-            params = dict(step.parameters or {})
-            params["_plan"] = {"index": index, "total": total_hint, "react": True}
-            step.parameters = params
-            status, message, result = await self.ai_command_use_case.execute(step, ctx)
+            if allowed_set is not None and step.action not in allowed_set:
+                message = (
+                    f"Action '{step.action}' không nằm trong danh sách cho phép "
+                    f"của template '{(template or {}).get('name') or ''}'."
+                )
+                status, result = AICommandStatus.FAILED, {"detail": message}
+            else:
+                params = dict(step.parameters or {})
+                params["_plan"] = {"index": index, "total": total_hint, "react": True}
+                if (
+                    step.action == "core.knowledge.search"
+                    and tpl_collections
+                    and "collection_ids" not in params
+                ):
+                    params["collection_ids"] = list(tpl_collections)
+                step.parameters = params
+                status, message, result = await self.ai_command_use_case.execute(
+                    step, ctx
+                )
             z3_verif = _extract_z3_verification(result)
             outcome: dict[str, Any] = {
                 "index": index,
@@ -598,7 +670,11 @@ class AIChatUseCase:
                 break
             try:
                 react_msgs = await self._react_messages(
-                    ctx, dto.natural_language_input, outcomes, suggestion
+                    ctx,
+                    dto.natural_language_input,
+                    outcomes,
+                    suggestion,
+                    template=template,
                 )
                 thought, raw_next, finish = self._parse_react(
                     await self._llm_text(react_msgs)
@@ -883,8 +959,17 @@ class AIChatUseCase:
                 {"detail": "LLM provider is not configured."},
             )
 
+        try:
+            template = await self._resolve_template(ctx, dto.template_id)
+        except ValueError as exc:
+            return (
+                AICommandStatus.FAILED,
+                str(exc),
+                {"detail": str(exc)},
+            )
+
         messages = await self._build_messages(
-            ctx, dto.natural_language_input, dto.session_id
+            ctx, dto.natural_language_input, dto.session_id, template=template
         )
         logger.info(f"Sending natural language to LLM: {dto.natural_language_input}")
 
@@ -899,7 +984,9 @@ class AIChatUseCase:
             await self._persist_turn(
                 ctx, dto.session_id, "user", dto.natural_language_input
             )
-            status, message, result = await self._run_react(plan, dto, ctx)
+            status, message, result = await self._run_react(
+                plan, dto, ctx, template=template
+            )
             first_cmd = plan[0].command_id if plan else None
             await self._persist_turn(
                 ctx, dto.session_id, "assistant", message, first_cmd
@@ -922,8 +1009,18 @@ class AIChatUseCase:
                 "result": {"detail": "LLM provider is not configured."},
             }
             return
+        try:
+            template = await self._resolve_template(ctx, dto.template_id)
+        except ValueError as exc:
+            yield {
+                "event": "result",
+                "status": AICommandStatus.FAILED.value,
+                "message": str(exc),
+                "result": {"detail": str(exc)},
+            }
+            return
         messages = await self._build_messages(
-            ctx, dto.natural_language_input, dto.session_id
+            ctx, dto.natural_language_input, dto.session_id, template=template
         )
         full_text: list[str] = []
         try:
@@ -965,7 +1062,7 @@ class AIChatUseCase:
 
         try:
             overall, message, result = await self._run_react(
-                command_dtos, dto, ctx, on_event=_emit
+                command_dtos, dto, ctx, on_event=_emit, template=template
             )
         except Exception as e:
             logger.error(f"Error in AIChatUseCase stream: {e}")

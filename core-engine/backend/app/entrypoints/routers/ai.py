@@ -33,6 +33,7 @@ from app.core.use_cases.rag_ingestion import (
 from app.entrypoints.dependencies import (
     get_ai_chat_use_case,
     get_ai_command_use_case,
+    get_ai_template_use_case,
     get_conversation_use_case,
     get_current_tenant_context,
     get_plugin_repo,
@@ -45,6 +46,9 @@ from app.entrypoints.schemas.ai_command import (
     AIChatRequest,
     AICommandRequest,
     AICommandResponse,
+    AITemplateCreateRequest,
+    AITemplateResponse,
+    AITemplateUpdateRequest,
 )
 from app.entrypoints.schemas.conversation import (
     ChatMessageResponse,
@@ -77,7 +81,9 @@ async def submit_ai_chat(
         extra={"session_id": str(body.session_id), "tenant_id": str(ctx.tenant_id)},
     )
     dto = AIChatDTO(
-        session_id=body.session_id, natural_language_input=body.natural_language_input
+        session_id=body.session_id,
+        natural_language_input=body.natural_language_input,
+        template_id=body.template_id,
     )
     try:
         status_code, message, result = await use_case.execute(dto, ctx)
@@ -157,6 +163,7 @@ async def submit_ai_command(
         chat_dto = AIChatDTO(
             session_id=body.session_id,
             natural_language_input=body.natural_language_input,
+            template_id=body.template_id,
         )
         try:
             status_code, message, result = await chat_use_case.execute(chat_dto, ctx)
@@ -1037,7 +1044,9 @@ async def stream_ai_chat(
     from fastapi.responses import StreamingResponse
 
     dto = AIChatDTO(
-        session_id=body.session_id, natural_language_input=body.natural_language_input
+        session_id=body.session_id,
+        natural_language_input=body.natural_language_input,
+        template_id=body.template_id,
     )
     # M1: chặn IDOR session trước khi stream (đồng bộ, để trả 403 ngay).
     if use_case.conversation_repo is not None:
@@ -1056,3 +1065,114 @@ async def stream_ai_chat(
             yield f"event: {event}\ndata: {_json.dumps(payload, default=str)}\n\n"
 
     return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+# ─── AI Agent Templates (Gems) CRUD (#906) ───────────────────────────────────
+
+
+@router.get(
+    "/templates",
+    response_model=list[AITemplateResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Liệt kê AI Agent Templates của tenant hiện tại",
+)
+async def list_ai_templates(
+    active_only: bool = False,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case=Depends(get_ai_template_use_case),
+):
+    return await use_case.list_templates(ctx, active_only=active_only)
+
+
+@router.get(
+    "/templates/{template_id}",
+    response_model=AITemplateResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Chi tiết AI Agent Template",
+)
+async def get_ai_template(
+    template_id: uuid.UUID,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case=Depends(get_ai_template_use_case),
+):
+    try:
+        return await use_case.get_template(ctx, template_id)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+
+
+@router.post(
+    "/templates",
+    response_model=AITemplateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Tạo AI Agent Template mới (admin / ai.templates.manage)",
+)
+async def create_ai_template(
+    body: AITemplateCreateRequest,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case=Depends(get_ai_template_use_case),
+):
+    try:
+        return await use_case.create_template(ctx, body.model_dump())
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+
+
+@router.patch(
+    "/templates/{template_id}",
+    response_model=AITemplateResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật AI Agent Template (admin / ai.templates.manage)",
+)
+async def update_ai_template(
+    template_id: uuid.UUID,
+    body: AITemplateUpdateRequest,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case=Depends(get_ai_template_use_case),
+):
+    try:
+        return await use_case.update_template(
+            ctx, template_id, body.model_dump(exclude_unset=True)
+        )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+
+
+@router.delete(
+    "/templates/{template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa AI Agent Template (admin / ai.templates.manage)",
+)
+async def delete_ai_template(
+    template_id: uuid.UUID,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case=Depends(get_ai_template_use_case),
+):
+    try:
+        await use_case.delete_template(ctx, template_id)
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc

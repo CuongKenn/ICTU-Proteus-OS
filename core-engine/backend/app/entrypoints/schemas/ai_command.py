@@ -5,6 +5,7 @@
 # Tham chiếu: docs/dsl-spec.md §2
 
 import uuid
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -17,6 +18,9 @@ class AIChatRequest(BaseModel):
 
     session_id: uuid.UUID = Field(..., description="ID phiên chat")
     natural_language_input: str = Field(..., description="Câu lệnh tiếng Việt tự nhiên")
+    template_id: uuid.UUID | None = Field(
+        None, description="ID AI Agent Template (Gems) để áp system prompt & guardrails"
+    )
 
 
 class AICommandRequest(BaseModel):
@@ -37,6 +41,9 @@ class AICommandRequest(BaseModel):
     )
     natural_language_input: str | None = Field(
         None, description="Câu lệnh tiếng Việt tự nhiên nếu gửi qua /command"
+    )
+    template_id: uuid.UUID | None = Field(
+        None, description="ID AI Agent Template (Gems) khi chạy luồng chat"
     )
 
     model_config = {
@@ -64,3 +71,41 @@ class AICommandResponse(BaseModel):
         default=None,
         description="Chi tiết chờ duyệt (command_id/action/effect/deadline/dry_run), chỉ có khi PENDING_APPROVAL",
     )
+
+
+class AITemplateCreateRequest(BaseModel):
+    slug: str = Field(..., min_length=1, max_length=100)
+    name: str = Field(..., min_length=1, max_length=200)
+    description: str | None = None
+    system_prompt: str = Field(..., min_length=1)
+    collection_ids: list[str] = Field(default_factory=list)
+    allowed_actions: list[str] = Field(default_factory=list)
+    is_default: bool = False
+    is_active: bool = True
+
+
+class AITemplateUpdateRequest(BaseModel):
+    slug: str | None = Field(None, min_length=1, max_length=100)
+    name: str | None = Field(None, min_length=1, max_length=200)
+    description: str | None = None
+    system_prompt: str | None = Field(None, min_length=1)
+    collection_ids: list[str] | None = None
+    allowed_actions: list[str] | None = None
+    is_default: bool | None = None
+    is_active: bool | None = None
+
+
+class AITemplateResponse(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    slug: str
+    name: str
+    description: str | None = None
+    system_prompt: str
+    collection_ids: list[str] = Field(default_factory=list)
+    allowed_actions: list[str] = Field(default_factory=list)
+    is_default: bool = False
+    is_active: bool = True
+    created_by: uuid.UUID | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
