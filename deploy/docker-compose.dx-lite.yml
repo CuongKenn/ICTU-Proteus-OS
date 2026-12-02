@@ -1,0 +1,295 @@
+# Copyright (c) 2026 CuongKenn & ICTU Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Proteus OS — DX-Lite Docker Compose Profile (Minimal SME Onboarding)
+# Chạy tối giản 7 dịch vụ lõi + giới hạn plugin khởi đầu (CRM & IT Helpdesk)
+# để SME đi vào vận hành nhanh trong 30 ngày đầu ("bắt đầu nhỏ - vết dầu loang").
+# Không chứa tag :latest; giữ nguyên cô lập network và security hardening.
+#
+# Sử dụng:
+#   docker compose -f deploy/docker-compose.dx-lite.yml up -d --build
+
+services:
+
+  # ────────────────────────────────────────────────────────────
+  # 1. TRAEFIK — Edge Proxy (Ingress)
+  # ────────────────────────────────────────────────────────────
+  traefik:
+    image: traefik:v3.7
+    container_name: proteus-lite-traefik
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${TRAEFIK_HTTP_PORT:-80}:80"
+      - "${TRAEFIK_HTTPS_PORT:-443}:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${TRAEFIK_CONFIG_FILE:-./traefik/traefik.dev.yml}:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - traefik-certs:/letsencrypt
+    networks:
+      proteus-net:
+        aliases:
+          - auth.proteus.local
+    labels:
+      - "proteus.log=true"
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAIN:-proteus.local}`)"
+      - "traefik.http.routers.dashboard.service=api@internal"
+      - "traefik.http.routers.dashboard.middlewares=traefik-auth"
+      - "traefik.http.middlewares.traefik-auth.basicauth.users=${TRAEFIK_AUTH_USERS:-admin:$$apr1$$92W5.n8y$$v1f8V8mGvMhLpYt1.6d4f1}"
+      - "traefik.http.middlewares.iframe-allow.headers.customresponseheaders.X-Frame-Options="
+      - "traefik.http.middlewares.iframe-allow.headers.customresponseheaders.Content-Security-Policy=frame-ancestors 'self' http://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-} https://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}"
+
+  # ────────────────────────────────────────────────────────────
+  # 2. POSTGRESQL — Primary Database
+  # ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: proteus-lite-postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-proteus}
+      POSTGRES_USER: ${POSTGRES_USER:-proteus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    networks:
+      - proteus-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-proteus} -d ${POSTGRES_DB:-proteus}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ────────────────────────────────────────────────────────────
+  # 3. REDIS — Event Bus & Cache
+  # ────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7.2.16-alpine
+    container_name: proteus-lite-redis
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.5
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    user: "999:999"
+    command: redis-server --requirepass ${REDIS_PASSWORD} --save 60 1
+    volumes:
+      - redis-data:/data
+    networks:
+      - proteus-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ────────────────────────────────────────────────────────────
+  # 4. KEYCLOAK — SSO / Identity Provider
+  # ────────────────────────────────────────────────────────────
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: proteus-lite-keycloak
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    command: ${KEYCLOAK_START_MODE:-start-dev} --import-realm
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-proteus}
+      KC_DB_USERNAME: ${POSTGRES_USER:-proteus}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_DB_SCHEMA: keycloak
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN_USER:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_STRICT_HTTPS: "false"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_APPEND: >-
+        -Dkeycloak.cookies.auth-session-id.same-site=Lax
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+      - ./keycloak/theme/proteus:/opt/keycloak/themes/proteus:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8080' 2>/dev/null && exit 0 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+    networks:
+      - proteus-net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.keycloak.rule=Host(`auth.${DOMAIN:-proteus.local}`)"
+      - "traefik.http.routers.keycloak.entrypoints=web"
+      - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
+
+  # ────────────────────────────────────────────────────────────
+  # 5. CORE ENGINE — Backend (DX-Lite Mode)
+  # ────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ../core-engine
+      dockerfile: Dockerfile
+      target: backend
+    container_name: proteus-lite-backend
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 1.0
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-proteus}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proteus}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_PUBLIC_URL: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-proteus}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_BFF_CLIENT_ID:-proteus-bff}
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://localhost:3000","http://${DOMAIN:-proteus.local}"]}
+      PLUGINS_MFE_URL: ${PLUGINS_MFE_URL:-${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}/plugins-mfe}
+      PLUGINS_DIR: /plugins
+      DX_LITE_MODE: "true"
+      DX_LITE_PLUGINS: ${DX_LITE_PLUGINS:-crm-module,it-helpdesk-module}
+      LAYER3_ENABLED: "false"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ../plugins:/plugins:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    networks:
+      - proteus-net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.backend.rule=Host(`${DOMAIN:-proteus.local}`) && (PathPrefix(`/api/v1`) || PathPrefix(`/docs`) || PathPrefix(`/openapi.json`) || PathPrefix(`/health`))"
+      - "traefik.http.routers.backend.entrypoints=web"
+      - "traefik.http.routers.backend.priority=10"
+      - "traefik.http.services.backend.loadbalancer.server.port=8000"
+
+  # ────────────────────────────────────────────────────────────
+  # 6. CORE ENGINE — Frontend (Next.js BFF)
+  # ────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ../core-engine
+      dockerfile: Dockerfile
+      target: frontend
+      args:
+        NEXT_PUBLIC_PLUGINS_MFE_URL: ${PLUGINS_MFE_URL:-${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}/plugins-mfe}
+        NEXT_PUBLIC_KEYCLOAK_URL: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}
+    container_name: proteus-lite-frontend
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      HOSTNAME: 0.0.0.0
+      NEXTAUTH_URL: ${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_BFF_CLIENT_ID:-proteus-bff}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_BFF_CLIENT_SECRET}
+      KEYCLOAK_ISSUER: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}/realms/${KEYCLOAK_REALM:-proteus}
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      BACKEND_URL: http://backend:8000
+      NEXT_PUBLIC_PLUGINS_MFE_URL: ${PLUGINS_MFE_URL:-${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}/plugins-mfe}
+      NEXT_PUBLIC_KEYCLOAK_URL: ${PUBLIC_SCHEME:-http}://auth.${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}
+      PYTHONDONTWRITEBYTECODE: "1"
+    depends_on:
+      - backend
+    networks:
+      - proteus-net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.frontend.rule=Host(`${DOMAIN:-proteus.local}`)"
+      - "traefik.http.routers.frontend.entrypoints=web"
+      - "traefik.http.services.frontend.loadbalancer.server.port=3000"
+      - "traefik.http.routers.frontend.priority=2"
+
+  # ────────────────────────────────────────────────────────────
+  # 7. PLUGIN MICRO-FRONTEND GATEWAY
+  # ────────────────────────────────────────────────────────────
+  plugins-mfe:
+    build:
+      context: ../plugins
+      dockerfile: mfe-gateway/Dockerfile
+    container_name: proteus-lite-plugins-mfe
+    restart: unless-stopped
+    networks:
+      - proteus-net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.plugins-mfe.rule=Host(`plugins.${DOMAIN:-proteus.local}`)"
+      - "traefik.http.routers.plugins-mfe.entrypoints=web"
+      - "traefik.http.services.plugins-mfe.loadbalancer.server.port=3001"
+      - "traefik.http.routers.plugins-mfe.middlewares=iframe-allow"
+      - "traefik.http.routers.plugins-mfe-sameorigin.rule=Host(`${DOMAIN:-proteus.local}`) && PathPrefix(`/plugins-mfe`)"
+      - "traefik.http.routers.plugins-mfe-sameorigin.entrypoints=web"
+      - "traefik.http.routers.plugins-mfe-sameorigin.service=plugins-mfe"
+      - "traefik.http.routers.plugins-mfe-sameorigin.middlewares=iframe-allow"
+
+networks:
+  proteus-net:
+    name: proteus-net
+    driver: bridge
+
+volumes:
+  traefik-certs:
+  postgres-data:
+  redis-data:

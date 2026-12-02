@@ -7,6 +7,7 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 ## [Unreleased] - Sắp tới
 
 ### Added
+- [gtm-playbook] Bổ sung Playbook triển khai thực chiến *vết dầu loang* (`docs/deployment-playbook.md`), tài liệu ánh xạ mô hình HPDI / 5 RÕ / Poka-Yoke (`docs/maturity-model.md`), và profile khởi động tối giản cho SME `deploy/docker-compose.dx-lite.yml` cùng cấu hình `DX_LITE_MODE` / `DX_LITE_PLUGINS` (Closes #914, #915, #916).
 - [layer3/architecture] Bổ sung các quyết định kiến trúc cốt lõi Lớp 3: ADR-003 (Lựa chọn Orion-LD/MongoDB), ADR-004 (Hasura GraphQL & phân tách tenant), ADR-005 (Transactional Outbox + Redis Streams) (Closes #810, #811, #812).
 - [layer3/docs] Xây dựng Entity Catalog 9 plugin và ma trận chia sẻ dữ liệu/ẩn PII (`docs/entity-catalog.md`), quy chuẩn mô hình ETSI NGSI-LD (`docs/ngsi-ld-model.md`), tài liệu an toàn thông tin Lớp 3 (`docs/security-review-layer3.md`), hướng dẫn vận hành & rollback (`docs/runbook-layer3.md`) (Closes #813, #814, #851, #854, #855).
 - [layer3/infra] Nâng cấp PostgreSQL sang image PostGIS (`postgis/postgis:16-3.4`), bổ sung các services Lớp 3 vào `deploy/docker-compose.yml` (`mongo:6.0`, `orion-ld:1.6.0`, `hasura:v2.44.0`, `context-sync-worker`) với profile `layer3`, healthcheck đồng bộ không race condition, script backup/restore MongoDB (`deploy/scripts/backup_mongo.sh`, `deploy/scripts/restore_mongo.sh`) (Closes #815, #816, #817, #818, #819, #820, #821, #822).

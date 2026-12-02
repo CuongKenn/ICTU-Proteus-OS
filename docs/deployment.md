@@ -289,4 +289,30 @@ Monitor Agent chạy theo Cron qua n8n. Chỉnh lịch trong `n8n` UI:
 
 > **Hiểu rõ hơn về những gì AI có thể làm và không thể làm trong hệ thống:** xem [`docs/clarification.md §9`](./clarification.md).
 
+---
+
+## 8. Triển khai nhanh với DX-Lite Profile (SME Onboarding)
+
+Dành cho doanh nghiệp SME muốn **"bắt đầu nhỏ"** (chiến lược *vết dầu loang* trong [`docs/deployment-playbook.md`](./deployment-playbook.md)) trên máy chủ cấu hình gọn nhẹ (2–4 CPU Cores, 4–6GB RAM).
+
+### 8.1. Thành phần bao gồm (7 dịch vụ cốt lõi)
+File [`deploy/docker-compose.dx-lite.yml`](../deploy/docker-compose.dx-lite.yml) chỉ khởi chạy các dịch vụ thiết yếu:
+- `traefik` (Ingress Proxy), `postgres` (PostgreSQL 16 + PostGIS), `redis` (Cache & Event Bus), `keycloak` (SSO / RBAC)
+- `backend` (chạy với `DX_LITE_MODE=true`, `DX_LITE_PLUGINS=crm-module,it-helpdesk-module`), `frontend` (Next.js BFF), `plugins-mfe`
+
+Tạm tắt các dịch vụ nặng (`ollama`, `vllm`, `orion-ld`, `hasura`, `metabase`, `n8n`, `mattermost`, `outline`, `grafana`, `loki`) cho tới khi SME sẵn sàng bước sang Giai đoạn 2–3.
+
+### 8.2. Lệnh khởi chạy DX-Lite
+```bash
+cp deploy/.env.example deploy/.env
+docker compose -f deploy/docker-compose.dx-lite.yml up -d --build
+```
+*(Nếu dùng trên `deploy/docker-compose.yml` đầy đủ nhưng chỉ muốn giới hạn plugin khởi đầu, cấu hình `DX_LITE_MODE=true` và `DX_LITE_PLUGINS=crm-module,it-helpdesk-module` trong `deploy/.env`.)*
+
+### 8.3. Lộ trình nâng cấp lên Full Stack
+Dữ liệu nghiệp vụ đều được lưu bền vững trong volume `postgres-data` và `redis-data`. Khi tổ chức mở rộng sang RAG / BI / Layer 3:
+1. Đổi `DX_LITE_MODE=false` trong `deploy/.env`.
+2. Chạy `docker compose -f deploy/docker-compose.yml up -d` (hoặc thêm `--profile layer3` khi bật Digital Twin).
+
+
 

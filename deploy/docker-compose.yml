@@ -558,6 +558,8 @@ services:
       MATTERMOST_SYSTEM_CHANNEL_ID: ${MATTERMOST_SYSTEM_CHANNEL_ID}
       PLUGINS_MFE_URL: ${PLUGINS_MFE_URL:-${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX}/plugins-mfe}
       PLUGINS_DIR: /plugins
+      DX_LITE_MODE: ${DX_LITE_MODE:-false}
+      DX_LITE_PLUGINS: ${DX_LITE_PLUGINS:-crm-module,it-helpdesk-module}
       OUTLINE_URL: http://outline:3000
       OUTLINE_PUBLIC_URL: ${PUBLIC_SCHEME:-http}://wiki.${DOMAIN}${PUBLIC_URL_SUFFIX}
       OUTLINE_API_KEY: ${OUTLINE_API_KEY:-}

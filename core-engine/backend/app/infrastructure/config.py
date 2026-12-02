@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     # Base URL public của Plugin Micro-Frontend gateway (dùng dựng external_url
     # cho plugin, tránh hardcode domain local trong manifest.yaml).
     PLUGINS_MFE_URL: str = "http://plugins.proteus.local"
+    # DX-Lite minimal onboarding mode (SME start small: chỉ sync allowlist)
+    DX_LITE_MODE: bool = False
+    DX_LITE_PLUGINS: str = "crm-module,it-helpdesk-module"
 
     # ─── Metabase (Analytics) ───────────────────────────────
     METABASE_INTERNAL_URL: str | None = None
@@ -149,6 +152,15 @@ class Settings(BaseSettings):
             if public_iss not in issuers:
                 issuers.append(public_iss)
         return issuers
+
+    @property
+    def dx_lite_allowed_plugins(self) -> set[str]:
+        """Tập plugin code_name được phép sync khi DX_LITE_MODE=True."""
+        return {
+            item.strip()
+            for item in (self.DX_LITE_PLUGINS or "").split(",")
+            if item.strip()
+        }
 
 
 # Singleton instance — import này từ mọi nơi cần dùng config
