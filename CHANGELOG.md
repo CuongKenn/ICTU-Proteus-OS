@@ -7,6 +7,7 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 ## [Unreleased] - Sắp tới
 
 ### Added
+- [gtm-playbook] Bổ sung Playbook triển khai thực chiến *vết dầu loang* (`docs/deployment-playbook.md`), tài liệu ánh xạ mô hình HPDI / 5 RÕ / Poka-Yoke (`docs/maturity-model.md`), và profile khởi động tối giản cho SME `deploy/docker-compose.dx-lite.yml` cùng cấu hình `DX_LITE_MODE` / `DX_LITE_PLUGINS` (Closes #914, #915, #916).
 - [maturity-assessment] Thêm plugin chính thức `plugins/maturity-assessment` đánh giá độ chín số 4 trục HPDI (20 câu hỏi chuẩn hóa, migration & seed, thuật toán chấm điểm + API `/api/v1/plugins/maturity-assessment/*`, dashboard radar Metabase + MFE) (Closes #910, #911, #912, #913).
 - [ai-templates] Thêm bảng `ai_agent_templates` với FORCE RLS và seed 3 template mặc định (`cskh`, `phap-che`, `phan-tich`), CRUD use case & REST API `/api/v1/ai/templates`, guardrail override prompt/`allowed_actions`/`collection_ids` trong `AIChatUseCase`, và tab `AITemplatesTab` trong Settings (Closes #905, #906, #907, #908, #909).
 - [core-engine/backend] Triển khai Epic RAG Grounding: bổ sung `RAG_MIN_SCORE` & `RAG_GROUNDED_ONLY`, lọc ngưỡng điểm trong `QdrantAdapter.search`, chuẩn hóa bắt buộc metadata citation (`doc_title`, `source_url`, `chunk_index`), siết `RAG_GROUNDED_SYSTEM_PROMPT` chỉ dùng corpus và chặn LLM sinh câu trả lời khi không có citation (trả thông báo từ chối chuẩn) (Closes #895, #896, #897, #898, #899).

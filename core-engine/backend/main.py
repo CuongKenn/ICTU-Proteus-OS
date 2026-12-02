@@ -70,6 +70,21 @@ setup_logging(level=settings.LOG_LEVEL)
 logger = logging.getLogger(__name__)
 
 
+def filter_dx_lite_plugins(
+    plugin_names: list[str],
+    dx_lite_mode: bool,
+    allowlist_csv: str,
+) -> list[str]:
+    """Lọc danh sách plugin khi bật DX-Lite mode (bỏ qua thư mục bắt đầu bằng `_`)."""
+    cleaned = [name for name in plugin_names if name and not name.startswith("_")]
+    if not dx_lite_mode:
+        return cleaned
+    allowed = {p.strip() for p in (allowlist_csv or "").split(",") if p.strip()}
+    if not allowed:
+        return []
+    return [name for name in cleaned if name in allowed]
+
+
 # ─── Lifespan (thay thế deprecated @app.on_event) ─────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -162,9 +177,19 @@ async def lifespan(app: FastAPI):
 
             async with AsyncSessionLocal() as session:
                 plugin_repo = SQLAlchemyPluginRepository(session=session)
+                candidate_names = [p.name for p in plugins_dir.iterdir() if p.is_dir()]
+                allowed_names = set(
+                    filter_dx_lite_plugins(
+                        candidate_names,
+                        settings.DX_LITE_MODE,
+                        settings.DX_LITE_PLUGINS,
+                    )
+                )
                 for plugin_path in plugins_dir.iterdir():
-                    if not plugin_path.is_dir() or plugin_path.name.startswith(
-                        ("_", ".")
+                    if (
+                        not plugin_path.is_dir()
+                        or plugin_path.name.startswith(("_", "."))
+                        or plugin_path.name not in allowed_names
                     ):
                         continue
                     manifest_file = plugin_path / "manifest.yaml"
