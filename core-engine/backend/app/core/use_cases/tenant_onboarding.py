@@ -359,21 +359,19 @@ class TenantOnboardingUseCase:
         # M4: reuse 1 pool + gather parallel với overall timeout (5s).
         async with httpx.AsyncClient(verify=_ssl_ctx, timeout=1.5) as _client:
             try:
-                kc_active, mm_active, n8n_active, mb_active = (
-                    await asyncio.wait_for(
-                        asyncio.gather(
-                            check_service(_client, settings.KEYCLOAK_URL, kc_config),
-                            check_service(_client, settings.MATTERMOST_URL, mm_config),
-                            check_service(_client, settings.N8N_URL, n8n_config),
-                            check_service(
-                                _client,
-                                settings.METABASE_INTERNAL_URL
-                                or settings.METABASE_SITE_URL,
-                                mb_config,
-                            ),
+                kc_active, mm_active, n8n_active, mb_active = await asyncio.wait_for(
+                    asyncio.gather(
+                        check_service(_client, settings.KEYCLOAK_URL, kc_config),
+                        check_service(_client, settings.MATTERMOST_URL, mm_config),
+                        check_service(_client, settings.N8N_URL, n8n_config),
+                        check_service(
+                            _client,
+                            settings.METABASE_INTERNAL_URL
+                            or settings.METABASE_SITE_URL,
+                            mb_config,
                         ),
-                        timeout=5.0,
-                    )
+                    ),
+                    timeout=5.0,
                 )
             except TimeoutError:
                 logger.warning("Kiểm tra integrations timeout sau 5s.")
