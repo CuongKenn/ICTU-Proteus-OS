@@ -114,6 +114,23 @@ class Settings(BaseSettings):
     CONTEXT_SYNC_MAX_RETRIES: int = 5
     CONTEXT_SYNC_STREAM_NAME: str = "stream:context:events"
 
+    # ─── Data Sovereignty & Scheduled Export ──────────────────
+    EXPORT_DIR: str = "data/exports"
+    EXPORT_FORMATS: str = "json,csv"
+    EXPORT_RETENTION_DAYS: int = 30
+    EXPORT_CRON_HOUR: int = 2
+    EXPORT_CRON_MINUTE: int = 0
+
+    @property
+    def export_formats_list(self) -> list[str]:
+        """Danh sách định dạng kết xuất hợp lệ (json, csv) từ EXPORT_FORMATS."""
+        parsed = [
+            fmt.strip().lower()
+            for fmt in (self.EXPORT_FORMATS or "").split(",")
+            if fmt.strip().lower() in {"json", "csv"}
+        ]
+        return list(dict.fromkeys(parsed)) or ["json"]
+
     @property
     def CONTEXT_SYNC_STREAM_KEY(self) -> str:  # noqa: N802
         return self.CONTEXT_SYNC_STREAM_NAME

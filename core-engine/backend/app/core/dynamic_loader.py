@@ -106,7 +106,7 @@ class DynamicPluginLoader:
             return
 
         for plugin_dir in self._plugins_dir.iterdir():
-            if plugin_dir.is_dir() and not plugin_dir.name.startswith("."):
+            if plugin_dir.is_dir() and not plugin_dir.name.startswith((".", "_")):
                 self.load_plugin(plugin_dir.name)
 
     def _is_plugin_trusted(self, plugin_path: Path) -> bool:
