@@ -39,6 +39,7 @@ from app.infrastructure.config import settings
 from app.infrastructure.database import (
     AsyncSessionLocal,
     get_db_readonly,
+    get_db_transactional,
     set_session_tenant,
 )
 
@@ -595,161 +596,123 @@ def _serialize_entity_record(
     }
 
 
-def _build_ictu_campus_demo_entities(tenant_id: str) -> list[dict[str, Any]]:
-    """Bộ thực thể mẫu Khuôn viên Đại học Số ICTU gắn đúng tenant_id hiện tại."""
-    now_iso = datetime.now(UTC).isoformat()
+class ContextEntityIngestItem(BaseModel):
+    entity_id: str | None = Field(default=None, max_length=255)
+    id: str | None = Field(default=None, max_length=255)
+    type: str = Field(..., min_length=1, max_length=128)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
 
-    def _urn(etype: str, slug: str) -> str:
-        return f"urn:ngsi-ld:{etype}:{tenant_id}:{slug}"
 
-    def _prop(val: Any) -> dict[str, Any]:
-        return {"type": "Property", "value": val}
+class ContextEntityIngestRequest(BaseModel):
+    entities: list[ContextEntityIngestItem] = Field(..., min_length=1, max_length=200)
 
-    def _rel(target_urn: str) -> dict[str, Any]:
-        return {"type": "Relationship", "object": target_urn}
 
-    def _geo(lon: float, lat: float) -> dict[str, Any]:
-        return {
-            "type": "GeoProperty",
-            "value": {"type": "Point", "coordinates": [lon, lat]},
-        }
+@router.get("/health", status_code=status.HTTP_200_OK)
+async def get_context_health(
+    session: AsyncSession = Depends(get_db_readonly),
+):
+    """Kiểm tra bảng context.entity_state đã sẵn sàng sau Alembic migration."""
+    try:
+        res = await session.execute(text("SELECT to_regclass('context.entity_state')"))
+        reg = res.scalar()
+        ready = bool(reg)
+        if not ready:
+            logger.warning(
+                "Thiếu bảng context.entity_state — cần chạy `alembic upgrade head` "
+                "(migration n8i9j0k1l2m3_create_context_schema_and_tables)."
+            )
+    except Exception as exc:
+        logger.warning("Không kiểm tra được schema context.entity_state: %s", exc)
+        ready = False
+    return {
+        "schema_ready": ready,
+        "table": "context.entity_state",
+        "migration": "n8i9j0k1l2m3_create_context_schema_and_tables",
+    }
 
-    raw_specs: list[tuple[str, str, dict[str, Any]]] = [
-        (
-            _urn("Building", "ictu-c1"),
-            "Building",
-            {
-                "name": _prop("Tòa nhà Điều hành C1"),
-                "buildingCode": _prop("ICTU-C1"),
-                "floors": _prop(7),
-                "status": _prop("ACTIVE"),
-                "address": _prop("Đường Z115, Quyết Thắng, TP. Thái Nguyên"),
-                "location": _geo(105.8064, 21.5850),
-            },
-        ),
-        (
-            _urn("Building", "ictu-c2"),
-            "Building",
-            {
-                "name": _prop("Giảng đường Đa năng C2"),
-                "buildingCode": _prop("ICTU-C2"),
-                "floors": _prop(5),
-                "status": _prop("IN_USE"),
-                "occupancyPct": _prop(82),
-                "partOfCampus": _rel(_urn("Building", "ictu-c1")),
-                "location": _geo(105.8071, 21.5854),
-            },
-        ),
-        (
-            _urn("Building", "ictu-c6"),
-            "Building",
-            {
-                "name": _prop("Tòa nhà Lab AI & IoT C6"),
-                "buildingCode": _prop("ICTU-C6"),
-                "floors": _prop(6),
-                "status": _prop("ACTIVE"),
-                "partOfCampus": _rel(_urn("Building", "ictu-c1")),
-                "location": _geo(105.8057, 21.5846),
-            },
-        ),
-        (
-            _urn("Building", "ictu-library"),
-            "Building",
-            {
-                "name": _prop("Trung tâm Số & Thư viện"),
-                "buildingCode": _prop("ICTU-LIB"),
-                "floors": _prop(4),
-                "status": _prop("ACTIVE"),
-                "partOfCampus": _rel(_urn("Building", "ictu-c1")),
-                "location": _geo(105.8069, 21.5843),
-            },
-        ),
-        (
-            _urn("Room", "room-c1-202"),
-            "Room",
-            {
-                "name": _prop("Phòng họp C1-202"),
-                "roomCode": _prop("C1-202"),
-                "capacity": _prop(40),
-                "floor": _prop("Tầng 2"),
-                "status": _prop("IN_USE"),
-                "belongsToBuilding": _rel(_urn("Building", "ictu-c1")),
-                "location": _geo(105.8065, 21.5851),
-            },
-        ),
-        (
-            _urn("Asset", "srv-gpu-c6-301"),
-            "Asset",
-            {
-                "name": _prop("Server GPU Lab C6-301"),
-                "assetCode": _prop("ICTU-GPU-A100-01"),
-                "category": _prop("AI Compute Cluster"),
-                "status": _prop("MAINTENANCE"),
-                "locatedAt": _rel(_urn("Building", "ictu-c6")),
-                "location": _geo(105.8058, 21.5847),
-            },
-        ),
-        (
-            _urn("Asset", "maxhub-c1-202"),
-            "Asset",
-            {
-                "name": _prop("Máy chiếu tương tác Maxhub 86 inch"),
-                "assetCode": _prop("ICTU-AV-MX86"),
-                "category": _prop("Smart Conferencing"),
-                "status": _prop("IN_USE"),
-                "locatedInRoom": _rel(_urn("Room", "room-c1-202")),
-                "locatedAt": _rel(_urn("Building", "ictu-c1")),
-                "location": _geo(105.8065, 21.5850),
-            },
-        ),
-        (
-            _urn("Ticket", "it-inc-gpu-301"),
-            "Ticket",
-            {
-                "title": _prop(
-                    "Ticket bảo trì IT Helpdesk: Cảnh báo nhiệt cụm GPU C6-301"
-                ),
-                "priority": _prop("P1"),
-                "status": _prop("OPEN"),
-                "escalated": _prop(True),
-                "relatedAsset": _rel(_urn("Asset", "srv-gpu-c6-301")),
-                "locatedAt": _rel(_urn("Building", "ictu-c6")),
-                "location": _geo(105.8059, 21.5848),
-            },
-        ),
-        (
-            _urn("MeetingBooking", "meet-hdkh-2026"),
-            "MeetingBooking",
-            {
-                "title": _prop("Cuộc họp Hội đồng Khoa học & Chuyển đổi số ICTU"),
-                "startTime": _prop("2026-11-25T08:30:00Z"),
-                "endTime": _prop("2026-11-25T11:30:00Z"),
-                "status": _prop("IN_PROGRESS"),
-                "heldInRoom": _rel(_urn("Room", "room-c1-202")),
-                "usesAsset": _rel(_urn("Asset", "maxhub-c1-202")),
-                "location": _geo(105.8066, 21.5851),
-            },
-        ),
-    ]
 
-    return [
-        _serialize_entity_record(
-            tenant_id=tenant_id,
-            entity_id=eid,
-            entity_type=etype,
-            payload={
-                "id": eid,
-                "type": etype,
-                **body,
-                "@context": list(ETSI_NGSI_LD_CONTEXT),
-            },
-            updated_at=now_iso,
+@router.post("/entities", status_code=status.HTTP_201_CREATED)
+async def ingest_context_entities(
+    req: ContextEntityIngestRequest,
+    session: AsyncSession = Depends(get_db_transactional),
+    tenant_context: TenantContext = Depends(require_permission("context.manage")),
+):
+    """Nạp hoặc cập nhật thực thể NGSI-LD thật vào `context.entity_state`."""
+    tenant_id_str = str(tenant_context.tenant_id)
+    await set_session_tenant(session, tenant_id_str)
+    repo = SQLAlchemyOutboxRepository(session)
+    ingested_ids: list[str] = []
+
+    for item in req.entities:
+        clean_type = item.type.strip()
+        raw_id = (item.entity_id or item.id or "").strip()
+        entity_id = (
+            raw_id or f"urn:ngsi-ld:{clean_type}:{tenant_id_str}:{uuid.uuid4().hex[:8]}"
         )
-        for eid, etype, body in raw_specs
-    ]
+        if entity_id.startswith("urn:ngsi-ld:"):
+            try:
+                _, urn_tenant, _ = parse_urn_parts(entity_id)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"URN thực thể không hợp lệ: {entity_id}",
+                ) from exc
+            if urn_tenant != tenant_id_str:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Entity URN '{entity_id}' không thuộc tenant hiện tại ({tenant_id_str})."
+                    ),
+                )
 
+        sanitized_payload = {
+            k: v
+            for k, v in (item.payload or {}).items()
+            if str(k).lower() not in _PROHIBITED_NGSI_COLUMNS
+        }
+        sanitized_payload.setdefault("id", entity_id)
+        sanitized_payload.setdefault("type", clean_type)
+        sanitized_payload.setdefault("@context", list(ETSI_NGSI_LD_CONTEXT))
 
-_build_campus_seed_entities = _build_ictu_campus_demo_entities
+        lon = item.longitude
+        lat = item.latitude
+        if (lon is None or lat is None) and "location" in sanitized_payload:
+            parsed_coords = parse_ngsi_ld_geoproperty(sanitized_payload["location"])
+            if parsed_coords is not None:
+                lon, lat = parsed_coords
+
+        if (lon is None) != (lat is None):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Phải cung cấp đồng thời cả longitude và latitude.",
+            )
+
+        if lon is not None and lat is not None and "location" not in sanitized_payload:
+            sanitized_payload["location"] = {
+                "type": "GeoProperty",
+                "value": {"type": "Point", "coordinates": [lon, lat]},
+            }
+
+        await repo.upsert_entity_state(
+            tenant_id=tenant_context.tenant_id,
+            entity_id=entity_id,
+            entity_type=clean_type,
+            payload=sanitized_payload,
+            longitude=lon,
+            latitude=lat,
+        )
+        ingested_ids.append(entity_id)
+
+    await session.commit()
+    return {
+        "status": "success",
+        "source": "entity_state",
+        "tenant_id": tenant_id_str,
+        "ingested": len(ingested_ids),
+        "entity_ids": ingested_ids,
+    }
 
 
 @router.get("/entities", status_code=status.HTTP_200_OK)
@@ -764,15 +727,11 @@ async def list_context_entities(
         default=None,
         description="Khung bản đồ dạng 'min_lon,min_lat,max_lon,max_lat' (WGS84)",
     ),
-    include_demo_fallback: bool = Query(
-        default=True,
-        description="Hiển thị dữ liệu mẫu Khuôn viên số ICTU khi chưa có dữ liệu thực",
-    ),
     limit: int = Query(default=100, ge=1, le=500),
     session: AsyncSession = Depends(get_db_readonly),
     tenant_context: TenantContext = Depends(get_current_tenant_context),
 ):
-    """Truy vấn danh sách thực thể không gian Digital Twin cô lập theo tenant (#871)."""
+    """Truy vấn danh sách thực thể không gian Digital Twin thật từ `context.entity_state` (#871, #925)."""
     tenant_id_str = str(tenant_context.tenant_id)
     await set_session_tenant(session, tenant_id_str)
 
@@ -838,9 +797,8 @@ async def list_context_entities(
         res = await session.execute(sql, params)
         rows = list(res.fetchall() or [])
     except Exception as exc:
-        logger.warning(
-            "Spatial query on context.entity_state unavailable (fallback=%s): %s",
-            include_demo_fallback,
+        logger.error(
+            "Bảng context.entity_state không khả dụng — kiểm tra đã chạy alembic upgrade head chưa: %s",
             exc,
         )
         db_unavailable = True
@@ -870,65 +828,29 @@ async def list_context_entities(
         return {
             "tenant_id": tenant_id_str,
             "source": "entity_state",
+            "schema_ready": True,
             "center": ICTU_CAMPUS_CENTER,
             "total": len(entities),
             "entities": entities,
         }
 
-    # Kiểm tra xem tenant đã có dữ liệu thật trong entity_state chưa khi có bộ lọc
-    tenant_has_existing_data = False
-    if not db_unavailable and (clean_type or clean_q or parsed_bbox is not None):
-        try:
-            exists_res = await session.execute(
-                text(
-                    "SELECT entity_id FROM context.entity_state "
-                    "WHERE tenant_id = :tenant_id LIMIT 1;"
-                ),
-                {"tenant_id": tenant_context.tenant_id},
-            )
-            tenant_has_existing_data = len(exists_res.fetchall() or []) > 0
-        except Exception:
-            tenant_has_existing_data = False
-
-    if not include_demo_fallback or tenant_has_existing_data:
-        return {
-            "tenant_id": tenant_id_str,
-            "source": "entity_state",
-            "center": ICTU_CAMPUS_CENTER,
-            "total": 0,
-            "entities": [],
-        }
-
-    demo_entities = _build_ictu_campus_demo_entities(tenant_id_str)
-    if clean_type:
-        demo_entities = [e for e in demo_entities if e["type"] == clean_type]
-    if clean_q:
-        q_lower = clean_q.lower()
-        demo_entities = [
-            e
-            for e in demo_entities
-            if q_lower in e["name"].lower()
-            or q_lower in e["entity_id"].lower()
-            or q_lower in e["type"].lower()
-            or q_lower in json.dumps(e["payload"], ensure_ascii=False).lower()
-        ]
-    if parsed_bbox is not None:
-        min_lon, min_lat, max_lon, max_lat = parsed_bbox
-        demo_entities = [
-            e
-            for e in demo_entities
-            if e["coordinates"] is not None
-            and min_lon <= e["coordinates"][0] <= max_lon
-            and min_lat <= e["coordinates"][1] <= max_lat
-        ]
-    demo_entities = demo_entities[:limit]
+    empty_hint = (
+        "Bảng context.entity_state chưa sẵn sàng. Vui lòng chạy `alembic upgrade head` "
+        "(migration n8i9j0k1l2m3_create_context_schema_and_tables)."
+        if db_unavailable
+        else "Chưa có thực thể số nào trong context.entity_state cho tổ chức hiện tại. "
+        "Hãy nạp dữ liệu thật qua POST /api/v1/context/entities, script "
+        "deploy/scripts/seed_context_entities.sql hoặc đồng bộ từ Plugin / Orion-LD."
+    )
 
     return {
         "tenant_id": tenant_id_str,
-        "source": "campus_seed_preview",
+        "source": "entity_state",
+        "schema_ready": not db_unavailable,
+        "empty_hint": empty_hint,
         "center": ICTU_CAMPUS_CENTER,
-        "total": len(demo_entities),
-        "entities": demo_entities,
+        "total": 0,
+        "entities": [],
     }
 
 
@@ -938,7 +860,7 @@ async def get_context_entity(
     db: AsyncSession = Depends(get_db_readonly),
     tenant_context=Depends(get_current_tenant_context),
 ):
-    """Lấy trạng thái thực thể (Digital Twin) theo ID và cô lập theo tenant (#861, #881)."""
+    """Lấy trạng thái thực thể (Digital Twin) theo ID từ `context.entity_state` (#861, #881, #925)."""
     tenant_id_str = str(tenant_context.tenant_id)
     await set_session_tenant(db, tenant_id_str)
 
@@ -963,16 +885,13 @@ async def get_context_entity(
         )
         row = res.fetchone()
     except Exception as exc:
-        logger.warning(
-            "Spatial query on context.entity_state unavailable for %s: %s",
+        logger.error(
+            "Bảng context.entity_state không khả dụng cho %s — kiểm tra alembic upgrade head: %s",
             entity_id,
             exc,
         )
 
     if not row:
-        for seed_entity in _build_campus_seed_entities(tenant_id_str):
-            if seed_entity["entity_id"] == entity_id:
-                return {**seed_entity, "source": "campus_seed_preview"}
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Entity {entity_id} not found in entity_state",

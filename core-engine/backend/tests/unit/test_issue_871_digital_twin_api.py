@@ -124,8 +124,8 @@ def test_contract_verifier_rejects_missing_ngsi_and_prohibited_pii(tmp_path: Pat
 
 
 @pytest.mark.asyncio
-async def test_get_context_entities_zero_risk_ictu_campus_fallback():
-    """Khi entity_state rỗng, trả dữ liệu mẫu Khuôn viên số ICTU gắn đúng tenant_id."""
+async def test_get_context_entities_returns_empty_list_without_mock_fallback():
+    """Khi entity_state rỗng hoặc chưa sẵn sàng, trả mảng rỗng và không fallback mock."""
     tid = uuid.uuid4()
     ctx = TenantContext(
         tenant_id=tid, user_id=uuid.uuid4(), roles=["tenant_admin"], email="a@ictu.vn"
@@ -155,52 +155,25 @@ async def test_get_context_entities_zero_risk_ictu_campus_fallback():
                 assert resp.status_code == 200
                 body = resp.json()
 
-                assert body["source"] == "campus_seed_preview"
+                assert body["source"] == "entity_state"
                 assert body["tenant_id"] == str(tid)
-                assert body["total"] == 9
-                assert len(body["entities"]) == 9
+                assert body["total"] == 0
+                assert body["entities"] == []
+                assert body["schema_ready"] is True
+                assert body["empty_hint"]
                 mock_set_tenant.assert_awaited_once_with(mock_session, str(tid))
 
-                for ent in body["entities"]:
-                    assert ent["tenant_id"] == str(tid)
-                    assert f":{tid}:" in ent["entity_id"]
-                    assert ent["coordinates"] is not None
-                    lon, lat = ent["coordinates"]
-                    assert 105.80 <= lon <= 105.82
-                    assert 21.58 <= lat <= 21.59
-                    assert ent["status_indicator"] in {
-                        "normal",
-                        "busy",
-                        "warning",
-                        "critical",
-                    }
-                    assert "@context" in ent["payload"]
-
-                # Lọc type=Room trên dữ liệu mẫu
-                room_resp = await client.get(
-                    "/api/v1/context/entities", params={"type": "Room"}
+                # Khi bảng context.entity_state chưa tồn tại -> schema_ready=False, vẫn trả []
+                mock_session.execute.side_effect = RuntimeError(
+                    "relation context.entity_state does not exist"
                 )
-                assert room_resp.status_code == 200
-                room_body = room_resp.json()
-                assert room_body["source"] == "campus_seed_preview"
-                assert room_body["total"] == 1
-                assert room_body["entities"][0]["type"] == "Room"
-
-                # Lọc type lệch -> trả danh sách rỗng
-                mismatch_resp = await client.get(
-                    "/api/v1/context/entities", params={"type": "Spaceship"}
-                )
-                assert mismatch_resp.status_code == 200
-                assert mismatch_resp.json()["entities"] == []
-
-                # Tắt include_demo_fallback -> trả rỗng với source=entity_state
-                no_fb_resp = await client.get(
-                    "/api/v1/context/entities",
-                    params={"include_demo_fallback": "false"},
-                )
-                assert no_fb_resp.status_code == 200
-                assert no_fb_resp.json()["source"] == "entity_state"
-                assert no_fb_resp.json()["entities"] == []
+                missing_resp = await client.get("/api/v1/context/entities")
+                assert missing_resp.status_code == 200
+                missing_body = missing_resp.json()
+                assert missing_body["source"] == "entity_state"
+                assert missing_body["total"] == 0
+                assert missing_body["entities"] == []
+                assert missing_body["schema_ready"] is False
     finally:
         app.dependency_overrides.clear()
 
@@ -324,5 +297,94 @@ async def test_get_context_entities_rejects_invalid_bbox():
                     "/api/v1/context/entities", params={"bbox": bad_bbox}
                 )
                 assert resp.status_code == 400, f"Expected 400 for bbox={bad_bbox}"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_ingest_context_entities_and_context_health():
+    """POST /api/v1/context/entities nạp thực thể thật, lọc PII và GET /health kiểm tra bảng."""
+    from app.infrastructure.database import get_db_transactional
+
+    tid = uuid.uuid4()
+    other_tid = uuid.uuid4()
+    ctx = TenantContext(tenant_id=tid, user_id=uuid.uuid4(), roles=["tenant_admin"])
+
+    mock_session = AsyncMock()
+    mock_reg = MagicMock()
+    mock_reg.scalar.return_value = "context.entity_state"
+    mock_session.execute.return_value = mock_reg
+
+    async def _override_ro():
+        yield mock_session
+
+    async def _override_tx():
+        yield mock_session
+
+    app.dependency_overrides[get_current_tenant_context] = lambda: ctx
+    app.dependency_overrides[get_db_readonly] = _override_ro
+    app.dependency_overrides[get_db_transactional] = _override_tx
+
+    try:
+        with (
+            patch(
+                "app.entrypoints.routers.context.set_session_tenant",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.entrypoints.routers.context.SQLAlchemyOutboxRepository"
+            ) as mock_repo_cls,
+        ):
+            mock_repo = AsyncMock()
+            mock_repo_cls.return_value = mock_repo
+            transport = ASGITransport(app=app)
+            async with AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
+                h_resp = await client.get("/api/v1/context/health")
+                assert h_resp.status_code == 200
+                assert h_resp.json()["schema_ready"] is True
+
+                ok_resp = await client.post(
+                    "/api/v1/context/entities",
+                    json={
+                        "entities": [
+                            {
+                                "entity_id": f"urn:ngsi-ld:Room:{tid}:r-101",
+                                "type": "Room",
+                                "longitude": 105.8065,
+                                "latitude": 21.5851,
+                                "payload": {
+                                    "name": {"type": "Property", "value": "Phòng 101"},
+                                    "salary": {"type": "Property", "value": 999},
+                                },
+                            }
+                        ]
+                    },
+                )
+                assert ok_resp.status_code == 201
+                assert ok_resp.json()["ingested"] == 1
+                saved_payload = mock_repo.upsert_entity_state.call_args.kwargs[
+                    "payload"
+                ]
+                assert "salary" not in saved_payload
+                assert saved_payload["location"]["value"]["coordinates"] == [
+                    105.8065,
+                    21.5851,
+                ]
+
+                cross_resp = await client.post(
+                    "/api/v1/context/entities",
+                    json={
+                        "entities": [
+                            {
+                                "entity_id": f"urn:ngsi-ld:Room:{other_tid}:r-999",
+                                "type": "Room",
+                                "payload": {},
+                            }
+                        ]
+                    },
+                )
+                assert cross_resp.status_code == 400
     finally:
         app.dependency_overrides.clear()

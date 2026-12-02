@@ -254,452 +254,6 @@ export function normalizeTwinEntity(
   };
 }
 
-/**
- * Bộ dữ liệu mô phỏng chuẩn ETSI NGSI-LD v1.6 của Khuôn viên Số ICTU (Sandbox Showcase)
- * phục vụ trình diễn trực tiếp khi CSDL local chưa seed bản ghi thực thể.
- */
-export function buildCampusSandboxEntities(tenantId: string): DigitalTwinEntity[] {
-  const t = tenantId || "ictu-campus-2026";
-  const now = new Date().toISOString();
-  const urn = (type: string, id: string) => `urn:ngsi-ld:${type}:${t}:${id}`;
-
-  return [
-    {
-      entity_id: urn("Room", "C1-202"),
-      type: "Room",
-      tenant_id: t,
-      coordinates: [105.8058, 21.5858],
-      status_indicator: "busy",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "containsAsset",
-          target_id: urn("Asset", "Maxhub-C1-202"),
-          target_type: "Asset",
-          target_label: "Màn hình tương tác Maxhub 86\" C1-202",
-        },
-        {
-          predicate: "hasActiveTicket",
-          target_id: urn("Ticket", "TCK-2026-089"),
-          target_type: "Ticket",
-          target_label: "Ticket #089 — Kiểm tra cảm biến CO2 phòng C1-202",
-        },
-        {
-          predicate: "managedBy",
-          target_id: urn("Department", "Khoa-CNTT"),
-          target_type: "Department",
-          target_label: "Khoa Công nghệ Thông tin",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Room", "C1-202"),
-        type: "Room",
-        name: { type: "Property", value: "Phòng học Thông minh C1-202" },
-        buildingCode: { type: "Property", value: "C1" },
-        floor: { type: "Property", value: 2 },
-        capacity: { type: "Property", value: 65, unitCode: "P1" },
-        currentOccupancy: { type: "Property", value: 58, unitCode: "P1" },
-        temperature: { type: "Property", value: 24.6, unitCode: "CEL" },
-        co2Level: { type: "Property", value: 780, unitCode: "59" },
-        occupancyStatus: { type: "Property", value: "occupied" },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8058, 21.5858] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Asset", "Maxhub-C1-202"),
-      type: "Asset",
-      tenant_id: t,
-      coordinates: [105.806, 21.5857],
-      status_indicator: "normal",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "locatedIn",
-          target_id: urn("Room", "C1-202"),
-          target_type: "Room",
-          target_label: "Phòng học Thông minh C1-202",
-        },
-        {
-          predicate: "assignedCustodian",
-          target_id: urn("Employee", "KT-014"),
-          target_type: "Employee",
-          target_label: "Kỹ sư Trực vận hành Thiết bị Số #KT-014",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Asset", "Maxhub-C1-202"),
-        type: "Asset",
-        name: {
-          type: "Property",
-          value: "Màn hình tương tác Maxhub V6 86-inch",
-        },
-        category: { type: "Property", value: "SmartClassroomDisplay" },
-        firmwareVersion: { type: "Property", value: "v6.4.12-LTS" },
-        powerConsumptionKw: { type: "Property", value: 0.32, unitCode: "KWT" },
-        status: { type: "Property", value: "online" },
-        locatedIn: {
-          type: "Relationship",
-          object: urn("Room", "C1-202"),
-        },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.806, 21.5857] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Ticket", "TCK-2026-089"),
-      type: "Ticket",
-      tenant_id: t,
-      coordinates: [105.8056, 21.5859],
-      status_indicator: "warning",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "concernsRoom",
-          target_id: urn("Room", "C1-202"),
-          target_type: "Room",
-          target_label: "Phòng học Thông minh C1-202",
-        },
-        {
-          predicate: "assignedTo",
-          target_id: urn("Employee", "KT-014"),
-          target_type: "Employee",
-          target_label: "Kỹ sư Trực vận hành Thiết bị Số #KT-014",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Ticket", "TCK-2026-089"),
-        type: "Ticket",
-        name: {
-          type: "Property",
-          value: "Ticket bảo trì #089 — Hiệu chuẩn cảm biến CO2 & lọc khí tươi",
-        },
-        priority: { type: "Property", value: "HIGH" },
-        status: { type: "Property", value: "pending_inspection" },
-        slaRemainingMinutes: { type: "Property", value: 45, unitCode: "MIN" },
-        concernsRoom: {
-          type: "Relationship",
-          object: urn("Room", "C1-202"),
-        },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8056, 21.5859] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Room", "C6-AI-Lab"),
-      type: "Room",
-      tenant_id: t,
-      coordinates: [105.8077, 21.5861],
-      status_indicator: "critical",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "containsAsset",
-          target_id: urn("Asset", "GPU-Cluster-C6"),
-          target_type: "Asset",
-          target_label: "Cụm máy chủ AI Inference Node C6",
-        },
-        {
-          predicate: "hasActiveTicket",
-          target_id: urn("Ticket", "TCK-2026-094"),
-          target_type: "Ticket",
-          target_label: "Ticket khẩn #094 — Cảnh báo nhiệt độ tủ Rack B2",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Room", "C6-AI-Lab"),
-        type: "Room",
-        name: {
-          type: "Property",
-          value: "Phòng Thí nghiệm Trọng điểm AI & Bán dẫn (C6-301)",
-        },
-        buildingCode: { type: "Property", value: "C6" },
-        floor: { type: "Property", value: 3 },
-        temperature: { type: "Property", value: 29.4, unitCode: "CEL" },
-        humidityPercent: { type: "Property", value: 52, unitCode: "P1" },
-        status: { type: "Property", value: "critical_thermal_alert" },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8077, 21.5861] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Asset", "GPU-Cluster-C6"),
-      type: "Asset",
-      tenant_id: t,
-      coordinates: [105.8079, 21.586],
-      status_indicator: "warning",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "locatedIn",
-          target_id: urn("Room", "C6-AI-Lab"),
-          target_type: "Room",
-          target_label: "Phòng Thí nghiệm Trọng điểm AI & Bán dẫn (C6-301)",
-        },
-        {
-          predicate: "hasActiveTicket",
-          target_id: urn("Ticket", "TCK-2026-094"),
-          target_type: "Ticket",
-          target_label: "Ticket khẩn #094 — Cảnh báo nhiệt độ tủ Rack B2",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Asset", "GPU-Cluster-C6"),
-        type: "Asset",
-        name: {
-          type: "Property",
-          value: "Cụm máy chủ vLLM / Qdrant Vector Node C6",
-        },
-        gpuUtilizationPercent: { type: "Property", value: 88, unitCode: "P1" },
-        rackInletTempC: { type: "Property", value: 28.9, unitCode: "CEL" },
-        status: { type: "Property", value: "warning_high_load" },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8079, 21.586] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Ticket", "TCK-2026-094"),
-      type: "Ticket",
-      tenant_id: t,
-      coordinates: [105.8075, 21.5862],
-      status_indicator: "critical",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "concernsAsset",
-          target_id: urn("Asset", "GPU-Cluster-C6"),
-          target_type: "Asset",
-          target_label: "Cụm máy chủ vLLM / Qdrant Vector Node C6",
-        },
-        {
-          predicate: "concernsRoom",
-          target_id: urn("Room", "C6-AI-Lab"),
-          target_type: "Room",
-          target_label: "Phòng Thí nghiệm Trọng điểm AI & Bán dẫn (C6-301)",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Ticket", "TCK-2026-094"),
-        type: "Ticket",
-        name: {
-          type: "Property",
-          value: "Ticket khẩn #094 — Quá nhiệt điều hòa chính xác phòng máy C6",
-        },
-        priority: { type: "Property", value: "CRITICAL" },
-        status: { type: "Property", value: "critical_open" },
-        slaRemainingMinutes: { type: "Property", value: 12, unitCode: "MIN" },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8075, 21.5862] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Room", "TrungTamSo-NOC"),
-      type: "Room",
-      tenant_id: t,
-      coordinates: [105.8066, 21.5849],
-      status_indicator: "normal",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "managedBy",
-          target_id: urn("Department", "Trung-Tam-So"),
-          target_type: "Department",
-          target_label: "Trung tâm Số & Hạ tầng Dữ liệu",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Room", "TrungTamSo-NOC"),
-        type: "Room",
-        name: {
-          type: "Property",
-          value: "Phòng Điều hành Mạng & Bản sao số (NOC)",
-        },
-        buildingCode: { type: "Property", value: "TTS" },
-        temperature: { type: "Property", value: 21.2, unitCode: "CEL" },
-        powerPue: { type: "Property", value: 1.34 },
-        status: { type: "Property", value: "optimal" },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8066, 21.5849] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Room", "C2-105"),
-      type: "Room",
-      tenant_id: t,
-      coordinates: [105.8052, 21.5844],
-      status_indicator: "normal",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "managedBy",
-          target_id: urn("Department", "Khoa-CNTT"),
-          target_type: "Department",
-          target_label: "Khoa Công nghệ Thông tin",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Room", "C2-105"),
-        type: "Room",
-        name: { type: "Property", value: "Giảng đường Đa phương tiện C2-105" },
-        buildingCode: { type: "Property", value: "C2" },
-        capacity: { type: "Property", value: 120, unitCode: "P1" },
-        currentOccupancy: { type: "Property", value: 0, unitCode: "P1" },
-        occupancyStatus: { type: "Property", value: "available" },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8052, 21.5844] },
-        },
-      },
-    },
-    {
-      entity_id: urn("Department", "Khoa-CNTT"),
-      type: "Department",
-      tenant_id: t,
-      coordinates: null,
-      status_indicator: "normal",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "operatesRoom",
-          target_id: urn("Room", "C1-202"),
-          target_type: "Room",
-          target_label: "Phòng học Thông minh C1-202",
-        },
-        {
-          predicate: "operatesRoom",
-          target_id: urn("Room", "C2-105"),
-          target_type: "Room",
-          target_label: "Giảng đường Đa phương tiện C2-105",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Department", "Khoa-CNTT"),
-        type: "Department",
-        name: { type: "Property", value: "Khoa Công nghệ Thông tin" },
-        code: { type: "Property", value: "FIT-ICTU" },
-        activeRoomsCount: { type: "Property", value: 24 },
-        piiPolicy: { type: "Property", value: "GATEKEEPER_SANITIZED" },
-      },
-    },
-    {
-      entity_id: urn("Department", "Trung-Tam-So"),
-      type: "Department",
-      tenant_id: t,
-      coordinates: null,
-      status_indicator: "normal",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "operatesRoom",
-          target_id: urn("Room", "TrungTamSo-NOC"),
-          target_type: "Room",
-          target_label: "Phòng Điều hành Mạng & Bản sao số (NOC)",
-        },
-        {
-          predicate: "employsSpecialist",
-          target_id: urn("Employee", "KT-014"),
-          target_type: "Employee",
-          target_label: "Kỹ sư Trực vận hành Thiết bị Số #KT-014",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Department", "Trung-Tam-So"),
-        type: "Department",
-        name: { type: "Property", value: "Trung tâm Số & Hạ tầng Dữ liệu" },
-        code: { type: "Property", value: "DDC-ICTU" },
-        slaCompliancePercent: { type: "Property", value: 99.8, unitCode: "P1" },
-      },
-    },
-    {
-      entity_id: urn("Employee", "KT-014"),
-      type: "Employee",
-      tenant_id: t,
-      coordinates: [105.8063, 21.5853],
-      status_indicator: "busy",
-      updated_at: now,
-      relationships: [
-        {
-          predicate: "belongsTo",
-          target_id: urn("Department", "Trung-Tam-So"),
-          target_type: "Department",
-          target_label: "Trung tâm Số & Hạ tầng Dữ liệu",
-        },
-        {
-          predicate: "handlingTicket",
-          target_id: urn("Ticket", "TCK-2026-089"),
-          target_type: "Ticket",
-          target_label: "Ticket #089 — Kiểm tra cảm biến CO2 phòng C1-202",
-        },
-      ],
-      payload: {
-        "@context": [
-          "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.6.jsonld",
-        ],
-        id: urn("Employee", "KT-014"),
-        type: "Employee",
-        name: {
-          type: "Property",
-          value: "Kỹ sư Trực vận hành Thiết bị Số #KT-014",
-        },
-        roleTitle: { type: "Property", value: "Senior IoT & Facility Engineer" },
-        shiftStatus: { type: "Property", value: "on_duty_busy" },
-        piiRedacted: {
-          type: "Property",
-          value: true,
-        },
-        location: {
-          type: "GeoProperty",
-          value: { type: "Point", coordinates: [105.8063, 21.5853] },
-        },
-      },
-    },
-  ];
-}
-
 export interface UseDigitalTwinLiveReturn {
   entities: DigitalTwinEntity[];
   total: number;
@@ -711,9 +265,8 @@ export interface UseDigitalTwinLiveReturn {
   isRefreshing: boolean;
   error: string | null;
   lastUpdatedAt: string | null;
-  isSandboxMode: boolean;
-  activateSandboxMode: () => void;
-  exitSandboxMode: () => void;
+  emptyHint: string | null;
+  schemaReady: boolean;
   refresh: () => Promise<void>;
 }
 
@@ -724,7 +277,7 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
 
   const [entities, setEntities] = useState<DigitalTwinEntity[]>([]);
   const [total, setTotal] = useState<number>(0);
-  const [source, setSource] = useState<string>("context.entity_state");
+  const [source, setSource] = useState<string>("entity_state");
   const [liveEnabled, setLiveEnabled] = useState<boolean>(true);
   const [connectionMode, setConnectionMode] =
     useState<TwinConnectionMode>("live_poll");
@@ -732,14 +285,14 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
-  const [isSandboxMode, setIsSandboxMode] = useState<boolean>(false);
+  const [emptyHint, setEmptyHint] = useState<string | null>(null);
+  const [schemaReady, setSchemaReady] = useState<boolean>(true);
 
   const inFlightRef = useRef<boolean>(false);
   const wsConnectedRef = useRef<boolean>(false);
 
   const fetchSnapshot = useCallback(
     async (silent = false) => {
-      if (isSandboxMode) return;
       if (inFlightRef.current) return;
       inFlightRef.current = true;
 
@@ -776,8 +329,12 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
         setSource(
           typeof rawData.source === "string" && rawData.source
             ? rawData.source
-            : "context.entity_state"
+            : "entity_state"
         );
+        setEmptyHint(
+          typeof rawData.empty_hint === "string" ? rawData.empty_hint : null
+        );
+        setSchemaReady(rawData.schema_ready !== false);
         setError(null);
         setLastUpdatedAt(new Date().toISOString());
 
@@ -803,7 +360,7 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
         setIsRefreshing(false);
       }
     },
-    [isSandboxMode, liveEnabled, tenantId]
+    [liveEnabled, tenantId]
   );
 
   // 1. Tải snapshot ban đầu khi phiên sẵn sàng
@@ -821,7 +378,6 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
   useEffect(() => {
     if (
       !liveEnabled ||
-      isSandboxMode ||
       !hasuraWsUrl ||
       sessionStatus !== "authenticated"
     ) {
@@ -906,17 +462,12 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
       unsubscribe?.();
       client?.dispose();
     };
-  }, [hasuraWsUrl, isSandboxMode, liveEnabled, sessionStatus, tenantId]);
+  }, [hasuraWsUrl, liveEnabled, sessionStatus, tenantId]);
 
   // 3. Live Polling Fallback mượt (chu kỳ 4s) khi chưa bật Hasura WS hoặc khi WS đang reconnecting
   useEffect(() => {
     if (!liveEnabled) {
       setConnectionMode("offline");
-      return;
-    }
-
-    if (isSandboxMode) {
-      setConnectionMode("live_poll");
       return;
     }
 
@@ -936,35 +487,11 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
     return () => {
       clearInterval(timer);
     };
-  }, [fetchSnapshot, isSandboxMode, liveEnabled, sessionStatus]);
-
-  const activateSandboxMode = useCallback(() => {
-    const demoItems = buildCampusSandboxEntities(tenantId ?? "ictu-campus-2026");
-    setIsSandboxMode(true);
-    setEntities(demoItems);
-    setTotal(demoItems.length);
-    setSource("sandbox.ngsi-ld.v1.6");
-    setError(null);
-    setIsLoading(false);
-    setLastUpdatedAt(new Date().toISOString());
-    setConnectionMode(liveEnabled ? "live_poll" : "offline");
-  }, [liveEnabled, tenantId]);
-
-  const exitSandboxMode = useCallback(() => {
-    setIsSandboxMode(false);
-    setIsLoading(true);
-  }, []);
+  }, [fetchSnapshot, liveEnabled, sessionStatus]);
 
   const refresh = useCallback(async () => {
-    if (isSandboxMode) {
-      const demoItems = buildCampusSandboxEntities(tenantId ?? "ictu-campus-2026");
-      setEntities(demoItems);
-      setTotal(demoItems.length);
-      setLastUpdatedAt(new Date().toISOString());
-      return;
-    }
     await fetchSnapshot(false);
-  }, [fetchSnapshot, isSandboxMode, tenantId]);
+  }, [fetchSnapshot]);
 
   return useMemo(
     () => ({
@@ -978,23 +505,21 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
       isRefreshing,
       error,
       lastUpdatedAt,
-      isSandboxMode,
-      activateSandboxMode,
-      exitSandboxMode,
+      emptyHint,
+      schemaReady,
       refresh,
     }),
     [
-      activateSandboxMode,
       connectionMode,
+      emptyHint,
       entities,
       error,
-      exitSandboxMode,
       isLoading,
       isRefreshing,
-      isSandboxMode,
       lastUpdatedAt,
       liveEnabled,
       refresh,
+      schemaReady,
       source,
       total,
     ]
