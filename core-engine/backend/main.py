@@ -161,7 +161,9 @@ async def lifespan(app: FastAPI):
             async with AsyncSessionLocal() as session:
                 plugin_repo = SQLAlchemyPluginRepository(session=session)
                 for plugin_path in plugins_dir.iterdir():
-                    if not plugin_path.is_dir():
+                    if not plugin_path.is_dir() or plugin_path.name.startswith(
+                        ("_", ".")
+                    ):
                         continue
                     manifest_file = plugin_path / "manifest.yaml"
                     if not manifest_file.exists():

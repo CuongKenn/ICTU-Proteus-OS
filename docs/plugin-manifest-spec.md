@@ -1,6 +1,6 @@
 # Đặc tả Plugin Manifest (Plugin Manifest Specification)
 
-**Phiên bản:** 1.1.0  
+**Phiên bản:** 1.5.0  
 **Ngày tạo:** 2026-08-06  
 **Trạng thái:** Draft — Đang phát triển
 
@@ -451,6 +451,7 @@ Plugin Manager so sánh `installed_version` trong `TENANT_PLUGIN` với `version
 
 | Phiên bản | Ngày | Thay đổi |
 |---|---|---|
+| 1.5.0 | 2026-12-02 | Bổ sung khối `process` (state machine, transition guards Poka-Yoke) và khối `sla` (quy tắc thời hạn phản hồi/xử lý theo mức độ ưu tiên). |
 | 1.4.0 | 2026-11-23 | Bổ sung phần `ngsi` định nghĩa ánh xạ thực thể NGSI-LD (Lớp 3 — Context Broker & Digital Twin), chặn chia sẻ cột nhạy cảm theo Entity Catalog L3-004. |
 | 1.3.0 | 2026-09-11 | Thêm `workflows[].id` (định danh action cho generic dispatcher `POST /plugins/{code}/actions/{id}`; xem `docs/api-swagger.yaml`). |
 | 1.2.0 | 2026-09-11 | Hỗ trợ Hybrid UI (Thêm `ui.external_url` cho Micro-Frontend, thay thế `ui_apps` array). |
@@ -495,4 +496,55 @@ Theo quy định tại **Entity Catalog (L3-004)**, bộ kiểm tra hợp lệ `
 - Mật khẩu: `password`, `hashed_password`, `secret`
 - Lương & Tài chính: `salary`, `base_salary`, `bank_account`, `tax_id`
 - Định danh cá nhân: `ssn`, `identity_card`, `token`, `api_key`
+
+---
+
+## 9. Khai báo Quy trình Trạng thái (`process` — Poka-Yoke) & Cam kết `sla` (v1.5.0)
+
+Từ phiên bản **1.5.0**, plugin có thể khai báo thêm hai khối tùy chọn **`process`** và **`sla`** (hoàn toàn tương thích ngược với các manifest cũ) để chuẩn hóa nguyên tắc **5 RÕ** và **rào chắn Poka-Yoke** ngay ở tầng Use Case (`PluginRecordsUseCase` và `PluginActionUseCase`).
+
+### 9.1. Cấu trúc Khối `process`
+
+```yaml
+process:
+  entities:
+    - table: "it_tickets"
+      status_field: "status"          # Mặc định: "status"
+      initial_state: "OPEN"
+      states: ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]
+      transitions:
+        - from: "OPEN"
+          to: "IN_PROGRESS"
+          required_fields: ["assignee_id"]
+          guard:
+            required_fields: ["assignee_id"]
+            error_message: "Phải gán kỹ thuật viên trước khi xử lý."
+        - from: "*"                   # Wildcard: cho phép từ mọi trạng thái
+          to: "CLOSED"
+          action: "wf_ticket_feedback"
+          required_fields: ["resolution"]
+          guard:
+            required_fields: ["resolution"]
+            allowed_roles: ["it_staff", "it_manager"]
+            error_message: "Không thể đóng ticket khi thiếu hướng xử lý (resolution)."
+```
+
+**Quy tắc kiểm tra của `ManifestValidator` & `enforce_transition_guard`:**
+- Bảng khai báo trong `process.entities[].table` phải thuộc `database.tables` (nếu có).
+- `states` không được rỗng; mọi `to` phải nằm trong `states`, mọi `from` phải nằm trong `states` hoặc bằng `"*"`.
+- Khi cập nhật bản ghi (`PATCH /plugins/{code}/records/{table}/{id}`) hoặc gọi action webhook làm đổi trạng thái, các trường trong `required_fields` / `non_empty_fields` không được rỗng hoặc `null`; vi phạm trả HTTP `400` kèm `guard.error_message`.
+
+### 9.2. Cấu trúc Khối `sla`
+
+```yaml
+sla:
+  business_hours_only: false
+  rules:
+    - table: "it_tickets"
+      priority: "P1"
+      response_hours: 1               # Tùy chọn; phải > 0 và <= resolve_hours
+      resolve_hours: 4                # Bắt buộc; phải > 0
+      escalate_to_role: "it_manager"
+      warning_threshold_pct: 75       # 1..100 (mặc định 80)
+```
 
