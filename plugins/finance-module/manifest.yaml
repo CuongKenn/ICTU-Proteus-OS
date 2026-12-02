@@ -5,7 +5,7 @@
 
 name: "finance-module"
 display_name: "Tài chính Kế toán"
-version: "1.0.0"
+version: "1.1.0"
 description: |
   Quản lý tài chính kế toán: theo dõi thu chi, lập ngân sách, xử lý hóa đơn, báo cáo tài chính.
 author: "ICTU Team"
@@ -184,3 +184,91 @@ ngsi:
           target: "requestedBy"
           entity_type: "Employee"
           id_pattern: "urn:ngsi-ld:Employee:{tenant}:{requester_id}"
+
+process:
+  entities:
+    - table: "finance_expense_requests"
+      status_field: "status"
+      initial_state: "PENDING"
+      states:
+        - "PENDING"
+        - "APPROVED"
+        - "PAID"
+        - "REJECTED"
+      transitions:
+        - from: "PENDING"
+          to: "APPROVED"
+          required_fields:
+            - "voucher_code"
+            - "vendor_name"
+            - "amount"
+          guard:
+            required_fields:
+              - "voucher_code"
+              - "vendor_name"
+              - "amount"
+            allowed_roles:
+              - "finance_manager"
+            error_message: "Không thể duyệt khoản chi khi thiếu mã chứng từ (voucher_code), nhà cung cấp/đối tác (vendor_name) hoặc số tiền (amount)."
+        - from: "APPROVED"
+          to: "PAID"
+          required_fields:
+            - "voucher_code"
+            - "approved_by"
+          guard:
+            required_fields:
+              - "voucher_code"
+              - "approved_by"
+            allowed_roles:
+              - "finance_manager"
+              - "finance_accountant"
+            error_message: "Phải có mã chứng từ (voucher_code) và người duyệt (approved_by) trước khi hạch toán chi trả."
+        - from: "PENDING"
+          to: "REJECTED"
+          required_fields:
+            - "rejection_reason"
+          guard:
+            required_fields:
+              - "rejection_reason"
+            allowed_roles:
+              - "finance_manager"
+            error_message: "Phải ghi rõ lý do từ chối khoản chi (rejection_reason)."
+    - table: "finance_invoices"
+      status_field: "status"
+      initial_state: "PENDING"
+      states:
+        - "PENDING"
+        - "PAID"
+        - "OVERDUE"
+        - "CANCELLED"
+      transitions:
+        - from: "PENDING"
+          to: "PAID"
+          required_fields:
+            - "invoice_number"
+            - "vendor_name"
+            - "amount"
+          guard:
+            required_fields:
+              - "invoice_number"
+              - "vendor_name"
+              - "amount"
+            error_message: "Hóa đơn thanh toán phải đầy đủ số hóa đơn, nhà cung cấp và số tiền."
+        - from: "*"
+          to: "OVERDUE"
+        - from: "*"
+          to: "CANCELLED"
+
+sla:
+  business_hours_only: true
+  rules:
+    - table: "finance_expense_requests"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "finance_manager"
+      warning_threshold_pct: 80
+    - table: "finance_invoices"
+      response_hours: 8
+      resolve_hours: 72
+      escalate_to_role: "finance_manager"
+      warning_threshold_pct: 80

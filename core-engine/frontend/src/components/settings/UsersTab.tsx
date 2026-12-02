@@ -131,12 +131,21 @@ export const UsersTab = () => {
   };
 
   const handleDeactivate = async (userId: string) => {
-    if (!confirm("Bạn có chắc muốn vô hiệu hóa tài khoản này? Họ sẽ mất quyền truy cập ngay lập tức.")) return;
+    if (!confirm("Bạn có chắc muốn cắt quyền 1 chạm toàn hệ sinh thái (Keycloak, Mattermost, Outline) cho tài khoản này?")) return;
     clearMessages();
     try {
-      await api.patch(`/v1/users/${userId}/deactivate`);
-      setUsers((prev) => prev.map((u) => u.id === userId ? { ...u, is_active: false } : u));
-      setActionSuccess("Vô hiệu hóa tài khoản thành công!");
+      const res = await api.post(`/v1/users/${userId}/offboard`, {
+        reason: "Admin 1-click ecosystem offboarding",
+      });
+      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, is_active: false } : u)));
+      const data = res.data;
+      if (data?.keycloak && data?.mattermost) {
+        setActionSuccess(
+          `Đã cắt quyền 1 chạm thành công (DB: ${data.database?.status}, Keycloak: ${data.keycloak.status}, Mattermost: ${data.mattermost.status}, Outline: ${data.outline?.status}, Audit Log: ${data.audit_logged ? "đã ghi" : "bỏ qua"}).`
+        );
+      } else {
+        setActionSuccess("Vô hiệu hóa tài khoản thành công!");
+      }
     } catch (err: any) {
       const detail = extractErrorMessage(err, "Không thể vô hiệu hóa tài khoản.");
       setActionError(detail);

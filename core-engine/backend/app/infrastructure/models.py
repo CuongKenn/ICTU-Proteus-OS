@@ -536,3 +536,79 @@ class AIAgentTemplateModel(BaseModel):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
+
+
+class DataConsentModel(BaseModel):
+    """Nhật ký sự đồng ý xử lý dữ liệu cá nhân theo Nghị định 13/2023."""
+
+    __tablename__ = "data_consents"
+    __table_args__ = (
+        Index("idx_data_consents_tenant_email", "tenant_id", "subject_email"),
+        Index("idx_data_consents_tenant_status", "tenant_id", "status"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    subject_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    subject_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    subject_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(255), nullable=False)
+    data_classification: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="CONFIDENTIAL"
+    )
+    legal_basis: Mapped[str] = mapped_column(
+        String(100), nullable=False, default="CONSENT_ND13_2023"
+    )
+    policy_version: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="1.0"
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="GRANTED")
+    granted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    withdrawn_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    withdrawn_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class DSARRequestModel(BaseModel):
+    """Lịch sử thực thi quyền chủ thể dữ liệu (DSAR: Ẩn danh / Xóa dữ liệu cá nhân)."""
+
+    __tablename__ = "dsar_requests"
+    __table_args__ = (
+        Index("idx_dsar_requests_tenant_created", "tenant_id", "created_at"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    target_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    subject_email_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="ANONYMIZE"
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="COMPLETED")
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    affected_tables: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

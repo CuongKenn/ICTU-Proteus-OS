@@ -364,6 +364,43 @@ class MattermostAdapter(AbstractChatOpsPort):
             logger.warning("Không revoke được MM sessions của %s: %s", user_id, e)
             return False
 
+    async def deactivate_user(self, user_id: str) -> bool:
+        """Vô hiệu hóa tài khoản Mattermost (DELETE /api/v4/users/{user_id})."""
+        try:
+            await self._call("DELETE", f"/api/v4/users/{user_id}")
+            return True
+        except MattermostAdapterError as e:
+            if "404" in str(e):
+                return True
+            logger.warning("Không vô hiệu hóa được MM user %s: %s", user_id, e)
+            return False
+
+    async def deactivate_user_by_email(self, email: str) -> dict[str, Any]:
+        """Thu hồi session và khóa tài khoản Mattermost theo email (1 chạm)."""
+        if not self.token:
+            return {"status": "skipped", "detail": "MATTERMOST_BOT_TOKEN chưa cấu hình"}
+        clean_email = (email or "").strip().lower()
+        if not clean_email:
+            return {"status": "skipped", "detail": "Thiếu email người dùng"}
+        mm_user = await self.get_user_by_email(clean_email)
+        if not mm_user or not mm_user.get("id"):
+            return {
+                "status": "not_found",
+                "detail": "Không có tài khoản Mattermost tương ứng",
+            }
+        mm_uid = str(mm_user["id"])
+        sessions_revoked = await self.revoke_all_sessions(mm_uid)
+        deactivated = await self.deactivate_user(mm_uid)
+        return {
+            "status": "revoked" if deactivated else "failed",
+            "external_id": mm_uid,
+            "detail": (
+                "Đã thu hồi phiên & khóa Mattermost"
+                if deactivated
+                else f"Khóa thất bại (sessions_revoked={sessions_revoked})"
+            ),
+        }
+
     async def get_bot_user_id(self) -> str | None:
         """Lấy user_id của chính bot (qua token). None nếu chưa cấu hình."""
         if not self.token:

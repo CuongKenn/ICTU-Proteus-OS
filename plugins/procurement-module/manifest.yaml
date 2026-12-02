@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: "procurement-module"
 display_name: "Procurement & Contract Management"
-version: "1.0.0"
+version: "1.1.0"
 description: |
   Quản lý Mua sắm (Purchase Request, PO) và Quản lý Hợp đồng, Nhà cung cấp (Vendor).
 author: "ICTU Team"
@@ -200,3 +200,95 @@ ngsi:
           target: "basedOnContract"
           entity_type: "ProcurementContract"
           id_pattern: "urn:ngsi-ld:ProcurementContract:{tenant}:{contract_id}"
+
+process:
+  entities:
+    - table: "procurement_purchase_orders"
+      status_field: "status"
+      initial_state: "pending"
+      states:
+        - "pending"
+        - "approved"
+        - "ordered"
+        - "received"
+        - "rejected"
+        - "cancelled"
+      transitions:
+        - from: "pending"
+          to: "approved"
+          required_fields:
+            - "vendor_id"
+            - "voucher_code"
+            - "total_amount"
+          guard:
+            required_fields:
+              - "vendor_id"
+              - "voucher_code"
+              - "total_amount"
+            allowed_roles:
+              - "procurement_manager"
+            error_message: "Không thể duyệt PO khi thiếu nhà cung cấp (vendor_id), mã chứng từ (voucher_code) hoặc tổng giá trị (total_amount)."
+        - from: "pending"
+          to: "rejected"
+          required_fields:
+            - "rejection_reason"
+          guard:
+            required_fields:
+              - "rejection_reason"
+            allowed_roles:
+              - "procurement_manager"
+            error_message: "Phải ghi rõ lý do từ chối PO (rejection_reason)."
+        - from: "approved"
+          to: "ordered"
+        - from: "ordered"
+          to: "received"
+        - from: "*"
+          to: "cancelled"
+    - table: "procurement_requests"
+      status_field: "status"
+      initial_state: "draft"
+      states:
+        - "draft"
+        - "submitted"
+        - "approved"
+        - "rejected"
+      transitions:
+        - from: "draft"
+          to: "submitted"
+          required_fields:
+            - "item_name"
+            - "estimated_cost"
+          guard:
+            required_fields:
+              - "item_name"
+              - "estimated_cost"
+            error_message: "Đề xuất mua hàng phải có tên mặt hàng (item_name) và dự toán chi phí (estimated_cost)."
+        - from: "submitted"
+          to: "approved"
+          required_fields:
+            - "estimated_cost"
+          guard:
+            required_fields:
+              - "estimated_cost"
+            allowed_roles:
+              - "procurement_manager"
+            error_message: "Chỉ quản lý mua sắm được duyệt đề xuất có đủ dự toán (estimated_cost)."
+        - from: "submitted"
+          to: "rejected"
+          guard:
+            allowed_roles:
+              - "procurement_manager"
+
+sla:
+  business_hours_only: true
+  rules:
+    - table: "procurement_purchase_orders"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "procurement_manager"
+      warning_threshold_pct: 80
+    - table: "procurement_requests"
+      response_hours: 8
+      resolve_hours: 48
+      escalate_to_role: "procurement_manager"
+      warning_threshold_pct: 80

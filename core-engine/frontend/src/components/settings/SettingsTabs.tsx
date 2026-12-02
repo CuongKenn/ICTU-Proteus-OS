@@ -11,6 +11,7 @@ import {
   Palette,
   Blocks,
   Shield,
+  ShieldCheck,
   KeyRound,
   Info,
   Users,
@@ -34,6 +35,7 @@ const TAB_GROUPS: {
       { id: "profile", label: "Hồ sơ cá nhân", icon: User },
       { id: "appearance", label: "Giao diện", icon: Palette },
       { id: "security", label: "Bảo mật", icon: KeyRound },
+      { id: "privacy", label: "Dữ liệu cá nhân (NĐ13)", icon: ShieldCheck },
     ],
   },
   {

@@ -107,6 +107,11 @@ async def get_mattermost_adapter(request: Request) -> MattermostAdapter:
     return MattermostAdapter(client=request.app.state.http_client)
 
 
+async def get_outline_adapter(request: Request) -> OutlineAdapter:
+    """Inject OutlineAdapter."""
+    return OutlineAdapter(client=request.app.state.http_client)
+
+
 async def get_qdrant_adapter(request: Request) -> QdrantAdapter:
     """Inject QdrantAdapter (cached on app.state as singleton)."""
     state_client = getattr(request.app.state, "qdrant_client", None)
@@ -660,4 +665,39 @@ async def get_data_export_use_case(
     return DataExportUseCase(
         session=db,
         snapshot_repo=SQLAlchemyDataSnapshotRepository(session=db),
+    )
+
+
+async def get_public_intake_use_case(
+    db: AsyncSession = Depends(get_db_transactional),
+):
+    """Inject PublicIntakeUseCase (transactional — không cần JWT)."""
+    from app.core.use_cases.public_intake import PublicIntakeUseCase
+
+    return PublicIntakeUseCase(
+        tenant_repo=SQLAlchemyTenantRepository(session=db),
+        plugin_repo=SQLAlchemyPluginRepository(session=db),
+        audit_log_repo=SQLAlchemyAuditLogRepository(session=db),
+        session=db,
+    )
+
+
+async def get_privacy_compliance_use_case(
+    keycloak_adapter: KeycloakAdapter = Depends(get_keycloak_adapter),
+    mattermost_adapter: MattermostAdapter = Depends(get_mattermost_adapter),
+    outline_adapter: OutlineAdapter = Depends(get_outline_adapter),
+    db: AsyncSession = Depends(get_db_transactional),
+):
+    """Inject PrivacyComplianceUseCase (NĐ 13/2023 + Admin 2FA)."""
+    from app.adapters.repositories.privacy_repo import SQLAlchemyPrivacyRepository
+    from app.core.use_cases.privacy_compliance import PrivacyComplianceUseCase
+
+    return PrivacyComplianceUseCase(
+        privacy_repo=SQLAlchemyPrivacyRepository(session=db),
+        user_repo=SQLAlchemyUserRepository(session=db),
+        audit_log_repo=SQLAlchemyAuditLogRepository(session=db),
+        keycloak_adapter=keycloak_adapter,
+        mattermost_adapter=mattermost_adapter,
+        outline_adapter=outline_adapter,
+        session=db,
     )

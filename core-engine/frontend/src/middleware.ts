@@ -18,7 +18,7 @@ export default function middleware(req: NextRequest) {
 
   // Cho các BFF routes: để route handler tự kiểm tra token & trả JSON 401 thay vì redirect 307 HTML (#732, #746)
   const pathname = req.nextUrl.pathname;
-  if (pathname.startsWith("/api/")) {
+  if (pathname.startsWith("/api/") || pathname.startsWith("/intake")) {
     return NextResponse.next();
   }
 
@@ -27,6 +27,6 @@ export default function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!$|login|signup|api/|_next/static|_next/image|favicon.ico).*)",
+    "/((?!$|login|signup|intake|api/|_next/static|_next/image|favicon.ico).*)",
   ],
 };

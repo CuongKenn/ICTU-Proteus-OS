@@ -9,7 +9,7 @@
 # ════════════════════════════════════════════════
 name: "hr-module"
 display_name: "HR Core"
-version: "1.2.0"
+version: "1.3.0"
 description: |
   Quản lý nhân sự toàn diện: hồ sơ nhân viên, chấm công, quản lý nghỉ phép.
 author: "ICTU Team"
@@ -304,6 +304,51 @@ ngsi:
           target: "memberOf"
           entity_type: "Department"
           id_pattern: "urn:ngsi-ld:Department:{tenant}:{department_id}"
+
+process:
+  entities:
+    - table: "hr_leave_requests"
+      status_field: "status"
+      initial_state: "PENDING_APPROVAL"
+      states:
+        - "PENDING_APPROVAL"
+        - "APPROVED"
+        - "REJECTED"
+        - "CANCELLED"
+      transitions:
+        - from: "PENDING_APPROVAL"
+          to: "APPROVED"
+          required_fields:
+            - "approved_by"
+          guard:
+            required_fields:
+              - "approved_by"
+            allowed_roles:
+              - "hr_manager"
+              - "leave_approver"
+            error_message: "Phải xác định người phê duyệt (approved_by) trước khi duyệt đơn nghỉ phép."
+        - from: "PENDING_APPROVAL"
+          to: "REJECTED"
+          required_fields:
+            - "reviewer_note"
+          guard:
+            required_fields:
+              - "reviewer_note"
+            allowed_roles:
+              - "hr_manager"
+              - "leave_approver"
+            error_message: "Phải ghi rõ lý do từ chối (reviewer_note) khi từ chối đơn nghỉ phép."
+        - from: "PENDING_APPROVAL"
+          to: "CANCELLED"
+
+sla:
+  business_hours_only: true
+  rules:
+    - table: "hr_leave_requests"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "hr_manager"
+      warning_threshold_pct: 80
 
 # ════════════════════════════════════════════════
 # CHANGELOG

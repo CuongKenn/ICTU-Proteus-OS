@@ -13,6 +13,7 @@ import { IntegrationsTab } from "@/components/settings/IntegrationsTab";
 import { KnowledgeTab } from "@/components/settings/KnowledgeTab";
 import { AITemplatesTab } from "@/components/settings/AITemplatesTab";
 import { SecurityTab } from "@/components/settings/SecurityTab";
+import { PrivacyTab } from "@/components/settings/PrivacyTab";
 import { AboutTab } from "@/components/settings/AboutTab";
 import { UsersTab } from "@/components/settings/UsersTab";
 import { RolesTab } from "@/components/settings/RolesTab";
@@ -28,6 +29,7 @@ export type SettingsTabId =
   | "knowledge"
   | "ai-templates"
   | "security"
+  | "privacy"
   | "about";
 
 export const SettingsClient = () => {
@@ -54,6 +56,8 @@ export const SettingsClient = () => {
         return <AppearanceTab />;
       case "security":
         return <SecurityTab />;
+      case "privacy":
+        return <PrivacyTab />;
       case "about":
         return <AboutTab />;
       default:
