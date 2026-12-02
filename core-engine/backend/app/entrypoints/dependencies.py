@@ -598,13 +598,33 @@ async def get_llm_port() -> AbstractLLMPort | None:
     )
 
 
+async def get_ai_template_repo(
+    db: AsyncSession = Depends(get_db_transactional),
+):
+    """Inject AIAgentTemplateRepository (transactional cho auto-seed & CRUD)."""
+    from app.adapters.repositories.ai_template_repo import AIAgentTemplateRepository
+
+    return AIAgentTemplateRepository(session=db)
+
+
+async def get_ai_template_use_case(
+    template_repo=Depends(get_ai_template_repo),
+    role_repo: RoleRepository = Depends(get_role_repo),
+):
+    """Inject AIAgentTemplateUseCase."""
+    from app.core.use_cases.ai_template import AIAgentTemplateUseCase
+
+    return AIAgentTemplateUseCase(template_repo=template_repo, role_repo=role_repo)
+
+
 async def get_ai_chat_use_case(
     llm_port: AbstractLLMPort = Depends(get_llm_port),
     ai_command_use_case: AICommandUseCase = Depends(get_ai_command_use_case),
     conversation_repo: ConversationRepository = Depends(get_conversation_repo),
     plugin_repo: AbstractPluginRepository = Depends(get_plugin_repo),
+    template_repo=Depends(get_ai_template_repo),
 ) -> AIChatUseCase:
-    """Inject AIChatUseCase (memory + catalog động từ plugin đã cài)."""
+    """Inject AIChatUseCase (memory + catalog động từ plugin đã cài + AI templates)."""
     from app.adapters.external.local_manifest_parser import LocalManifestParser
 
     return AIChatUseCase(
@@ -613,6 +633,7 @@ async def get_ai_chat_use_case(
         conversation_repo=conversation_repo,
         plugin_repo=plugin_repo,
         manifest_parser=LocalManifestParser(),
+        template_repo=template_repo,
     )
 
 

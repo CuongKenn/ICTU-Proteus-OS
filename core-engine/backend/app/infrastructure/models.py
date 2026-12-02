@@ -504,3 +504,35 @@ class DataSnapshotModel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class AIAgentTemplateModel(BaseModel):
+    """Template trợ lý AI theo tenant (Gems: system prompt + RAG collections + allowed actions)."""
+
+    __tablename__ = "ai_agent_templates"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "slug", name="uq_ai_agent_templates_tenant_slug"),
+        Index("idx_ai_agent_templates_tenant_active", "tenant_id", "is_active"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    slug: Mapped[str] = mapped_column(String(100), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    collection_ids: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    allowed_actions: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
