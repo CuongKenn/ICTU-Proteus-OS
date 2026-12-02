@@ -614,3 +614,29 @@ async def get_ai_chat_use_case(
         plugin_repo=plugin_repo,
         manifest_parser=LocalManifestParser(),
     )
+
+
+async def get_data_snapshot_repo(
+    db: AsyncSession = Depends(get_db_readonly),
+):
+    """Inject DataSnapshotRepository (read-only)."""
+    from app.adapters.repositories.data_snapshot_repo import (
+        SQLAlchemyDataSnapshotRepository,
+    )
+
+    return SQLAlchemyDataSnapshotRepository(session=db)
+
+
+async def get_data_export_use_case(
+    db: AsyncSession = Depends(get_db_transactional),
+):
+    """Inject DataExportUseCase (transactional — commit bản ghi data_snapshots)."""
+    from app.adapters.repositories.data_snapshot_repo import (
+        SQLAlchemyDataSnapshotRepository,
+    )
+    from app.core.use_cases.data_export import DataExportUseCase
+
+    return DataExportUseCase(
+        session=db,
+        snapshot_repo=SQLAlchemyDataSnapshotRepository(session=db),
+    )
