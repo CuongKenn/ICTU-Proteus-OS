@@ -25,8 +25,26 @@ from app.core.use_cases.action_catalog import (
     render_for_prompt,
 )
 from app.core.use_cases.ai_command import AICommandDTO, AICommandUseCase
+from app.infrastructure.config import settings
 
 logger = logging.getLogger(__name__)
+
+NO_CITATION_REFUSAL_MESSAGE = (
+    "Tôi không tìm thấy tài liệu hoặc nguồn trích dẫn phù hợp trong kho tri thức "
+    "nội bộ để trả lời câu hỏi này. Vui lòng bổ sung tài liệu vào kho tri thức "
+    "hoặc thử từ khóa khác."
+)
+
+RAG_GROUNDED_SYSTEM_PROMPT = (
+    'Bạn là trợ lý tri thức nội bộ, trả lời TIẾNG VIỆT, xưng "tôi", NGẮN GỌN '
+    "trong 5-7 câu. RÀNG BUỘC BẮT BUỘC (Source-Grounding): CHỈ ĐƯỢC DÙNG thông tin "
+    "nằm trực tiếp trong các trích dẫn thuộc corpus nội bộ dưới đây. TUYỆT ĐỐI "
+    "CẤM sử dụng kiến thức bên ngoài corpus, cấm tự suy diễn hoặc bịa đặt thông tin "
+    "khi thiếu nguồn chứng minh. Mọi luận điểm phải gắn chỉ mục nguồn trong ngoặc "
+    'vuông (VD "theo [1]"). Không viết quá trình suy luận. Nếu các trích dẫn '
+    "được cung cấp không chứa thông tin để trả lời câu hỏi, hãy nói rõ không "
+    "tìm thấy thông tin trong tài liệu nội bộ."
+)
 
 
 @dataclass
@@ -676,19 +694,40 @@ class AIChatUseCase:
                     "z3_verification": last_z3,
                 }
         if overall == AICommandStatus.COMPLETED and question:
-            cites: list[dict[str, Any]] = [
-                c
-                for o in outcomes
-                if o.get("action") == "core.knowledge.search"
+            ran_knowledge_search = any(
+                o.get("action") == "core.knowledge.search"
                 and o.get("status") == AICommandStatus.COMPLETED.value
-                and isinstance(o.get("result"), dict)
-                for c in ((o["result"] or {}).get("citations") or [])
-                if isinstance(c, dict)
-            ]
-            if cites:
-                synth = await self._synthesize_knowledge_answer(question, cites)
-                if synth:
-                    summary = synth
+                for o in outcomes
+            )
+            if ran_knowledge_search:
+                raw_cites: list[dict[str, Any]] = [
+                    c
+                    for o in outcomes
+                    if o.get("action") == "core.knowledge.search"
+                    and o.get("status") == AICommandStatus.COMPLETED.value
+                    and isinstance(o.get("result"), dict)
+                    for c in ((o["result"] or {}).get("citations") or [])
+                    if isinstance(c, dict)
+                ]
+                valid_cites: list[dict[str, Any]] = [
+                    c for c in raw_cites if (c.get("document") or "").strip()
+                ]
+
+                grounded_only = bool(getattr(settings, "RAG_GROUNDED_ONLY", True))
+                if not valid_cites and grounded_only:
+                    result["grounded"] = False
+                    result["refusal_reason"] = "no_citations"
+                    result["citations"] = []
+                    return overall, NO_CITATION_REFUSAL_MESSAGE, result
+
+                if valid_cites:
+                    result["grounded"] = True
+                    result["citations"] = valid_cites
+                    synth = await self._synthesize_knowledge_answer(
+                        question, valid_cites
+                    )
+                    if synth:
+                        summary = synth
         return overall, summary, result
 
     async def _synthesize_knowledge_answer(
@@ -712,15 +751,7 @@ class AIChatUseCase:
         messages = [
             {
                 "role": "system",
-                "content": (
-                    "Bạn là trợ lý tri thức nội bộ, trả lời TIẾNG VIỆT, xưng "
-                    '"tôi", NGẮN GỌN trong 5-7 câu. CHỈ dùng thông tin trong '
-                    "các trích dẫn dưới đây, không bịa thêm, không viết quá "
-                    "trình suy luận, chỉ viết đáp án. Cuối câu trả lời liệt "
-                    "kê nguồn đã dùng (tên tài liệu trong ngoặc vuông, VD "
-                    '"theo [1]"). Nếu trích dẫn không chứa đáp án, nói rõ '
-                    "không tìm thấy."
-                ),
+                "content": RAG_GROUNDED_SYSTEM_PROMPT,
             },
             {
                 "role": "user",

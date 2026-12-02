@@ -7,6 +7,7 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 ## [Unreleased] - Sắp tới
 
 ### Added
+- [core-engine/backend] Triển khai Epic RAG Grounding: bổ sung `RAG_MIN_SCORE` & `RAG_GROUNDED_ONLY`, lọc ngưỡng điểm trong `QdrantAdapter.search`, chuẩn hóa bắt buộc metadata citation (`doc_title`, `source_url`, `chunk_index`), siết `RAG_GROUNDED_SYSTEM_PROMPT` chỉ dùng corpus và chặn LLM sinh câu trả lời khi không có citation (trả thông báo từ chối chuẩn) (Closes #895, #896, #897, #898, #899).
 - [layer3/architecture] Bổ sung các quyết định kiến trúc cốt lõi Lớp 3: ADR-003 (Lựa chọn Orion-LD/MongoDB), ADR-004 (Hasura GraphQL & phân tách tenant), ADR-005 (Transactional Outbox + Redis Streams) (Closes #810, #811, #812).
 - [layer3/docs] Xây dựng Entity Catalog 9 plugin và ma trận chia sẻ dữ liệu/ẩn PII (`docs/entity-catalog.md`), quy chuẩn mô hình ETSI NGSI-LD (`docs/ngsi-ld-model.md`), tài liệu an toàn thông tin Lớp 3 (`docs/security-review-layer3.md`), hướng dẫn vận hành & rollback (`docs/runbook-layer3.md`) (Closes #813, #814, #851, #854, #855).
 - [layer3/infra] Nâng cấp PostgreSQL sang image PostGIS (`postgis/postgis:16-3.4`), bổ sung các services Lớp 3 vào `deploy/docker-compose.yml` (`mongo:6.0`, `orion-ld:1.6.0`, `hasura:v2.44.0`, `context-sync-worker`) với profile `layer3`, healthcheck đồng bộ không race condition, script backup/restore MongoDB (`deploy/scripts/backup_mongo.sh`, `deploy/scripts/restore_mongo.sh`) (Closes #815, #816, #817, #818, #819, #820, #821, #822).

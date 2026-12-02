@@ -16,6 +16,84 @@ from app.infrastructure.config import settings
 
 logger = logging.getLogger(__name__)
 
+_REQUIRED_CITATION_FIELDS: tuple[str, ...] = ("doc_title", "source_url", "chunk_index")
+
+
+def _parse_chunk_index(raw_value: Any) -> int | None:
+    if isinstance(raw_value, bool):
+        return None
+    if isinstance(raw_value, int):
+        return raw_value if raw_value >= 0 else None
+    if isinstance(raw_value, str) and raw_value.strip().isdigit():
+        return int(raw_value.strip())
+    return None
+
+
+def normalize_citation(
+    hit: dict[str, Any], *, drop_incomplete: bool = True
+) -> dict[str, Any] | None:
+    """Chuẩn hóa metadata citation (bắt buộc doc_title, source_url, chunk_index).
+
+    Nếu thiếu trường bắt buộc:
+    - drop_incomplete=True -> ghi log và loại bỏ (trả None).
+    - drop_incomplete=False -> trả dict kèm `incomplete=True` và `missing_fields`.
+    """
+    if not isinstance(hit, dict):
+        return None
+    meta = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
+    doc_title = str(
+        meta.get("doc_title") or meta.get("title") or hit.get("doc_title") or ""
+    ).strip()
+    source_url = str(
+        meta.get("source_url") or meta.get("url") or hit.get("source_url") or ""
+    ).strip()
+    chunk_index = _parse_chunk_index(meta.get("chunk_index", hit.get("chunk_index")))
+
+    missing: list[str] = []
+    if not doc_title:
+        missing.append("doc_title")
+    if not source_url:
+        missing.append("source_url")
+    if chunk_index is None:
+        missing.append("chunk_index")
+
+    normalized: dict[str, Any] = {
+        "document": hit.get("document"),
+        "score": hit.get("score"),
+        "doc_title": doc_title or None,
+        "source_url": source_url or None,
+        "chunk_index": chunk_index,
+        "para_space": meta.get("para_space") or hit.get("para_space"),
+        "document_id": meta.get("document_id") or hit.get("document_id"),
+    }
+    if missing:
+        logger.warning(
+            "Citation thiếu metadata bắt buộc (%s): %s",
+            ", ".join(missing),
+            doc_title or source_url or "unknown",
+        )
+        if drop_incomplete:
+            return None
+        normalized["incomplete"] = True
+        normalized["missing_fields"] = missing
+    return normalized
+
+
+def filter_valid_citations(
+    hits: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Lọc danh sách hits chỉ giữ các citation có đủ doc_title, source_url, chunk_index."""
+    valid: list[dict[str, Any]] = []
+    dropped = 0
+    for h in hits or []:
+        norm = normalize_citation(h, drop_incomplete=True)
+        if norm is None:
+            dropped += 1
+        else:
+            valid.append(norm)
+    return valid, dropped
+
+
 # M14: cache TextEmbedding theo model (singleton) — tránh load lại model
 # nặng mỗi query. Khóa thread-safe cho tạo model sync trong to_thread.
 _EMBEDDER_CACHE: dict[str, Any] = {}
@@ -225,12 +303,25 @@ class QdrantAdapter(AbstractVectorDBPort):
         query: str,
         limit: int = 5,
         filters: dict[str, Any] | None = None,
+        min_score: float | None = None,
     ) -> list[dict[str, Any]]:
         """
-        Hybrid Search kết hợp Dense và BM25, filter theo tenant_id (Data Isolation).
+        Hybrid Search kết hợp Dense và BM25, filter theo tenant_id (Data Isolation)
+        và lọc kết quả dưới ngưỡng RAG_MIN_SCORE.
         """
         try:
             await self._ensure_collection_exists()
+
+            raw_min = (
+                min_score
+                if min_score is not None
+                else getattr(settings, "RAG_MIN_SCORE", 0.35)
+            )
+            threshold = (
+                float(raw_min)
+                if isinstance(raw_min, int | float) and not isinstance(raw_min, bool)
+                else 0.35
+            )
 
             # Khởi tạo filter để chỉ search trong dữ liệu của tenant hiện tại
             must_conditions = [
@@ -256,10 +347,13 @@ class QdrantAdapter(AbstractVectorDBPort):
                 )
                 formatted_results = []
                 for hit in results:
+                    score = getattr(hit, "score", None)
+                    if score is None or float(score) < threshold:
+                        continue
                     formatted_results.append(
                         {
                             "id": hit.id,
-                            "score": hit.score,
+                            "score": float(score),
                             "document": hit.document,
                             "metadata": hit.metadata,
                         }
@@ -280,11 +374,14 @@ class QdrantAdapter(AbstractVectorDBPort):
                 )
                 formatted_results = []
                 for hit in points:
+                    score = getattr(hit, "score", None)
+                    if score is None or float(score) < threshold:
+                        continue
                     payload = dict(hit.payload or {})
                     formatted_results.append(
                         {
                             "id": hit.id,
-                            "score": hit.score,
+                            "score": float(score),
                             "document": payload.pop("document", None),
                             "metadata": payload,
                         }

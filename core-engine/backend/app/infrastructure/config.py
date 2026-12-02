@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     QDRANT_DENSE_MODEL: str = (
         "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
     )
+    # RAG Grounding & Guardrails
+    RAG_MIN_SCORE: float = 0.35
+    RAG_GROUNDED_ONLY: bool = True
 
     # ─── Mattermost (ChatOps) ─────────────────────────────────
     MATTERMOST_URL: str = "http://mattermost:8065"
