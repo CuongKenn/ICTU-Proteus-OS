@@ -36,8 +36,8 @@ from app.adapters.repositories.hr_leave_repo import SQLAlchemyHRLeaveRepository
 from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
 from app.core.domain import exceptions as domain_exc
 from app.core.use_cases.ai_timeout_worker import AITimeoutWorker
-from app.core.use_cases.event_subscriber_worker import EventSubscriberWorker
 from app.core.use_cases.data_export import run_nightly_data_export
+from app.core.use_cases.event_subscriber_worker import EventSubscriberWorker
 from app.core.use_cases.plugin_cleanup_agent import PluginCleanupAgent
 from app.core.use_cases.proactive_monitor import ProactiveMonitorAgent
 from app.core.use_cases.rag_ingestion import RAGIngestionUseCase
@@ -163,7 +163,9 @@ async def lifespan(app: FastAPI):
             async with AsyncSessionLocal() as session:
                 plugin_repo = SQLAlchemyPluginRepository(session=session)
                 for plugin_path in plugins_dir.iterdir():
-                    if not plugin_path.is_dir():
+                    if not plugin_path.is_dir() or plugin_path.name.startswith(
+                        ("_", ".")
+                    ):
                         continue
                     manifest_file = plugin_path / "manifest.yaml"
                     if not manifest_file.exists():
@@ -353,6 +355,7 @@ async def lifespan(app: FastAPI):
         minute=0,
         id="rag_ingestion",
     )
+
     async def run_nightly_export() -> None:
         """Data Sovereignty: kết xuất snapshot JSON/CSV hằng đêm cho mọi tenant."""
         mm = MattermostAdapter(client=app.state.http_client)

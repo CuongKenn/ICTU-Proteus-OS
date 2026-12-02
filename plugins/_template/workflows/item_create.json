@@ -1,0 +1,52 @@
+{
+  "_license": "Copyright (c) 2026 CuongKenn & ICTU Team | SPDX-License-Identifier: AGPL-3.0-or-later",
+  "name": "Template - Create Item",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "template/item/create",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook - Create Template Item",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "template-item-create-webhook"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO {{TENANT_SCHEMA}}.template_items (title, description, priority, status) VALUES ($1, $2, COALESCE(NULLIF($3, ''), 'NORMAL'), 'OPEN') RETURNING *;",
+        "options": {
+          "queryReplacement": "={{$json.body.title || 'Untitled'}},={{$json.body.description || ''}},={{$json.body.priority || 'NORMAL'}}"
+        }
+      },
+      "name": "Insert Template Item",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"success\", \"data\": [$json] } }}"
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [700, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Create Template Item": {
+      "main": [[{"node": "Insert Template Item", "type": "main", "index": 0}]]
+    },
+    "Insert Template Item": {
+      "main": [[{"node": "Respond to Webhook", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {}
+}
