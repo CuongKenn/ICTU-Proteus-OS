@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS hr_leave_requests (
     end_date DATE NOT NULL,
     duration_days INTEGER NOT NULL,
     status VARCHAR(50) DEFAULT 'PENDING_APPROVAL',
+    approved_by UUID,
+    reviewer_note TEXT,
     tenant_id UUID NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );

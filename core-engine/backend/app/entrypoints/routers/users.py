@@ -18,6 +18,8 @@ from app.adapters.external.keycloak_adapter import (
     mattermost_numeric_id,
 )
 from app.adapters.external.mattermost_adapter import MattermostAdapter
+from app.adapters.external.outline_adapter import OutlineAdapter
+from app.adapters.repositories.audit_log_repo import SQLAlchemyAuditLogRepository
 from app.adapters.repositories.role_repo import RoleRepository
 from app.adapters.repositories.tenant_repo import SQLAlchemyTenantRepository
 from app.adapters.repositories.user_repo import SQLAlchemyUserRepository
@@ -25,11 +27,16 @@ from app.core.domain.entities import TenantContext
 from app.core.domain.exceptions import NotFoundError
 from app.core.domain.permissions import has_admin_role
 from app.core.use_cases.tenant_onboarding import ensure_tenant_mattermost_team
+from app.core.use_cases.user_offboarding import (
+    OffboardingReport,
+    UserOffboardingUseCase,
+)
 from app.entrypoints.dependencies import (
     get_current_tenant_context,
     get_db_transactional,
     get_keycloak_adapter,
     get_mattermost_adapter,
+    get_outline_adapter,
     get_role_repo,
     require_permission,
 )
@@ -494,10 +501,54 @@ async def resend_invite(
     )
 
 
+class OffboardUserRequest(BaseModel):
+    reason: str | None = None
+
+
+async def _execute_one_click_offboarding(
+    *,
+    user_id: uuid.UUID,
+    context: TenantContext,
+    keycloak: KeycloakAdapter,
+    db: AsyncSession,
+    mattermost: MattermostAdapter | None = None,
+    outline: OutlineAdapter | None = None,
+    reason: str | None = None,
+    ip_address: str | None = None,
+) -> OffboardingReport:
+    user_repo = SQLAlchemyUserRepository(session=db)
+    audit_repo = SQLAlchemyAuditLogRepository(session=db)
+    mm_adapter = mattermost if hasattr(mattermost, "deactivate_user_by_email") else None
+    outline_adapter = outline if hasattr(outline, "suspend_user_by_email") else None
+    realm = await _resolve_keycloak_realm(context, db)
+    use_case = UserOffboardingUseCase(
+        user_repo=user_repo,
+        audit_log_repo=audit_repo,
+        keycloak_adapter=keycloak,
+        mattermost_adapter=mm_adapter,
+        outline_adapter=outline_adapter,
+        session=db,
+    )
+    try:
+        return await use_case.execute(
+            target_user_id=user_id,
+            actor_context=context,
+            realm=realm,
+            reason=reason,
+            ip_address=ip_address,
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
+
+
 @router.patch(
     "/{user_id}/deactivate",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Vô hiệu hóa tài khoản nhân viên",
+    summary="Vô hiệu hóa tài khoản nhân viên (tương thích ngược)",
     dependencies=[Depends(require_permission("users:deactivate"))],
 )
 async def deactivate_user(
@@ -505,54 +556,48 @@ async def deactivate_user(
     context: TenantContext = Depends(get_current_tenant_context),
     keycloak: KeycloakAdapter = Depends(get_keycloak_adapter),
     db: AsyncSession = Depends(get_db_transactional),
+    mattermost: MattermostAdapter | None = Depends(get_mattermost_adapter),
+    outline: OutlineAdapter | None = Depends(get_outline_adapter),
 ):
     """
-    Soft-delete user trong DB + disable user trên Keycloak.
-    Đảm bảo nhân viên nghỉ việc mất quyền truy cập tất cả apps ngay lập tức.
+    Cắt quyền 1 chạm: khóa DB + Keycloak SSO + Mattermost + Outline + ghi Audit Log.
     """
-    user_repo = SQLAlchemyUserRepository(session=db)
+    await _execute_one_click_offboarding(
+        user_id=user_id,
+        context=context,
+        keycloak=keycloak,
+        db=db,
+        mattermost=mattermost,
+        outline=outline,
+    )
 
-    # Lấy thông tin user để có keycloak_id
-    # M12: dùng get trực tiếp + check tenant (tránh list 100 + filter, chặn IDOR).
-    target = await user_repo.get(user_id)
-    if not target or str(target.tenant_id) != str(context.tenant_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy user."
-        )
 
-    # Không cho phép deactivate chính mình
-    if target.keycloak_id == context.user_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Không thể vô hiệu hóa tài khoản của chính mình.",
-        )
-
-    # Disable trên Keycloak trước và logout session
-    if target.keycloak_id:
-        realm = await _resolve_keycloak_realm(context, db)
-        try:
-            await keycloak.disable_user(
-                realm=realm,
-                user_id=str(target.keycloak_id),
-            )
-        except Exception as e:
-            logger.error(f"Không thể disable user trên Keycloak: {e}")
-        try:
-            await keycloak.logout_user(
-                realm=realm,
-                user_id=str(target.keycloak_id),
-            )
-        except Exception as e:
-            logger.error(f"Không thể logout user trên Keycloak: {e}")
-
-    # Soft delete trong DB
-    try:
-        await user_repo.deactivate(user_id=user_id)
-        await db.commit()
-    except NotFoundError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-
-    logger.info(
-        "User deactivated",
-        extra={"user_id": str(user_id), "tenant_id": str(context.tenant_id)},
+@router.post(
+    "/{user_id}/offboard",
+    response_model=OffboardingReport,
+    status_code=status.HTTP_200_OK,
+    summary="Cắt quyền 1 chạm toàn hệ sinh thái (Keycloak + Mattermost + Outline + Audit Log)",
+    dependencies=[Depends(require_permission("users:deactivate"))],
+)
+async def offboard_user_one_click(
+    user_id: uuid.UUID,
+    request: Request,
+    payload: OffboardUserRequest | None = None,
+    context: TenantContext = Depends(get_current_tenant_context),
+    keycloak: KeycloakAdapter = Depends(get_keycloak_adapter),
+    mattermost: MattermostAdapter | None = Depends(get_mattermost_adapter),
+    outline: OutlineAdapter | None = Depends(get_outline_adapter),
+    db: AsyncSession = Depends(get_db_transactional),
+) -> OffboardingReport:
+    """Thu hồi toàn bộ quyền truy cập của nhân sự nghỉ việc và trả báo cáo chi tiết."""
+    client_ip = request.client.host if request.client else None
+    return await _execute_one_click_offboarding(
+        user_id=user_id,
+        context=context,
+        keycloak=keycloak,
+        db=db,
+        mattermost=mattermost,
+        outline=outline,
+        reason=payload.reason if payload else None,
+        ip_address=client_ip,
     )

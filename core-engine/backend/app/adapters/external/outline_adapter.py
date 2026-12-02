@@ -373,3 +373,33 @@ class OutlineAdapter(AbstractDocumentSourcePort):
             except httpx.HTTPError as e:
                 logger.error("Outline API error: %s", e)
                 raise OutlineAdapterError(f"Failed to fetch documents: {str(e)}") from e
+
+    async def suspend_user_by_email(self, email: str) -> dict[str, Any]:
+        """Tạm đình chỉ tài khoản Outline Wiki theo email khi nhân sự nghỉ việc."""
+        if not self.api_key:
+            return {"status": "skipped", "detail": "OUTLINE_API_KEY chưa cấu hình"}
+        clean_email = (email or "").strip().lower()
+        if not clean_email:
+            return {"status": "skipped", "detail": "Thiếu email người dùng"}
+        resp = await self._post("/api/users.list", {"query": clean_email, "limit": 10})
+        users = resp.get("data") or []
+        matched = next(
+            (
+                u
+                for u in users
+                if str(u.get("email") or "").strip().lower() == clean_email
+            ),
+            None,
+        )
+        if not matched or not matched.get("id"):
+            return {
+                "status": "not_found",
+                "detail": "Không có tài khoản Outline tương ứng",
+            }
+        outline_uid = str(matched["id"])
+        await self._post("/api/users.suspend", {"id": outline_uid})
+        return {
+            "status": "revoked",
+            "external_id": outline_uid,
+            "detail": "Đã đình chỉ tài khoản Outline Wiki",
+        }

@@ -52,6 +52,8 @@ from app.entrypoints.routers import (
     mattermost_webhook,
     onboarding,
     plugins,
+    privacy,
+    public_intake,
     roles,
     tenants,
     users,
@@ -538,3 +540,5 @@ app.include_router(keycloak_webhook.router, prefix="/api/v1")
 app.include_router(embed.router, prefix="/api/v1", tags=["Embed"])
 app.include_router(export.router, prefix="/api/v1", tags=["Data Sovereignty"])
 app.include_router(context.router, prefix="/api/v1", tags=["Context & Realtime"])
+app.include_router(public_intake.router, prefix="/api/v1", tags=["Public Intake"])
+app.include_router(privacy.router, prefix="/api/v1", tags=["Privacy & Compliance"])

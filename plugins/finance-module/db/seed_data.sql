@@ -58,7 +58,10 @@ CREATE TABLE IF NOT EXISTS finance_expense_requests (
     amount DECIMAL(15, 2) NOT NULL,
     category VARCHAR(100) NOT NULL,
     reason TEXT NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'PENDING', -- PENDING, APPROVED, REJECTED
+    voucher_code VARCHAR(100),
+    vendor_name VARCHAR(255),
+    rejection_reason TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING', -- PENDING, APPROVED, PAID, REJECTED
     approved_by UUID, -- Link to hr_employees
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

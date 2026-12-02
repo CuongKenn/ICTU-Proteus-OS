@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS crm_opportunities (
     probability_pct NUMERIC(5,2) DEFAULT 0,
     expected_close_date DATE,
     stage VARCHAR(50) NOT NULL DEFAULT 'PROSPECTING',
+    lost_reason TEXT,
     assigned_to UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

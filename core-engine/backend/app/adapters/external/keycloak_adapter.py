@@ -544,6 +544,28 @@ class KeycloakAdapter(AbstractIdentityProviderPort):
             extra={"user_id": user_id, "realm": realm},
         )
 
+    async def require_user_totp(self, realm: str, user_id: str) -> bool:
+        """Bắt buộc cấu hình 2FA (CONFIGURE_TOTP) cho user trên Keycloak (NĐ 13/2023)."""
+        admin_token = await self.get_admin_token()
+        url = f"{settings.KEYCLOAK_URL}/admin/realms/{realm}/users/{user_id}"
+        user_rep = await self.get_user(realm, user_id)
+        actions = list(user_rep.get("requiredActions") or [])
+        if "CONFIGURE_TOTP" not in actions:
+            actions.append("CONFIGURE_TOTP")
+        user_rep["requiredActions"] = actions
+        response = await self._client.put(
+            url,
+            json=user_rep,
+            headers={"Authorization": f"Bearer {admin_token}"},
+            timeout=10.0,
+        )
+        response.raise_for_status()
+        logger.info(
+            "CONFIGURE_TOTP enforced on Keycloak user",
+            extra={"user_id": user_id, "realm": realm},
+        )
+        return True
+
     async def logout_user(self, realm: str, user_id: str) -> None:
         """Đăng xuất người dùng trên Keycloak (thu hồi toàn bộ sessions)."""
         admin_token = await self.get_admin_token()

@@ -5,7 +5,7 @@
 
 name: "crm-module"
 display_name: "Quản lý Khách hàng - CRM"
-version: "1.1.0"
+version: "1.2.0"
 description: |
   Quản lý toàn bộ vòng đời quan hệ khách hàng: từ tiếp nhận lead, nuôi dưỡng cơ hội bán hàng, quản lý hợp đồng đến chăm sóc sau bán và xử lý phản ánh.
 author: "ICTU Team"
@@ -207,3 +207,98 @@ ngsi:
           target: "assignedTo"
           entity_type: "Employee"
           id_pattern: "urn:ngsi-ld:Employee:{tenant}:{assigned_to}"
+
+process:
+  entities:
+    - table: "crm_opportunities"
+      status_field: "stage"
+      initial_state: "PROSPECTING"
+      states:
+        - "PROSPECTING"
+        - "QUALIFICATION"
+        - "PROPOSAL"
+        - "NEGOTIATION"
+        - "WON"
+        - "LOST"
+      transitions:
+        - from: "PROSPECTING"
+          to: "QUALIFICATION"
+        - from: "QUALIFICATION"
+          to: "PROPOSAL"
+          required_fields:
+            - "value"
+          guard:
+            required_fields:
+              - "value"
+            error_message: "Phải ước tính giá trị hợp đồng (value) trước khi chuyển sang PROPOSAL."
+        - from: "PROPOSAL"
+          to: "NEGOTIATION"
+          required_fields:
+            - "value"
+            - "expected_close_date"
+          guard:
+            required_fields:
+              - "value"
+              - "expected_close_date"
+            error_message: "Phải có giá trị hợp đồng (value) và ngày chốt dự kiến (expected_close_date) khi đàm phán."
+        - from: "*"
+          to: "WON"
+          required_fields:
+            - "value"
+            - "expected_close_date"
+          guard:
+            required_fields:
+              - "value"
+              - "expected_close_date"
+            error_message: "Không thể chuyển cơ hội sang WON khi thiếu giá trị hợp đồng (value) hoặc ngày chốt dự kiến (expected_close_date)."
+        - from: "*"
+          to: "LOST"
+          required_fields:
+            - "lost_reason"
+          guard:
+            required_fields:
+              - "lost_reason"
+            error_message: "Không thể chuyển cơ hội sang LOST khi thiếu lý do thất bại (lost_reason)."
+    - table: "crm_tickets"
+      status_field: "status"
+      initial_state: "OPEN"
+      states:
+        - "OPEN"
+        - "IN_PROGRESS"
+        - "RESOLVED"
+        - "CLOSED"
+      transitions:
+        - from: "OPEN"
+          to: "IN_PROGRESS"
+          required_fields:
+            - "assignee_id"
+          guard:
+            required_fields:
+              - "assignee_id"
+            error_message: "Phải phân công nhân sự phụ trách (assignee_id) trước khi xử lý ticket."
+        - from: "*"
+          to: "RESOLVED"
+        - from: "*"
+          to: "CLOSED"
+
+sla:
+  business_hours_only: false
+  rules:
+    - table: "crm_tickets"
+      priority: "P1"
+      response_hours: 1
+      resolve_hours: 4
+      escalate_to_role: "crm_manager"
+      warning_threshold_pct: 75
+    - table: "crm_tickets"
+      priority: "P2"
+      response_hours: 2
+      resolve_hours: 8
+      escalate_to_role: "crm_manager"
+      warning_threshold_pct: 80
+    - table: "crm_tickets"
+      priority: "P3"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "crm_manager"
+      warning_threshold_pct: 80

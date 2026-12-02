@@ -42,10 +42,13 @@ CREATE TABLE IF NOT EXISTS procurement_contracts (
 CREATE TABLE IF NOT EXISTS procurement_purchase_orders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     contract_id UUID REFERENCES procurement_contracts(id),
+    vendor_id UUID REFERENCES procurement_vendors(id),
+    voucher_code VARCHAR(100),
     items_json JSONB NOT NULL,
     total_amount DECIMAL(15, 2) NOT NULL,
     delivery_date DATE,
     status VARCHAR(50) DEFAULT 'pending',
+    rejection_reason TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
