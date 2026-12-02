@@ -10,6 +10,7 @@
   <br>
 
   [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blueviolet.svg?style=flat-square&logo=gnu)](./LICENSE)
+  [![Release: v1.1.0](https://img.shields.io/badge/Release-v1.1.0-0ea5e9.svg?style=flat-square&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/releases/tag/v1.1.0)
   [![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
   [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?style=flat-square&logo=fastapi&logoColor=white)](./core-engine/backend)
   [![Next.js 14](https://img.shields.io/badge/Frontend-Next.js_14-000000.svg?style=flat-square&logo=next.js&logoColor=white)](./core-engine/frontend)
@@ -114,12 +115,17 @@ Hệ thống được chia thành 6 phân vùng kiến trúc chính:
 | Tính năng | Mô tả chi tiết |
 |:---|:---|
 | **Đa khách hàng (Multi-Tenancy)** | Cô lập dữ liệu triệt để bằng PostgreSQL Row-Level Security (RLS) kết hợp middleware trích xuất Tenant-ID tự động từ JWT Token. |
-| **Đồ thị Thực thể Số (Digital Twin)** | Quản lý trạng thái thực thể của tổ chức theo chuẩn FIWARE NGSI-LD và cập nhật realtime tới client qua Hasura GraphQL Subscriptions. |
+| **Đồ thị Thực thể Số (Digital Twin)** | Quản lý trạng thái thực thể của tổ chức theo chuẩn FIWARE NGSI-LD **100% dữ liệu thật** (`POST /api/v1/context/entities`, `GET /api/v1/context/health`, không mockdata/Sandbox) và cập nhật realtime qua Hasura GraphQL Subscriptions. |
 | **Giao dịch Tin cậy (Outbox CDC)** | Cơ chế Transactional Outbox đảm bảo tính nhất quán cuối cùng (Eventual Consistency), chống mất mát dữ liệu khi có sự cố mạng. |
 | **Chống vòng lặp Đồng bộ** | Thuật toán Anti-Sync Loop phân tách luồng ghi và luồng webhook, ngăn ngừa tải ảo và bão lặp sự kiện giữa Backend và Broker. |
 | **Cơ chế Tự phục hồi & DLQ** | Tự động chuyển các bản ghi đồng bộ lỗi vào Dead Letter Queue với chính sách Exponential Backoff và cung cấp API Replay linh hoạt. |
-| **Chợ Ứng dụng Module (Plugins)** | Cấu trúc mở cho phép cài đặt và tích hợp nhanh các phân hệ: HRM, CRM, Tài chính, Quản lý kho, Quản lý trường học... |
-| **Trí tuệ Nhân tạo Nội bộ (Local AI)** | Tích hợp RAG với Qdrant và mô hình chạy on-premise qua Ollama, bảo vệ tối đa quyền riêng tư và dữ liệu nhạy cảm. |
+| **Poka-Yoke & Z3 Solver** | Phủ đồng bộ quy tắc `process` + `sla` cho 5 module lõi (`it-helpdesk`, `crm`, `procurement`, `finance`, `hr`), kết hợp Z3 SMT Solver ngăn chuyển trạng thái hoặc phê duyệt PO/chi tiêu thiếu chứng từ. |
+| **Public Intake Form (DX-Ticket)** | Cổng tiếp nhận ticket công khai `/intake/[tenantSlug]` (`/api/v1/public/intake/*`) cho khách ngoài không cần đăng nhập, tích hợp SlowAPI rate limit và tự động đối khớp khách hàng CRM. |
+| **Cắt quyền 1 chạm (Offboarding)** | Thu hồi đồng bộ quyền truy cập toàn hệ sinh thái (`POST /api/v1/users/{id}/offboard`): khóa & logout Keycloak SSO, vô hiệu hóa Mattermost, đình chỉ Outline Wiki và ghi Audit Log đầy đủ. |
+| **Tuân thủ NĐ 13/2023 & Admin 2FA** | Ghi nhận Consent (`data_consents`), thực thi DSAR ẩn danh dữ liệu cá nhân (`dsar_requests`), gắn nhãn bảo mật 4 mức (Public / Internal / Confidential / Secret) và bắt buộc 2FA (`CONFIGURE_TOTP`) cho quản trị viên. |
+| **Chủ quyền Dữ liệu & AI Templates** | Kết xuất snapshot JSON/CSV kèm checksum SHA-256 (`/api/v1/export*`), cấu hình AI Agent Templates (`/api/v1/ai/templates*`) bám tri thức Outline Wiki + đánh giá trưởng thành số HPDI (`maturity-assessment`). |
+| **Chợ Ứng dụng Module (Plugins)** | Cấu trúc mở cho phép cài đặt và tích hợp nhanh các phân hệ (`HRM`, `CRM`, `Procurement`, `Finance`, `IT Helpdesk`...) chạy qua Micro-Frontend Gateway nội sinh. |
+| **Trí tuệ Nhân tạo Nội bộ (Local AI)** | Tích hợp RAG với Qdrant + Outline Wiki và mô hình chạy on-premise qua Ollama, bảo vệ tối đa quyền riêng tư và dữ liệu nhạy cảm. |
 
 ---
 
@@ -128,13 +134,15 @@ Hệ thống được chia thành 6 phân vùng kiến trúc chính:
 | Phân hệ | Công nghệ | Phiên bản / Chuẩn | Vai trò |
 |:---|:---|:---|:---|
 | **Core Backend** | FastAPI, Python | 3.12, Uvicorn | Lõi vi nhân Hexagonal, REST API, Plugin Lifecycle |
-| **Core Frontend** | Next.js, React, TailwindCSS | Next 14, React 18 | Giao diện Launchpad, BFF, App Store |
+| **Core Frontend** | Next.js, React, TailwindCSS | Next 14, React 18 | Giao diện Launchpad, BFF, App Store, MFE Gateway |
+| **Formal Verification** | Z3 SMT Solver | z3-solver | Kiểm chứng hình thức quy tắc phê duyệt & Poka-Yoke |
 | **Context Broker** | FIWARE Orion-LD | ETSI NGSI-LD | Quản lý trạng thái thực thể số & không gian |
-| **Realtime GraphQL** | Hasura GraphQL Engine | v2.43 | Live Queries, WebSocket subscriptions, RLS permissions |
-| **Identity & SSO** | Keycloak | 25.x, OIDC / OAuth2 | Đăng nhập tập trung, cấp phát JWT và quản lý vai trò |
-| **Cơ sở dữ liệu** | PostgreSQL + PostGIS | 16-3.4 | Dữ liệu quan hệ, Schema RLS, Không gian địa lý |
+| **Realtime GraphQL** | Hasura GraphQL Engine | v2.44.0 | Live Queries, WebSocket subscriptions, RLS permissions |
+| **Identity & SSO** | Keycloak | 25.x, OIDC / OAuth2 | Đăng nhập tập trung, cấp phát JWT, Admin 2FA TOTP |
+| **Cơ sở dữ liệu** | PostgreSQL + PostGIS | 16-3.4 | Dữ liệu quan hệ, Schema FORCE RLS, Không gian địa lý |
 | **Event Bus & Cache**| Redis Stack | 7.x, Streams | Pub/Sub, Outbox Event Stream, In-memory Caching |
 | **Vector DB** | Qdrant | Latest | Lưu trữ vector embeddings, tìm kiếm tài liệu tương đồng |
+| **Knowledge Base** | Outline Wiki | OSS | Kho tri thức nội bộ, nguồn dữ liệu RAG grounding |
 | **AI Inference** | Ollama | 0.3.x | Suy luận mô hình ngôn ngữ lớn cục bộ (On-premise) |
 | **Workflow Engine** | n8n | 1.54.x | Tự động hóa kịch bản công việc low-code |
 | **Trao đổi Nội bộ** | Mattermost | 9.x | Kênh chat đội ngũ, tiếp nhận thông báo ChatOps |
@@ -176,6 +184,10 @@ Hệ thống được chia thành 6 phân vùng kiến trúc chính:
      ```bash
      docker compose up -d
      ```
+   * **Chế độ DX-Lite tinh gọn cho SME (giảm thiểu RAM, tắt các dịch vụ nặng không bắt buộc):**
+     ```bash
+     docker compose -f docker-compose.dx-lite.yml up -d
+     ```
    * **Bật thêm AI & Vector DB (Ollama + Qdrant):**
      ```bash
      docker compose --profile ai up -d
@@ -188,6 +200,15 @@ Hệ thống được chia thành 6 phân vùng kiến trúc chính:
      ```bash
      docker compose up -d --build --no-deps frontend
      ```
+5. **Nạp dữ liệu thực thể thật cho Digital Twin (tùy chọn):**
+   Mặc định Digital Twin chỉ truy vấn dữ liệu thật từ bảng `context.entity_state` (không sinh mockdata). Bạn có thể nạp thực thể mẫu vào PostgreSQL hoặc qua API:
+   ```bash
+   # Cách 1: Nạp trực tiếp qua SQL seed script (thay tenant UUID phù hợp nếu cần)
+   psql -U proteus -d proteus_db -f deploy/scripts/seed_context_entities.sql
+
+   # Cách 2: Nạp qua REST API (yêu cầu quyền context.manage)
+   # POST /api/v1/context/entities
+   ```
 
 ### Cổng Truy cập Dịch vụ
 
@@ -246,6 +267,8 @@ Tất cả tài liệu kiến trúc, đặc tả yêu cầu và hướng dẫn v
 - 🔌 **[Đặc tả API Core Engine (OpenAPI)](./docs/api-swagger.yaml):** Tài liệu đặc tả chuẩn OpenAPI/Swagger cho toàn bộ endpoints.
 - 🧩 **[Đặc tả Plugin Manifest](./docs/plugin-manifest-spec.md):** Cấu trúc chuẩn file `manifest.yaml` cho các nhà phát triển plugin.
 - 🗄️ **[Lược đồ Dữ liệu Cơ sở (ERD)](./docs/erd.md):** Quan hệ giữa các bảng lõi, chiến lược phân quyền RLS và Migration.
+- 📊 **[Mô hình Đánh giá Trưởng thành Số (HPDI)](./docs/maturity-model.md):** Bộ tiêu chí và thang đo năng lực chuyển đổi số 4 trụ cột H-P-D-I.
+- 📘 **[Cẩm nang Triển khai Thực chiến (Playbook)](./docs/deployment-playbook.md):** Kịch bản triển khai DX-OS theo từng quy mô tổ chức và chế độ DX-Lite.
 - 🚀 **[Hướng dẫn Triển khai Chi tiết](./docs/deployment.md):** Kiến trúc hạ tầng, thiết lập Traefik, sao lưu và khôi phục dữ liệu.
 
 ---
