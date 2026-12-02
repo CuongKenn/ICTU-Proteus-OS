@@ -4,14 +4,15 @@ openapi: 3.1.0
 info:
   title: Proteus OS Core Engine API
   description: >
-    Tài liệu OpenAPI (Swagger) cho phần Backend Core (FastAPI) của Proteus OS.
-    Core Engine đóng vai trò là Orchestrator, xử lý vòng đời Plugin và điều phối Tác tử AI (Agentic AI).
+    Tài liệu OpenAPI (Swagger) cho phần Backend Core (FastAPI) của Proteus OS v1.1.0.
+    Core Engine đóng vai trò là Orchestrator, xử lý vòng đời Plugin, điều phối Tác tử AI (Agentic AI),
+    Context Broker Digital Twin (ETSI NGSI-LD), Tuân thủ NĐ 13/2023 và Chủ quyền Dữ liệu.
 
     **Quy tắc Bảo mật:**
-    - Mọi endpoint (trừ `/health` và `/health/detailed`) đều yêu cầu JWT Bearer Token từ Keycloak.
-    - Backend trích xuất `tenant_id` và `roles` từ JWT để xử lý Multi-Tenancy và RBAC.
-    - Client (browser) không bao giờ gọi trực tiếp vào đây; mọi request đi qua Next.js BFF.
-  version: 0.1.0
+    - Mọi endpoint (trừ `/health`, `/health/detailed`, `/public/intake/*` và các webhook xác thực bằng chữ ký/secret như `X-Orion-Webhook-Secret`, `X-Keycloak-Signature`) đều yêu cầu JWT Bearer Token từ Keycloak.
+    - Backend trích xuất `tenant_id` và `roles` từ JWT để xử lý Multi-Tenancy và RBAC kết hợp PostgreSQL RLS.
+    - Client (browser) không gọi trực tiếp cho các tác vụ nội bộ; mọi request đi qua Next.js BFF.
+  version: 1.1.0
   contact:
     name: ICTU Proteus OS Team
     url: https://github.com/CuongKenn/ICTU_Proteus-os
@@ -579,6 +580,489 @@ components:
           format: uuid
           description: "Session AI gốc để báo cáo kết quả về đúng người"
 
+    # ==============================
+    # PUBLIC INTAKE (DX-TICKET) SCHEMAS
+    # ==============================
+    PublicIntakeTicketCreate:
+      type: object
+      required:
+        - reporter_name
+        - reporter_email
+        - title
+        - description
+      properties:
+        reporter_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        reporter_email:
+          type: string
+          format: email
+          maxLength: 255
+        reporter_phone:
+          type: string
+          nullable: true
+          maxLength: 50
+        title:
+          type: string
+          minLength: 3
+          maxLength: 255
+        description:
+          type: string
+          minLength: 5
+          maxLength: 5000
+        priority:
+          type: string
+          enum: [P1, P2, P3, P4]
+          default: P3
+        category_id:
+          type: string
+          format: uuid
+          nullable: true
+
+    # ==============================
+    # PRIVACY & COMPLIANCE (NĐ 13/2023) SCHEMAS
+    # ==============================
+    RecordConsentRequest:
+      type: object
+      required:
+        - subject_email
+        - purpose
+      properties:
+        subject_email:
+          type: string
+          format: email
+          maxLength: 255
+        subject_name:
+          type: string
+          nullable: true
+          maxLength: 255
+        subject_user_id:
+          type: string
+          format: uuid
+          nullable: true
+        purpose:
+          type: string
+          minLength: 2
+          maxLength: 255
+        data_classification:
+          type: string
+          enum: [PUBLIC, INTERNAL, CONFIDENTIAL, SECRET]
+          default: CONFIDENTIAL
+        legal_basis:
+          type: string
+          maxLength: 100
+          default: CONSENT_ND13_2023
+        policy_version:
+          type: string
+          maxLength: 50
+          default: "1.0"
+
+    WithdrawConsentRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          nullable: true
+          maxLength: 500
+
+    DSARAnonymizeRequest:
+      type: object
+      properties:
+        target_user_id:
+          type: string
+          format: uuid
+          nullable: true
+        target_email:
+          type: string
+          nullable: true
+          maxLength: 255
+        reason:
+          type: string
+          nullable: true
+          maxLength: 500
+
+    # ==============================
+    # USERS & ONE-CLICK OFFBOARDING SCHEMAS
+    # ==============================
+    UserResponse:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - email
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        keycloak_id:
+          type: string
+          format: uuid
+          nullable: true
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+          nullable: true
+        roles:
+          type: array
+          items:
+            type: string
+          default: []
+        is_active:
+          type: boolean
+        last_login_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    InviteUserRequest:
+      type: object
+      required:
+        - email
+        - full_name
+      properties:
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+
+    InviteUserResponse:
+      allOf:
+        - $ref: '#/components/schemas/UserResponse'
+        - type: object
+          properties:
+            email_sent:
+              type: boolean
+              default: true
+            email_warning:
+              type: string
+              nullable: true
+
+    OffboardUserRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          nullable: true
+
+    ServiceRevocationResult:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [revoked, partial, skipped, not_found, failed]
+        detail:
+          type: string
+          nullable: true
+        external_id:
+          type: string
+          nullable: true
+
+    OffboardingReport:
+      type: object
+      required:
+        - user_id
+        - email
+        - database
+        - keycloak
+        - mattermost
+        - outline
+        - audit_logged
+        - completed_at
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        database:
+          $ref: '#/components/schemas/ServiceRevocationResult'
+        keycloak:
+          $ref: '#/components/schemas/ServiceRevocationResult'
+        mattermost:
+          $ref: '#/components/schemas/ServiceRevocationResult'
+        outline:
+          $ref: '#/components/schemas/ServiceRevocationResult'
+        audit_logged:
+          type: boolean
+        completed_at:
+          type: string
+          format: date-time
+
+    # ==============================
+    # CONTEXT BROKER & DIGITAL TWIN SCHEMAS
+    # ==============================
+    ContextEntityIngestItem:
+      type: object
+      required:
+        - type
+      properties:
+        entity_id:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: "URN thực thể NGSI-LD (tùy chọn; tự sinh theo tenant nếu bỏ trống)"
+        id:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: "Alias cho entity_id"
+        type:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: "Room"
+        payload:
+          type: object
+          description: "Thuộc tính và quan hệ NGSI-LD của thực thể"
+        longitude:
+          type: number
+          format: double
+          minimum: -180.0
+          maximum: 180.0
+          nullable: true
+        latitude:
+          type: number
+          format: double
+          minimum: -90.0
+          maximum: 90.0
+          nullable: true
+
+    ContextEntityIngestRequest:
+      type: object
+      required:
+        - entities
+      properties:
+        entities:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ContextEntityIngestItem'
+
+    NGSINotificationPayload:
+      type: object
+      required:
+        - subscriptionId
+      properties:
+        subscriptionId:
+          type: string
+          description: "ID của Subscription bên Orion-LD"
+        data:
+          type: array
+          items:
+            type: object
+          default: []
+          description: "Danh sách thực thể thay đổi từ Orion-LD"
+
+    CreateSubscriptionRequest:
+      type: object
+      required:
+        - entity_type
+      properties:
+        entity_type:
+          type: string
+          description: "Loại thực thể cần theo dõi (VD: Room, Employee)"
+        callback_url:
+          type: string
+          nullable: true
+          description: "URL callback (bỏ trống để dùng backend notification URL mặc định; chặn SSRF)"
+
+    # ==============================
+    # DATA SOVEREIGNTY & EXPORT SCHEMAS
+    # ==============================
+    DataExportRequest:
+      type: object
+      properties:
+        tables:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: "Danh sách bảng cần xuất (để trống để xuất toàn bộ bảng chuẩn của tenant)"
+        format:
+          type: string
+          enum: [json, csv]
+          default: json
+          description: "Định dạng mở đầu ra (json hoặc csv)"
+
+    DataExportResponse:
+      type: object
+      required:
+        - tenant_id
+        - path
+        - filename
+        - checksum
+        - format
+        - tables
+        - row_count
+        - size_bytes
+        - created_at
+      properties:
+        snapshot_id:
+          type: string
+          nullable: true
+        tenant_id:
+          type: string
+          format: uuid
+        path:
+          type: string
+        filename:
+          type: string
+        checksum:
+          type: string
+          description: "Mã băm SHA-256 của bản sao lưu dữ liệu"
+        format:
+          type: string
+        tables:
+          type: array
+          items:
+            type: string
+        row_count:
+          type: integer
+        size_bytes:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+
+    # ==============================
+    # AI AGENT TEMPLATES (GEMS) SCHEMAS
+    # ==============================
+    AITemplateCreateRequest:
+      type: object
+      required:
+        - slug
+        - name
+        - system_prompt
+      properties:
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 100
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          nullable: true
+        system_prompt:
+          type: string
+          minLength: 1
+        collection_ids:
+          type: array
+          items:
+            type: string
+          default: []
+        allowed_actions:
+          type: array
+          items:
+            type: string
+          default: []
+        is_default:
+          type: boolean
+          default: false
+        is_active:
+          type: boolean
+          default: true
+
+    AITemplateUpdateRequest:
+      type: object
+      properties:
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 100
+          nullable: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        system_prompt:
+          type: string
+          minLength: 1
+          nullable: true
+        collection_ids:
+          type: array
+          nullable: true
+          items:
+            type: string
+        allowed_actions:
+          type: array
+          nullable: true
+          items:
+            type: string
+        is_default:
+          type: boolean
+          nullable: true
+        is_active:
+          type: boolean
+          nullable: true
+
+    AITemplateResponse:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - slug
+        - name
+        - system_prompt
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        system_prompt:
+          type: string
+        collection_ids:
+          type: array
+          items:
+            type: string
+        allowed_actions:
+          type: array
+          items:
+            type: string
+        is_default:
+          type: boolean
+        is_active:
+          type: boolean
+        created_by:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+
 security:
   - KeycloakBearerAuth: []
 
@@ -587,12 +1071,22 @@ tags:
     description: Kiểm tra sức khỏe hệ thống
   - name: Auth & Profile
     description: Thông tin người dùng hiện tại
+  - name: Users
+    description: Quản lý nhân sự trong Tenant, mời tài khoản và cắt quyền 1 chạm (One-Click Offboarding)
   - name: Tenant Management
     description: Quản lý Tenant (chỉ dành cho Super Admin)
   - name: Plugin Marketplace
     description: Danh sách, cài đặt, nâng cấp, gỡ bỏ Plugin
+  - name: Public Intake
+    description: Cổng tiếp nhận ticket hỗ trợ công khai không cần đăng nhập (DX-Ticket)
+  - name: Privacy & Compliance (NĐ 13/2023)
+    description: Tuân thủ Luật Bảo vệ Dữ liệu Cá nhân (Consent, DSAR Anonymize, phân loại 4 mức, Admin 2FA)
+  - name: Context & Realtime
+    description: FIWARE Orion-LD Context Broker, thực thể Digital Twin thật và Outbox DLQ Replay
+  - name: Data Sovereignty & Export
+    description: Chủ quyền dữ liệu, kết xuất JSON/CSV và quản lý snapshot SHA-256
   - name: Agentic AI
-    description: Điều phối Tác tử AI và xử lý phê duyệt
+    description: Điều phối Tác tử AI, AI Agent Templates và xử lý phê duyệt
   - name: Knowledge Base
     description: Quản lý tài liệu cho RAG pipeline
   - name: Webhooks
@@ -904,79 +1398,6 @@ paths:
                         items:
                           $ref: '#/components/schemas/InstalledPluginInfo'
 
-  /plugins/{plugin_id}:
-    get:
-      summary: Chi tiết Plugin
-      tags: [Plugin Marketplace]
-      parameters:
-        - name: plugin_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Chi tiết
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/StandardResponse'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/PluginDetailResponse'
-
-  /plugins/{plugin_id}/credentials:
-    post:
-      summary: Cấu hình credentials cho plugin
-      tags: [Plugin Marketplace]
-      parameters:
-        - name: plugin_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PluginCredentialPayload'
-      responses:
-        '200':
-          description: Lưu thành công
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardResponse'
-
-  /plugins/install/{task_id}/status:
-    get:
-      summary: Theo dõi trạng thái cài đặt plugin
-      tags: [Plugin Marketplace]
-      parameters:
-        - name: task_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Trạng thái cài đặt
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/StandardResponse'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/InstallStatusResponse'
-
   /plugins/install:
     post:
       summary: Cài đặt một Plugin mới (Async Provisioning)
@@ -1075,6 +1496,28 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 
   /plugins/{plugin_id}:
+    get:
+      summary: Chi tiết Plugin
+      tags: [Plugin Marketplace]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chi tiết
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PluginDetailResponse'
     put:
       summary: Nâng cấp (Upgrade) Plugin lên phiên bản mới
       description: >
@@ -1656,6 +2099,146 @@ paths:
         '200':
           description: Stream text/event-stream
 
+  /ai/templates:
+    get:
+      summary: Liệt kê AI Agent Templates (Gems) của tenant hiện tại
+      tags: [Agentic AI]
+      parameters:
+        - name: active_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Danh sách AI Agent Templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AITemplateResponse'
+    post:
+      summary: Tạo AI Agent Template mới (admin / ai.templates.manage)
+      tags: [Agentic AI]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AITemplateCreateRequest'
+      responses:
+        '201':
+          description: Template đã được tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AITemplateResponse'
+        '400':
+          description: Dữ liệu template không hợp lệ hoặc trùng slug
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền quản lý AI Agent Templates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /ai/templates/{template_id}:
+    get:
+      summary: Chi tiết một AI Agent Template
+      tags: [Agentic AI]
+      parameters:
+        - name: template_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chi tiết AI Agent Template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AITemplateResponse'
+        '404':
+          description: Không tìm thấy template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      summary: Cập nhật AI Agent Template (admin / ai.templates.manage)
+      tags: [Agentic AI]
+      parameters:
+        - name: template_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AITemplateUpdateRequest'
+      responses:
+        '200':
+          description: Template đã được cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AITemplateResponse'
+        '400':
+          description: Dữ liệu cập nhật không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Không có quyền cập nhật template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Xóa AI Agent Template (admin / ai.templates.manage)
+      tags: [Agentic AI]
+      parameters:
+        - name: template_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Đã xóa template
+        '403':
+          description: Không có quyền xóa template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   # ==============================
   # KNOWLEDGE BASE
   # ==============================
@@ -1876,6 +2459,626 @@ paths:
                 $ref: '#/components/schemas/StandardResponse'
         '400':
           description: Chữ ký không hợp lệ hoặc event type không được hỗ trợ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ==============================
+  # PUBLIC INTAKE (DX-TICKET)
+  # ==============================
+  /public/intake/{tenant_slug}:
+    get:
+      summary: Lấy thông tin cổng tiếp nhận ticket công khai theo tổ chức
+      description: >
+        Endpoint công khai (không cần JWT) cho trang `/intake/{tenant_slug}`.
+        Áp dụng rate limit 30 lượt/phút theo IP để chống lạm dụng.
+      tags: [Public Intake]
+      security: []
+      parameters:
+        - name: tenant_slug
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "ictu-demo"
+      responses:
+        '200':
+          description: Thông tin cổng tiếp nhận và danh mục hỗ trợ
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Không tìm thấy tổ chức hoặc chưa cài đặt phân hệ hỗ trợ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Vượt quá giới hạn truy vấn (30/minute)
+
+  /public/intake/{tenant_slug}/tickets:
+    post:
+      summary: Gửi ticket hỗ trợ công khai (tự khớp khách hàng CRM nếu có)
+      description: >
+        Cho phép khách hàng ngoài gửi ticket hỗ trợ không cần đăng nhập (DX-Ticket Ch. 6.2.1).
+        Hệ thống tự động đối khớp email người gửi với danh bạ CRM nếu đã tồn tại và áp dụng rate limit 10 lượt/phút.
+      tags: [Public Intake]
+      security: []
+      parameters:
+        - name: tenant_slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublicIntakeTicketCreate'
+      responses:
+        '201':
+          description: Đã tiếp nhận ticket hỗ trợ
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Không tìm thấy tổ chức
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Dữ liệu đầu vào không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+        '429':
+          description: Vượt quá giới hạn gửi yêu cầu (10/minute)
+
+  # ==============================
+  # USERS & ONE-CLICK OFFBOARDING
+  # ==============================
+  /users:
+    get:
+      summary: Liệt kê tất cả nhân sự trong Tenant hiện tại
+      description: Yêu cầu quyền `users.read`. Đồng thời đối chiếu trạng thái `emailVerified` từ Keycloak.
+      tags: [Users]
+      responses:
+        '200':
+          description: Danh sách nhân sự thuộc Tenant (cô lập qua RLS)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserResponse'
+
+  /users/me/permissions:
+    get:
+      summary: Lấy danh sách quyền hạn của người dùng hiện tại
+      tags: [Users]
+      responses:
+        '200':
+          description: Danh sách mã quyền (`["*"]` nếu là admin)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /users/invite:
+    post:
+      summary: Mời nhân sự mới qua email (tạo tài khoản Keycloak + PostgreSQL + Mattermost)
+      tags: [Users]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteUserRequest'
+      responses:
+        '201':
+          description: Đã tạo tài khoản và gửi email kích hoạt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteUserResponse'
+
+  /users/{user_id}/resend-invite:
+    post:
+      summary: Gửi lại email mời kích hoạt tài khoản cho nhân sự
+      tags: [Users]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Kết quả gửi lại email mời
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteUserResponse'
+        '404':
+          description: Không tìm thấy user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{user_id}/deactivate:
+    patch:
+      summary: Vô hiệu hóa tài khoản nhân viên (tương thích ngược luồng cắt quyền 1 chạm)
+      description: Yêu cầu quyền `users:deactivate`. Khóa DB, Keycloak SSO, Mattermost, Outline và ghi Audit Log.
+      tags: [Users]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Đã vô hiệu hóa tài khoản trên toàn hệ sinh thái
+        '404':
+          description: Không tìm thấy user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{user_id}/offboard:
+    post:
+      summary: Cắt quyền 1 chạm toàn hệ sinh thái (Keycloak + Mattermost + Outline + DB + Audit Log)
+      description: >
+        Thực thi `UserOffboardingUseCase` (Mục 4.2.1 & 10.5.2 DX-OS): thu hồi đồng thời tài khoản PostgreSQL,
+        khóa & logout phiên Keycloak, vô hiệu hóa tài khoản Mattermost, đình chỉ Outline Wiki và ghi Audit Log.
+        Yêu cầu quyền `users:deactivate`.
+      tags: [Users]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OffboardUserRequest'
+      responses:
+        '200':
+          description: Báo cáo chi tiết trạng thái thu hồi trên từng hệ thống
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OffboardingReport'
+        '400':
+          description: Tham số không hợp lệ (VD tự cắt quyền chính mình)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy nhân sự trong tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ==============================
+  # PRIVACY & COMPLIANCE (NĐ 13/2023)
+  # ==============================
+  /privacy/classifications:
+    get:
+      summary: Ma trận 4 mức phân loại bảo mật dữ liệu (Public / Internal / Confidential / Secret)
+      description: Yêu cầu quyền `users.read`.
+      tags: [Privacy & Compliance (NĐ 13/2023)]
+      responses:
+        '200':
+          description: Danh sách chính sách phân loại 4 mức bảo mật
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /privacy/consents:
+    get:
+      summary: Liệt kê nhật ký đồng ý xử lý dữ liệu cá nhân (NĐ 13/2023)
+      description: Yêu cầu quyền `users.read`.
+      tags: [Privacy & Compliance (NĐ 13/2023)]
+      parameters:
+        - name: subject_email
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status_filter
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: data_classification
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PUBLIC, INTERNAL, CONFIDENTIAL, SECRET]
+      responses:
+        '200':
+          description: Danh sách bản ghi consent của tenant
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      summary: Ghi nhận sự đồng ý xử lý dữ liệu cá nhân (Consent)
+      description: Yêu cầu quyền `users.read`.
+      tags: [Privacy & Compliance (NĐ 13/2023)]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordConsentRequest'
+      responses:
+        '201':
+          description: Đã ghi nhận bản ghi đồng ý (FORCE RLS theo tenant)
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Tham số phân loại hoặc email không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /privacy/consents/{consent_id}/withdraw:
+    post:
+      summary: Thu hồi sự đồng ý xử lý dữ liệu cá nhân (Consent Withdrawal)
+      description: Yêu cầu quyền `users.read`.
+      tags: [Privacy & Compliance (NĐ 13/2023)]
+      parameters:
+        - name: consent_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawConsentRequest'
+      responses:
+        '200':
+          description: Đã thu hồi consent thành công
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Không tìm thấy bản ghi consent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /privacy/dsar/requests:
+    get:
+      summary: Lịch sử thực thi yêu cầu DSAR (Ẩn danh / Xóa dữ liệu cá nhân)
+      description: Yêu cầu quyền `users.read`.
+      tags: [Privacy & Compliance (NĐ 13/2023)]
+      responses:
+        '200':
+          description: Danh sách yêu cầu DSAR đã ghi nhận
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /privacy/dsar/anonymize:
+    post:
+      summary: Ẩn danh / Xóa dữ liệu cá nhân (DSAR — Quyền được lãng quên NĐ 13/2023)
+      description: Yêu cầu quyền `users:deactivate`. Ẩn danh PII trên PostgreSQL và thu hồi truy cập liên kết.
+      tags: [Privacy & Compliance (NĐ 13/2023)]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DSARAnonymizeRequest'
+      responses:
+        '200':
+          description: Kết quả ẩn danh dữ liệu cá nhân và nhật ký DSAR
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Thiếu thông tin định danh chủ thể hoặc tham số không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy chủ thể dữ liệu trong tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /privacy/admin-2fa/enforce:
+    post:
+      summary: Bắt buộc xác thực 2 bước (CONFIGURE_TOTP) cho các tài khoản quản trị viên
+      description: Yêu cầu quyền `users:deactivate`. Áp dụng requiredAction `CONFIGURE_TOTP` trên Keycloak cho toàn bộ tài khoản admin của tenant.
+      tags: [Privacy & Compliance (NĐ 13/2023)]
+      responses:
+        '200':
+          description: Báo cáo kết quả áp dụng 2FA cho các tài khoản quản trị
+          content:
+            application/json:
+              schema:
+                type: object
+
+  # ==============================
+  # CONTEXT BROKER & DIGITAL TWIN (REAL DATA)
+  # ==============================
+  /context/health:
+    get:
+      summary: Kiểm tra trạng thái sẵn sàng schema `context.entity_state`
+      tags: [Context & Realtime]
+      responses:
+        '200':
+          description: Trạng thái bảng `context.entity_state` và thông tin Alembic migration
+
+  /context/entities:
+    get:
+      summary: Truy vấn danh sách thực thể không gian Digital Twin thật từ `context.entity_state`
+      description: >
+        Chỉ truy vấn dữ liệu thật từ `context.entity_state` theo `tenant_id` (đã loại bỏ hoàn toàn
+        chế độ mockdata/Sandbox sau Issue #925). Hỗ trợ lọc theo loại thực thể, từ khóa và khung tọa độ `bbox`.
+      tags: [Context & Realtime]
+      parameters:
+        - name: type
+          in: query
+          required: false
+          description: "Lọc theo NGSI-LD Entity Type (VD: Room, Asset)"
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: "Từ khóa tìm kiếm theo tên, mã hoặc URN"
+          schema:
+            type: string
+        - name: bbox
+          in: query
+          required: false
+          description: "Khung bản đồ dạng 'min_lon,min_lat,max_lon,max_lat' (WGS84)"
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: "Danh sách thực thể Digital Twin thật của tenant (`source: entity_state`)"
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      summary: Nạp hoặc cập nhật batch thực thể NGSI-LD thật vào `context.entity_state`
+      description: Yêu cầu quyền `context.manage`. Tối đa 200 thực thể mỗi lượt nạp.
+      tags: [Context & Realtime]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContextEntityIngestRequest'
+      responses:
+        '201':
+          description: Đã nạp/cập nhật thực thể thành công vào `context.entity_state`
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: URN không hợp lệ, khác tenant hoặc thiếu đồng thời longitude/latitude
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /context/entities/{entity_id}:
+    get:
+      summary: Chi tiết một thực thể Digital Twin theo ID/URN từ `context.entity_state`
+      tags: [Context & Realtime]
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "URN NGSI-LD đầy đủ hoặc mã thực thể"
+      responses:
+        '200':
+          description: Chi tiết thực thể Digital Twin
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Không tìm thấy thực thể trong `context.entity_state`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /context/notifications:
+    post:
+      summary: Webhook nhận notification từ Orion-LD (Anti-Sync Loop)
+      description: >
+        Cập nhật trực tiếp vào `context.entity_state` và phát sự kiện vào Redis Streams,
+        tuyệt đối không ghi ngược vào `context.context_outbox` để tránh vòng lặp vô tận.
+        Xác thực qua header `X-Orion-Webhook-Secret`.
+      tags: [Context & Realtime]
+      security: []
+      parameters:
+        - name: X-Orion-Webhook-Secret
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NGSINotificationPayload'
+      responses:
+        '200':
+          description: Đã xử lý thông báo thực thể
+        '401':
+          description: Thiếu hoặc sai `X-Orion-Webhook-Secret`
+
+  /context/subscriptions:
+    get:
+      summary: Danh sách Orion subscriptions đang hoạt động (`ACTIVE`) của tenant
+      tags: [Context & Realtime]
+      responses:
+        '200':
+          description: Danh sách subscriptions của tenant
+    post:
+      summary: Đăng ký Orion subscription theo dõi entity type (chống SSRF)
+      description: Yêu cầu quyền `context.manage`.
+      tags: [Context & Realtime]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubscriptionRequest'
+      responses:
+        '201':
+          description: Đã đăng ký subscription thành công
+        '400':
+          description: "`callback_url` vi phạm chính sách chống SSRF"
+        '502':
+          description: Lỗi giao tiếp Orion-LD Context Broker
+
+  /context/subscriptions/{subscription_id}:
+    delete:
+      summary: Hủy đăng ký Orion subscription
+      description: Yêu cầu quyền `context.manage`.
+      tags: [Context & Realtime]
+      parameters:
+        - name: subscription_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đã hủy subscription
+        '404':
+          description: Không tìm thấy subscription thuộc tenant
+        '502':
+          description: Lỗi giao tiếp Orion-LD Context Broker
+
+  /context/outbox/replay-dlq:
+    post:
+      summary: Tái xử lý các bản ghi Outbox bị lỗi trong Dead Letter Queue (DLQ)
+      description: Yêu cầu quyền `context.manage`.
+      tags: [Context & Realtime]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+      responses:
+        '200':
+          description: Số lượng bản ghi DLQ đã được đưa lại vào hàng đợi xử lý
+
+  # ==============================
+  # DATA SOVEREIGNTY & EXPORT
+  # ==============================
+  /export:
+    post:
+      summary: Kết xuất toàn bộ dữ liệu của tenant ra định dạng mở (JSON/CSV)
+      description: >
+        Chỉ dành cho `tenant_admin` hoặc `superadmin`. Tạo gói xuất dữ liệu chuẩn mở kèm mã kiểm chứng SHA-256
+        và lưu vết bản ghi snapshot.
+      tags: [Data Sovereignty & Export]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DataExportRequest'
+      responses:
+        '200':
+          description: Thông tin file export và checksum SHA-256
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataExportResponse'
+        '403':
+          description: Không có quyền kết xuất dữ liệu tổ chức
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /export/snapshots:
+    get:
+      summary: Liệt kê các snapshot kết xuất dữ liệu của tenant hiện tại
+      description: Chỉ dành cho `tenant_admin` hoặc `superadmin`.
+      tags: [Data Sovereignty & Export]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Danh sách snapshot đã xuất của tenant
+          content:
+            application/json:
+              schema:
+                type: object
+        '403':
+          description: Không có quyền xem snapshot dữ liệu tổ chức
           content:
             application/json:
               schema:

@@ -389,11 +389,11 @@ Hệ thống cần đồng bộ dữ liệu thay đổi từ các phân hệ ngh
 
 ---
 
-## 4. Kiến trúc Chi tiết Lớp 3 (Context Broker, Digital Twin & Realtime Dataflow)
+## 5. Kiến trúc Chi tiết Lớp 3 (Context Broker, Digital Twin & Realtime Dataflow)
 
 Lớp 3 kết nối dữ liệu vận hành từ các phân hệ plugin thành mô hình **Bản sao số (Digital Twin)** thời gian thực, tuân thủ chuẩn mở quốc tế **ETSI NGSI-LD** và hỗ trợ truy vấn không gian qua **PostGIS**.
 
-### 4.1. Sơ đồ Luồng Đồng bộ Dữ liệu (Sequence Diagram)
+### 5.1. Sơ đồ Luồng Đồng bộ Dữ liệu (Sequence Diagram)
 
 ```mermaid
 sequenceDiagram
@@ -433,7 +433,7 @@ sequenceDiagram
     Hasura-->>User: GraphQL Subscription / Live Query update
 ```
 
-### 4.2. Cơ chế Chống Vòng lặp Đồng bộ (Anti-Sync Loop)
+### 5.2. Cơ chế Chống Vòng lặp Đồng bộ (Anti-Sync Loop)
 
 ```mermaid
 flowchart LR
@@ -446,6 +446,59 @@ flowchart LR
 ```
 
 - Endpoint `/api/v1/context/notifications` chỉ cập nhật vào bảng cache `context.entity_state` và Redis stream, **tuyệt đối không ghi vào bảng outbox**, triệt tiêu hoàn toàn khả năng lặp vô hạn.
+
+---
+
+## 6. Kiến trúc Thực chiến DX-OS v1.1.0
+
+Phiên bản `v1.1.0` chuẩn hóa hệ điều hành tổ chức theo phương pháp luận **DX-OS**, khép kín 4 trục thực chiến: **Chống sai sót (Poka-Yoke + Z3)**, **Vận hành liên thông (Public Intake + One-Click Offboarding)**, **Tuân thủ & Chủ quyền dữ liệu (NĐ 13/2023 + Export SHA-256)** và **Bản sao số Dữ liệu thật (#925)**.
+
+```mermaid
+flowchart TD
+    ExtUser(("Khách ngoài / CTV")) -->|"/intake/tenantSlug"| Intake["Public Intake API (SlowAPI)"]
+    Admin(("Quản trị viên")) -->|"2FA TOTP (Keycloak)"| CoreAPI["FastAPI Core Engine v1.1.0"]
+    Intake -->|"Tự khớp Email CRM"| CoreAPI
+
+    CoreAPI -->|"Poka-Yoke process + sla & Z3 SMT"| Plugins["5 Core Plugins (CRM/Procurement/Finance/HR/ITSM)"]
+    CoreAPI -->|"POST /users/id/offboard"| Offboard["UserOffboardingUseCase"]
+    Offboard -->|"Thu hồi phiên & Khóa"| KC["Keycloak SSO"]
+    Offboard -->|"Deactivate User"| MM["Mattermost"]
+    Offboard -->|"Suspend User"| OL["Outline Wiki"]
+    Offboard -->|"Ghi Audit Log"| PG[("PostgreSQL 16 FORCE RLS")]
+
+    CoreAPI -->|"NĐ 13/2023 Privacy API"| Privacy["data_consents & dsar_requests"]
+    CoreAPI -->|"POST /export"| Export["Snapshot JSON/CSV + SHA-256"]
+    CoreAPI -->|"POST /context/entities"| Twin["Digital Twin (context.entity_state thật)"]
+    CoreAPI -->|"RAG + /ai/templates"| AI["AI Orchestrator (Outline + Qdrant + Ollama)"]
+```
+
+| Phân hệ / Năng lực `v1.1.0` | Thành phần triển khai thực tế | Bảo đảm kỹ thuật chính |
+|:---|:---|:---|
+| **Poka-Yoke (`process` + `sla`) & Z3 SMT** | `crm-module` (`v1.2.0`), `procurement-module` (`v1.1.0`), `finance-module` (`v1.1.0`), `hr-module` (`v1.3.0`), `it-helpdesk-module` + `z3_verifier.py` | Chặn chuyển trạng thái sai quy trình tại Backend Engine (VD: `WON` thiếu giá trị/ngày chốt, `LOST` thiếu lý do, duyệt PO/chi tiêu thiếu nhà cung cấp/mã chứng từ) và chứng minh hạn mức phê duyệt bằng Z3 Solver. |
+| **Public Intake Form (DX-Ticket)** | Trang Next.js `/intake/[tenantSlug]` & router `public_intake.py` (`/api/v1/public/intake/*`) | Tiếp nhận ticket công khai không cần đăng nhập, giới hạn tần suất SlowAPI (`30/min` GET, `10/min` POST), tự khớp khách hàng CRM qua email. |
+| **One-Click Ecosystem Offboarding** | `UserOffboardingUseCase` + `POST /api/v1/users/{user_id}/offboard` + `PATCH /deactivate` | Cắt quyền đồng thời PostgreSQL, Keycloak SSO (khóa + logout toàn bộ session), Mattermost, Outline Wiki và lưu Audit Log. |
+| **Tuân thủ NĐ 13/2023 & Admin 2FA** | Migration `s3n4o5p6q7r9` (`data_consents`, `dsar_requests`), `privacy.py` (`/api/v1/privacy/*`), `PrivacyTab.tsx` | Kích hoạt `FORCE ROW LEVEL SECURITY`, phân loại 4 mức dữ liệu (`PUBLIC`/`INTERNAL`/`CONFIDENTIAL`/`SECRET`), thực thi DSAR ẩn danh PII và bắt buộc `CONFIGURE_TOTP` trên Keycloak cho quản trị viên. |
+| **Chủ quyền Dữ liệu, RAG & AI Templates** | `export.py` (`/api/v1/export*`), `ai.py` (`/api/v1/ai/templates*`), `rag_ingestion.py` | Xuất snapshot JSON/CSV kèm chữ ký băm SHA-256; AI Co-Pilot bám tri thức thật từ Outline Wiki + Qdrant với hệ thống mẫu tác tử cấu hình theo tenant. |
+| **Digital Twin Dữ liệu Thật (#925)** | `context.py` (`/api/v1/context/health`, `POST/GET /api/v1/context/entities`), `deploy/scripts/seed_context_entities.sql` | Loại bỏ hoàn toàn mockdata/Sandbox Mode trên Digital Twin; chỉ hiển thị thực thể thật từ `context.entity_state` hoặc hướng dẫn nạp dữ liệu tường minh khi bảng trống. |
+| **MFE Gateway & Chế độ DX-Lite** | `core-engine/frontend` (MFE Gateway thay Appsmith), `deploy/docker-compose.dx-lite.yml` | Kết xuất giao diện động plugin ngay trong App Shell không phụ thuộc Appsmith; cung cấp hồ sơ triển khai gọn nhẹ cho doanh nghiệp vừa và nhỏ (SME). |
+
+### 6.1. Poka-Yoke (`process` + `sla`) & Xác minh Hình thức Z3 SMT
+Mỗi `manifest.yaml` của 5 plugin lõi khai báo ràng buộc `process` (trường bắt buộc khi chuyển trạng thái, chuyển tiếp hợp lệ) và `sla` (thời hạn phản hồi/xử lý). Khi người dùng hoặc AI Orchestrator gọi API cập nhật bản ghi, Backend Engine thực thi xác thực tại tầng Domain trước khi commit xuống PostgreSQL, kết hợp Z3 SMT Solver để kiểm chứng tính nhất quán của ma trận phê duyệt PO/khoản chi.
+
+### 6.2. Public Intake Form (DX-Ticket Mục 6.2.1)
+Endpoint `/api/v1/public/intake/{tenant_slug}` trả thông tin danh mục hỗ trợ công khai; `/api/v1/public/intake/{tenant_slug}/tickets` kiểm tra dữ liệu đầu vào, đối chiếu `reporter_email` với bảng khách hàng CRM trong cùng tenant và tạo ticket kèm bản ghi Outbox.
+
+### 6.3. One-Click Ecosystem Offboarding (Mục 4.2.1 & 10.5.2)
+Thay vì chỉ đăng xuất phiên Keycloak cục bộ, `UserOffboardingUseCase` điều phối tuần tự và ghi báo cáo trạng thái từng dịch vụ (`OffboardingReport`): vô hiệu hóa bản ghi PostgreSQL -> khóa và thu hồi toàn bộ phiên Keycloak -> vô hiệu hóa tài khoản Mattermost -> đình chỉ tài khoản Outline Wiki -> ghi `audit_logs` không thể chối bỏ.
+
+### 6.4. Tuân thủ Luật Bảo vệ Dữ liệu Cá nhân — NĐ 13/2023 & Admin 2FA
+Toàn bộ bản ghi đồng ý xử lý dữ liệu (`data_consents`) và yêu cầu thực thi quyền chủ thể dữ liệu (`dsar_requests`) được bảo vệ bởi `FORCE ROW LEVEL SECURITY`. Quản trị viên có thể theo dõi ma trận phân loại 4 mức (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), kích hoạt quy trình DSAR ẩn danh hóa (`POST /api/v1/privacy/dsar/anonymize`) và áp dụng bắt buộc `CONFIGURE_TOTP` (`POST /api/v1/privacy/admin-2fa/enforce`) cho mọi tài khoản quản trị trên Keycloak.
+
+### 6.5. Chủ quyền Dữ liệu, RAG Grounding & AI Agent Templates
+Doanh nghiệp nắm toàn quyền rút xuất dữ liệu sang định dạng mở JSON/CSV kèm checksum SHA-256 (`POST /api/v1/export`, `GET /api/v1/export/snapshots`). Song song đó, AI Agent Templates (`/api/v1/ai/templates*`) cho phép cấu hình `system_prompt`, phạm vi tài liệu RAG (`collection_ids`) và danh sách hành động DX-DSL được phép (`allowed_actions`).
+
+### 6.6. Digital Twin Dữ liệu Thật (#925) & Chế độ DX-Lite / MFE Gateway
+Từ bản cập nhật `#925`, hệ thống chấm dứt việc sinh dữ liệu giả (Sandbox/demo fallback) trên bản đồ Digital Twin: `GET /api/v1/context/entities` chỉ truy vấn `context.entity_state`, trả kèm cờ `schema_ready` và `empty_hint`; dữ liệu thật được nạp qua `POST /api/v1/context/entities`, Orion-LD webhook hoặc script SQL `deploy/scripts/seed_context_entities.sql`. Toàn bộ UI plugin vận hành qua Micro-Frontend Gateway nội sinh (đã loại bỏ Appsmith), đồng thời hỗ trợ hồ sơ `deploy/docker-compose.dx-lite.yml` tiết kiệm tài nguyên cho SME.
 
 
 
