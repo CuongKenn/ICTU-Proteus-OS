@@ -51,7 +51,7 @@ def test_all_9_plugins_pass_ngsi_contract_and_manifest_validator():
         for p in plugins_root.iterdir()
         if p.is_dir() and not p.name.startswith("_") and (p / "manifest.yaml").exists()
     )
-    assert len(plugin_dirs) == 9
+    assert len(plugin_dirs) >= 9
 
     for plugin_dir in plugin_dirs:
         manifest_path = plugin_dir / "manifest.yaml"

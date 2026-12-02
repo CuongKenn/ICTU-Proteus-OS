@@ -1,0 +1,89 @@
+# Copyright (c) 2026 CuongKenn & ICTU Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Plugin Manifest — maturity-assessment (Đánh giá Độ chín Số HPDI)
+
+name: "maturity-assessment"
+display_name: "Đánh giá Độ chín Số (HPDI)"
+version: "1.0.0"
+description: |
+  Plugin đánh giá mức độ trưởng thành chuyển đổi số theo 4 trục H-P-D-I (Human, Process, Data, Infrastructure), tự động tính điểm 0-100, xếp hạng Level 1-5 và hiển thị biểu đồ Radar 4 trục.
+author: "ICTU Team"
+license: "AGPL-3.0-or-later"
+icon_url: "/plugins/maturity-assessment/icon.png"
+is_official: true
+homepage_url: "https://github.com/CuongKenn/ICTU_Proteus-os"
+category: "Analytics"
+credentials_schema: []
+
+compatibility:
+  proteus_os_min_version: "1.0.0"
+  dsl_spec_version: "1.0"
+
+database:
+  tables:
+    - "maturity_questions"
+    - "maturity_assessments"
+    - "maturity_answers"
+  seed_file: "db/seed_data.sql"
+
+dashboards:
+  - id: "dash_maturity_radar"
+    name: "Radar Độ chín Số HPDI"
+    file: "dashboards/maturity_radar.json"
+
+ui:
+  external_url: "${PLUGINS_MFE_URL}/maturity-assessment"
+
+roles:
+  - name: "maturity_assessor"
+    display_name: "Chuyên viên đánh giá HPDI"
+    description: "Thực hiện khảo sát, nhập điểm và xem radar độ chín số"
+    permissions:
+      - "maturity:questions:read"
+      - "maturity:assessments:read"
+      - "maturity:assessments:write"
+      - "maturity:answers:read"
+      - "maturity:answers:write"
+
+  - name: "maturity_viewer"
+    display_name: "Người xem báo cáo HPDI"
+    description: "Xem kết quả đánh giá và biểu đồ radar độ chín số"
+    permissions:
+      - "maturity:questions:read"
+      - "maturity:assessments:read"
+      - "maturity:answers:read"
+
+ngsi:
+  entities:
+    - table: "maturity_assessments"
+      type: "MaturityAssessment"
+      id_pattern: "urn:ngsi-ld:MaturityAssessment:{tenant}:{id}"
+      attributes:
+        - column: "title"
+          target: "title"
+          type: "Property"
+        - column: "status"
+          target: "status"
+          type: "Property"
+        - column: "overall_score"
+          target: "overallScore"
+          type: "Property"
+        - column: "maturity_level"
+          target: "maturityLevel"
+          type: "Property"
+        - column: "h_score"
+          target: "humanScore"
+          type: "Property"
+        - column: "p_score"
+          target: "processScore"
+          type: "Property"
+        - column: "d_score"
+          target: "dataScore"
+          type: "Property"
+        - column: "i_score"
+          target: "infraScore"
+          type: "Property"
+        - column: "created_at"
+          target: "createdAt"
+          type: "Property"
