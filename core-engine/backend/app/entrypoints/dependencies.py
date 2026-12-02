@@ -204,7 +204,7 @@ async def get_plugin_uninstall_use_case(
         keycloak_adapter=keycloak_adapter,
         mattermost_adapter=mattermost_adapter,
         session=db,
-        event_bus=request.app.state.redis_event_bus,
+        event_bus=event_bus,
         tenant_repo=SQLAlchemyTenantRepository(session=db),
     )
 
