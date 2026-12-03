@@ -4,10 +4,16 @@ Tất cả các thay đổi đáng chú ý của dự án **Proteus OS** sẽ đ
 
 Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org/spec/v2.0.0.html) và định dạng [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased] - Sắp tới
+## [v1.2.0] - 2026-12-03
+
+### Added
+- [poka-yoke/ecosystem] Phủ đồng bộ Poka-Yoke (`process` + `sla`) cho 4 plugin chính thức còn lại (`plugins/asset-module` v1.2.0, `plugins/document-module` v1.1.0, `plugins/meeting-module` v1.1.0, `plugins/project-module` v1.1.0 — đạt 100% 9/9 module chính thức), đồng bộ `db/seed_data.sql` + `migrations/V*__add_poka_yoke_fields.sql`, bổ sung rào chắn liên bảng `no_open_children` (chặn đóng dự án khi còn task chưa `DONE`) trong `PluginRecordsUseCase` / `ManifestValidator`, và nâng cấp `scripts/verify_plugin_contracts.py` (Check #7) kiểm định tự động `process` + `sla` trong CI (#931, #932).
+- [poka-yoke/ux] Bổ sung Poka-Yoke Interactive UX: API `GET /api/v1/plugins/{code}/process` và `GET /api/v1/plugins/{code}/records/{table}/{record_id}/guard-preview`, helper `src/lib/pokaYoke.ts`, thanh hướng dẫn `PokaYokeGuideBar` trên trang `/plugins/[code_name]`, và nâng cấp `ProjectsPage.tsx` (MFE `project-module`) tự động lọc trạng thái đích hợp lệ, gắn dấu bắt buộc (`*`), cảnh báo trực tiếp nếu còn task chưa `DONE` và khóa nút Lưu (#933, #934).
+- [audit-compliance/dr] Bổ sung **Audit Log Explorer & Compliance Export**: method `query_logs`, router `GET /api/v1/audit-logs` & `GET /api/v1/audit-logs/export` (JSON/CSV kèm mã băm toàn vẹn SHA-256), tab `AuditLogsTab` trong Settings (`/settings`), cùng script kiểm diễn phục hồi PostgreSQL `deploy/scripts/dr_drill_verify.sh` đo RPO/RTO và kiểm tra 6 bảng lõi + `FORCE ROW LEVEL SECURITY` (#933, #934).
+- [e2e/docs] Cấu hình `@playwright/test` và bổ sung 4 kịch bản E2E cốt lõi (`public-intake`, `privacy-audit-offboarding`, `digital-twin-real-data`, `poka-yoke-interactive`), cập nhật `docs/demo-guide.md` (Kịch bản 5–8) và đồng bộ `docs/api-swagger.yaml` (57 paths), `docs/architecture.md`, `README.md` (#929, #930, #933, #934).
 
 ### Changed
-- [digital-twin] Gỡ bỏ toàn bộ dữ liệu mẫu/Sandbox (`_build_ictu_campus_demo_entities`, `campus_seed_preview`, `buildCampusSandboxEntities`), `GET /api/v1/context/entities` chỉ đọc từ `context.entity_state` (trả `[]` kèm `empty_hint` và `schema_ready`), `GET /api/v1/context/entities/{id}` trả `404` khi chưa có dữ liệu; bổ sung endpoint nạp thực thể thật `POST /api/v1/context/entities`, `GET /api/v1/context/health` và script `deploy/scripts/seed_context_entities.sql` (Closes #925).
+- [digital-twin] Gỡ bỏ toàn bộ dữ liệu mẫu/Sandbox (`_build_ictu_campus_demo_entities`, `campus_seed_preview`, `buildCampusSandboxEntities`), `GET /api/v1/context/entities` chỉ đọc từ `context.entity_state` (trả `[]` kèm `empty_hint` và `schema_ready`), `GET /api/v1/context/entities/{id}` trả `404` khi chưa có dữ liệu; bổ sung endpoint nạp thực thể thật `POST /api/v1/context/entities`, `GET /api/v1/context/health` và script `deploy/scripts/seed_context_entities.sql` (Closes #925, #928).
 
 ## [v1.1.0] - 2026-12-02
 
