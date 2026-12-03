@@ -43,6 +43,7 @@ from app.core.use_cases.proactive_monitor import ProactiveMonitorAgent
 from app.core.use_cases.rag_ingestion import RAGIngestionUseCase
 from app.entrypoints.routers import (
     ai,
+    audit_logs,
     auth,
     context,
     embed,
@@ -542,3 +543,4 @@ app.include_router(export.router, prefix="/api/v1", tags=["Data Sovereignty"])
 app.include_router(context.router, prefix="/api/v1", tags=["Context & Realtime"])
 app.include_router(public_intake.router, prefix="/api/v1", tags=["Public Intake"])
 app.include_router(privacy.router, prefix="/api/v1", tags=["Privacy & Compliance"])
+app.include_router(audit_logs.router, prefix="/api/v1", tags=["Audit & Compliance"])

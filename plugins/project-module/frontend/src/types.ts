@@ -20,6 +20,8 @@ export interface Project {
   end_date: string; // YYYY-MM-DD
   budget: number; // VND
   status: ProjectStatus;
+  acceptance_report_url?: string | null;
+  cancel_reason?: string | null;
 }
 
 export interface Milestone {

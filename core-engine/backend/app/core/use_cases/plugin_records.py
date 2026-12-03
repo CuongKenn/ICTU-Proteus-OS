@@ -476,6 +476,226 @@ class PluginRecordsUseCase:
         row = res.mappings().first()
         return _jsonable(dict(row)) if row else {}
 
+    async def _evaluate_open_children(
+        self,
+        ctx: TenantContext,
+        *,
+        record_uuid: Any,
+        child_guards: list[Any],
+        allowed_tables: set[str],
+    ) -> list[dict[str, Any]]:
+        """Đếm số bản ghi con chưa ở trạng thái đóng cho từng child guard."""
+        results: list[dict[str, Any]] = []
+        schema = self._schema(ctx)
+        for cg in child_guards:
+            if (
+                cg.table not in allowed_tables
+                or not _TABLE_PATTERN.match(cg.table)
+                or not _TABLE_PATTERN.match(cg.foreign_key)
+                or not _TABLE_PATTERN.match(cg.status_field)
+                or not cg.closed_states
+            ):
+                raise DSLInvalidParametersError(
+                    f"Cấu hình no_open_children không hợp lệ cho bảng '{cg.table}'."
+                )
+            closed_params = {f"cs_{i}": st for i, st in enumerate(cg.closed_states)}
+            placeholders = ", ".join(f":cs_{i}" for i in range(len(cg.closed_states)))
+            child_qt = self._qt(schema, cg.table)
+            open_res = await self.session.execute(
+                text(
+                    f"SELECT COUNT(*) FROM {child_qt} "
+                    f'WHERE "{cg.foreign_key}" = :rid '
+                    f'AND ("{cg.status_field}" IS NULL '
+                    f'OR "{cg.status_field}" NOT IN ({placeholders}))'
+                ),
+                {"rid": record_uuid, **closed_params},
+            )
+            open_count = int(open_res.scalar() or 0)
+            results.append(
+                {
+                    "table": cg.table,
+                    "foreign_key": cg.foreign_key,
+                    "status_field": cg.status_field,
+                    "closed_states": list(cg.closed_states),
+                    "open_count": open_count,
+                }
+            )
+        return results
+
+    async def preview_transition_guard(
+        self,
+        ctx: TenantContext,
+        plugin_code: str,
+        table: str,
+        record_id: str,
+        target_state: str,
+    ) -> dict[str, Any]:
+        """Xem trước điều kiện Poka-Yoke cho 1 bản ghi trước khi chuyển trạng thái."""
+        from app.core.use_cases.poka_yoke import (
+            _find_process_entity,
+            _is_missing_or_empty,
+            _match_transition,
+        )
+
+        await self._resolve_table(plugin_code, table)
+        await self._require_active(ctx, plugin_code)
+        await self._require_table_permission(ctx, plugin_code, table, "read")
+        try:
+            uuid.UUID(str(record_id))
+        except ValueError as exc:
+            raise DSLInvalidParametersError("record id phải là UUID.") from exc
+
+        schema = self._schema(ctx)
+        await self._columns(schema, table)
+        qt = self._qt(schema, table)
+        rid_param = self._coerce("uuid", "id", record_id)
+        existing_res = await self.session.execute(
+            text(f"SELECT * FROM {qt} WHERE id = :rid"),
+            {"rid": rid_param},
+        )
+        existing_row = existing_res.mappings().first()
+        if existing_row is None:
+            raise PluginNotFoundError(
+                f"Bản ghi '{record_id}' không tồn tại trong '{table}'."
+            )
+        record_dict = dict(existing_row)
+
+        manifest = self.manifest_parser.parse(plugin_code)
+        entity = _find_process_entity(manifest, table=table)
+        if entity is None:
+            return {
+                "plugin": plugin_code,
+                "table": table,
+                "record_id": str(record_id),
+                "has_process": False,
+                "current_state": record_dict.get("status"),
+                "target_state": target_state,
+                "valid_target_states": [],
+                "transition_allowed": True,
+                "role_allowed": True,
+                "allowed_roles": [],
+                "required_fields": [],
+                "missing_fields": [],
+                "open_children": [],
+                "can_transition": True,
+                "error_message": None,
+            }
+
+        status_field = entity.status_field or "status"
+        current_state = str(
+            record_dict.get(status_field) or entity.initial_state or ""
+        ).strip()
+        target_clean = str(target_state or "").strip()
+
+        valid_targets = list(
+            dict.fromkeys(
+                tr.to_state
+                for tr in entity.transitions
+                if tr.from_state in (current_state, "*")
+            )
+        )
+
+        matched = _match_transition(
+            entity,
+            current_state=current_state,
+            target_state=target_clean,
+        )
+        if target_clean == current_state:
+            return {
+                "plugin": plugin_code,
+                "table": table,
+                "record_id": str(record_id),
+                "has_process": True,
+                "status_field": status_field,
+                "current_state": current_state,
+                "target_state": target_clean,
+                "valid_target_states": valid_targets,
+                "transition_allowed": True,
+                "role_allowed": True,
+                "allowed_roles": [],
+                "required_fields": [],
+                "missing_fields": [],
+                "open_children": [],
+                "can_transition": True,
+                "error_message": None,
+            }
+
+        if matched is None:
+            return {
+                "plugin": plugin_code,
+                "table": table,
+                "record_id": str(record_id),
+                "has_process": True,
+                "status_field": status_field,
+                "current_state": current_state,
+                "target_state": target_clean,
+                "valid_target_states": valid_targets,
+                "transition_allowed": False,
+                "role_allowed": False,
+                "allowed_roles": [],
+                "required_fields": [],
+                "missing_fields": [],
+                "open_children": [],
+                "can_transition": False,
+                "error_message": (
+                    f"Không cho phép chuyển trạng thái từ '{current_state or 'UNKNOWN'}' "
+                    f"sang '{target_clean}' cho '{table}'."
+                ),
+            }
+
+        guard = matched.guard
+        allowed_roles = list(guard.allowed_roles) if guard else []
+        role_allowed = True
+        if allowed_roles and not has_admin_role(ctx.roles):
+            role_allowed = bool(set(ctx.roles or []) & set(allowed_roles))
+
+        req_fields: list[str] = list(matched.required_fields or [])
+        if guard:
+            for f_name in [*guard.required_fields, *guard.non_empty_fields]:
+                if f_name not in req_fields:
+                    req_fields.append(f_name)
+
+        missing_fields = [
+            f for f in req_fields if _is_missing_or_empty(record_dict.get(f))
+        ]
+        open_children: list[dict[str, Any]] = []
+        if guard and guard.no_open_children:
+            allowed_tables = set(
+                manifest.database.tables if manifest and manifest.database else []
+            )
+            open_children = await self._evaluate_open_children(
+                ctx,
+                record_uuid=rid_param,
+                child_guards=guard.no_open_children,
+                allowed_tables=allowed_tables,
+            )
+
+        can_transition = (
+            role_allowed
+            and not missing_fields
+            and all(item["open_count"] == 0 for item in open_children)
+        )
+        return {
+            "plugin": plugin_code,
+            "table": table,
+            "record_id": str(record_id),
+            "has_process": True,
+            "status_field": status_field,
+            "current_state": current_state,
+            "target_state": target_clean,
+            "valid_target_states": valid_targets,
+            "transition_allowed": True,
+            "role_allowed": role_allowed,
+            "allowed_roles": allowed_roles,
+            "required_fields": req_fields,
+            "missing_fields": missing_fields,
+            "open_children": open_children,
+            "can_transition": can_transition,
+            "error_message": (
+                (guard.error_message if guard else None) if not can_transition else None
+            ),
+        }
+
     async def update_record(
         self,
         ctx: TenantContext,
@@ -544,42 +764,22 @@ class PluginRecordsUseCase:
                         else []
                     )
                     target_status_val = coerced.get(proc_ent.status_field or "status")
-                    for cg in matched_transition.guard.no_open_children:
-                        if (
-                            cg.table not in allowed_tables
-                            or not _TABLE_PATTERN.match(cg.table)
-                            or not _TABLE_PATTERN.match(cg.foreign_key)
-                            or not _TABLE_PATTERN.match(cg.status_field)
-                            or not cg.closed_states
-                        ):
-                            raise DSLInvalidParametersError(
-                                f"Cấu hình no_open_children không hợp lệ cho bảng '{cg.table}'."
-                            )
-                        closed_params = {
-                            f"cs_{i}": st for i, st in enumerate(cg.closed_states)
-                        }
-                        placeholders = ", ".join(
-                            f":cs_{i}" for i in range(len(cg.closed_states))
-                        )
-                        child_qt = self._qt(self._schema(ctx), cg.table)
-                        open_res = await self.session.execute(
-                            text(
-                                f"SELECT COUNT(*) FROM {child_qt} "
-                                f'WHERE "{cg.foreign_key}" = :rid '
-                                f'AND ("{cg.status_field}" IS NULL '
-                                f'OR "{cg.status_field}" NOT IN ({placeholders}))'
-                            ),
-                            {"rid": rid_param, **closed_params},
-                        )
-                        open_count = int(open_res.scalar() or 0)
-                        if open_count > 0:
+                    child_results = await self._evaluate_open_children(
+                        ctx,
+                        record_uuid=rid_param,
+                        child_guards=matched_transition.guard.no_open_children,
+                        allowed_tables=allowed_tables,
+                    )
+                    for child in child_results:
+                        if child["open_count"] > 0:
                             base_msg = (
                                 matched_transition.guard.error_message
                                 or f"Không thể chuyển '{table}' sang trạng thái '{target_status_val}'"
                             )
                             raise DSLInvalidParametersError(
-                                f"{base_msg} (Còn {open_count} bản ghi chưa hoàn tất trong '{cg.table}' "
-                                f"ngoài trạng thái {', '.join(cg.closed_states)})."
+                                f"{base_msg} (Còn {child['open_count']} bản ghi chưa hoàn tất "
+                                f"trong '{child['table']}' ngoài trạng thái "
+                                f"{', '.join(child['closed_states'])})."
                             )
 
         set_sql = ", ".join(f"{c} = :{c}" for c in allowed)

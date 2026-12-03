@@ -21,7 +21,10 @@ from fastapi import (
 )
 from sqlalchemy.exc import IntegrityError
 
-from app.adapters.external.local_manifest_parser import ManifestParserError
+from app.adapters.external.local_manifest_parser import (
+    LocalManifestParser,
+    ManifestParserError,
+)
 from app.adapters.external.n8n_adapter import N8nAdapter, N8nAdapterError
 from app.adapters.repositories.base import AbstractPluginRepository
 from app.core.domain.entities import CredentialInput, PluginStatus, TenantContext
@@ -1034,6 +1037,64 @@ async def delete_plugin_record(
             detail="Không thể xóa vì dữ liệu đang được tham chiếu bởi bản ghi khác.",
         ) from e
     return None
+
+
+@router.get(
+    "/{code}/process",
+    status_code=status.HTTP_200_OK,
+    summary="Lấy đặc tả state machine Poka-Yoke & SLA của Plugin cho UI",
+)
+async def get_plugin_process_spec(
+    code: str,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+) -> dict[str, Any]:
+    """Trả khối `process` và `sla` từ manifest để Frontend render form Poka-Yoke động."""
+    _ = ctx
+    parser = LocalManifestParser()
+    try:
+        manifest = parser.parse(code)
+    except ManifestParserError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
+    return {
+        "plugin": manifest.name or code,
+        "version": manifest.version,
+        "process": (
+            manifest.process.model_dump(by_alias=True) if manifest.process else None
+        ),
+        "sla": manifest.sla.model_dump() if manifest.sla else None,
+    }
+
+
+@router.get(
+    "/{code}/records/{table}/{record_id}/guard-preview",
+    status_code=status.HTTP_200_OK,
+    summary="Kiểm tra trước điều kiện Poka-Yoke khi chuẩn bị chuyển trạng thái bản ghi",
+)
+async def preview_plugin_record_guard(
+    code: str,
+    table: str,
+    record_id: str,
+    target_state: str = Query(..., min_length=1),
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case=Depends(get_plugin_records_use_case),
+) -> dict[str, Any]:
+    """Giúp UI cảnh báo ngay các trường còn thiếu và bản ghi con chưa hoàn tất."""
+    try:
+        return await use_case.preview_transition_guard(
+            ctx=ctx,
+            plugin_code=code,
+            table=table,
+            record_id=record_id,
+            target_state=target_state,
+        )
+    except ManifestParserError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
 
 
 # ─────────────────────────────────────────────────────────────

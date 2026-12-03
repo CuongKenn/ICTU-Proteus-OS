@@ -1081,6 +1081,8 @@ tags:
     description: Cổng tiếp nhận ticket hỗ trợ công khai không cần đăng nhập (DX-Ticket)
   - name: Privacy & Compliance (NĐ 13/2023)
     description: Tuân thủ Luật Bảo vệ Dữ liệu Cá nhân (Consent, DSAR Anonymize, phân loại 4 mức, Admin 2FA)
+  - name: Audit & Compliance
+    description: Tra cứu Audit Logs Explorer và xuất biên bản kiểm toán kèm checksum SHA-256
   - name: Context & Realtime
     description: FIWARE Orion-LD Context Broker, thực thể Digital Twin thật và Outbox DLQ Replay
   - name: Data Sovereignty & Export
@@ -3083,3 +3085,195 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  # ==============================
+  # POKA-YOKE INTERACTIVE UX (PROCESS & GUARD PREVIEW)
+  # ==============================
+  /plugins/{code}/process:
+    get:
+      summary: Lấy đặc tả state machine Poka-Yoke & SLA của Plugin cho UI
+      description: Trả khối `process` và `sla` từ `manifest.yaml` để Frontend lọc trạng thái hợp lệ và tô trường bắt buộc (`*`).
+      tags: [Plugin Marketplace]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "project-module"
+      responses:
+        '200':
+          description: Đặc tả `process` và `sla` của plugin
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Không tìm thấy plugin
+
+  /plugins/{code}/records/{table}/{record_id}/guard-preview:
+    get:
+      summary: Kiểm tra trước điều kiện Poka-Yoke trước khi chuyển trạng thái bản ghi
+      description: Kiểm tra trước `missing_fields`, `role_allowed`, `valid_target_states` và `no_open_children`.
+      tags: [Plugin Marketplace]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: table
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: record_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: target_state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Kết quả kiểm tra trước Poka-Yoke
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Không tìm thấy plugin hoặc bản ghi
+
+  # ==============================
+  # AUDIT & COMPLIANCE EXPLORER
+  # ==============================
+  /audit-logs:
+    get:
+      summary: Tra cứu nhật ký kiểm toán (Audit Logs Explorer) theo tenant
+      description: Yêu cầu quyền `users.read`. Hỗ trợ lọc theo `action`, `actor_id`, `status`, `date_from`, `date_to`.
+      tags: [Audit & Compliance]
+      parameters:
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+          example: "OFFBOARD"
+        - name: actor_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: actor_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resource_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Danh sách Audit Logs và tổng số bản ghi khớp
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /audit-logs/export:
+    get:
+      summary: Xuất biên bản kiểm toán & tuân thủ (JSON/CSV kèm checksum SHA-256)
+      description: Yêu cầu quyền `users.read`. Hỗ trợ tải file kèm header `X-Compliance-SHA256` hoặc `envelope=true` trả JSON chứa `sha256` và `content`.
+      tags: [Audit & Compliance]
+      parameters:
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: actor_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+        - name: envelope
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 1000
+      responses:
+        '200':
+          description: Biên bản kiểm toán kèm mã băm toàn vẹn SHA-256
+          content:
+            application/json:
+              schema:
+                type: object
