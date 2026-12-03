@@ -172,12 +172,22 @@ class ManifestNGSI(BaseModel):
 # ─────────────────────────────────────────────────────────────
 
 
+class ManifestChildGuard(BaseModel):
+    """Rào chắn Poka-Yoke liên bảng: cấm chuyển trạng thái nếu còn bản ghi con chưa đóng."""
+
+    table: str
+    foreign_key: str
+    status_field: str = "status"
+    closed_states: list[str] = Field(default_factory=list)
+
+
 class ManifestTransitionGuard(BaseModel):
     """Rào chắn Poka-Yoke kiểm tra điều kiện bắt buộc khi chuyển trạng thái."""
 
     required_fields: list[str] = Field(default_factory=list)
     non_empty_fields: list[str] = Field(default_factory=list)
     allowed_roles: list[str] = Field(default_factory=list)
+    no_open_children: list[ManifestChildGuard] = Field(default_factory=list)
     error_message: str | None = None
 
 

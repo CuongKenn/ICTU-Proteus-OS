@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS document_incoming (
     trich_yeu TEXT NOT NULL,
     file_url VARCHAR(1024),
     assignee_id UUID,
+    processing_note TEXT,
     status VARCHAR(50) DEFAULT 'received',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS document_outgoing (
     ngay_phat_hanh DATE,
     file_url VARCHAR(1024),
     trich_yeu TEXT,
+    rejection_reason TEXT,
     status VARCHAR(50) DEFAULT 'draft',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP

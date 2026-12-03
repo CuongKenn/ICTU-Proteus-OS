@@ -75,8 +75,10 @@ CREATE TABLE IF NOT EXISTS asset_disposal_requests (
     requester_id UUID,
     requester_name VARCHAR(255),
     reason TEXT NOT NULL,
+    inventory_report_ref VARCHAR(255),
     estimated_value DECIMAL(15, 2) DEFAULT 0,
     approved_by UUID,
+    rejection_reason TEXT,
     status VARCHAR(50) NOT NULL DEFAULT 'PENDING',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -92,6 +94,7 @@ CREATE TABLE IF NOT EXISTS asset_requests (
     priority VARCHAR(20) NOT NULL DEFAULT 'P3',
     status VARCHAR(50) NOT NULL DEFAULT 'PENDING',
     assigned_asset_id UUID REFERENCES asset_items(id),
+    rejection_reason TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

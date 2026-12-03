@@ -14,6 +14,9 @@
    được khai báo trong event_publications (hoặc events_published) của source_plugin (#885).
 6. Cả 9 plugins đều khai báo khối `ngsi.entities` hợp lệ, `table` nằm trong `database.tables`,
    cột `column` khớp thực tế trong SQL và tuyệt đối không chứa cột cấm PII/nhạy cảm (#871, #887).
+7. Hợp đồng Poka-Yoke (`process` + `sla`): bắt buộc cho toàn bộ 9 plugin chính thức và `_template`,
+   đồng thời kiểm định tính hợp lệ của `states`, `transitions`, cột SQL `required_fields`/`non_empty_fields`,
+   `allowed_roles`, `action`, `no_open_children` và ràng buộc SLA (`response_hours <= resolve_hours`, `escalate_to_role`).
 """
 
 from __future__ import annotations
@@ -106,6 +109,339 @@ EXPECTED_OFFICIAL_PLUGINS = frozenset(
     }
 )
 
+POKA_YOKE_REQUIRED_PLUGINS = EXPECTED_OFFICIAL_PLUGINS | {"_template"}
+
+GLOBAL_ADMIN_ROLES = frozenset({"tenant_admin", "superadmin"})
+
+
+def _is_positive_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+
+
+def _verify_sql_column_exists(
+    *,
+    errors: list[str],
+    plugin_name: str,
+    context_label: str,
+    table_name: str,
+    col_name: str,
+    has_valid_seed: bool,
+    seed_file: str | None,
+    seed_table_columns: dict[str, set[str]],
+    has_migrations: bool,
+    manifest_ver_str: str,
+    mig_table_columns: dict[str, set[str]],
+) -> None:
+    if has_valid_seed and col_name.lower() not in seed_table_columns.get(
+        table_name, set()
+    ):
+        errors.append(
+            f"[{plugin_name}] {context_label} cột '{col_name}' không tồn tại trong '{table_name}' của {seed_file}"
+        )
+    if has_migrations and col_name.lower() not in mig_table_columns.get(
+        table_name, set()
+    ):
+        errors.append(
+            f"[{plugin_name}] {context_label} cột '{col_name}' không tồn tại trong '{table_name}' của migrations/*.sql (<= {manifest_ver_str})"
+        )
+
+
+def _verify_poka_yoke_contracts(
+    *,
+    errors: list[str],
+    plugin_name: str,
+    manifest: dict,
+    is_official_repo: bool,
+    declared_tables: set[str],
+    declared_roles: set[str],
+    declared_workflow_actions: set[str],
+    has_valid_seed: bool,
+    seed_file: str | None,
+    seed_table_columns: dict[str, set[str]],
+    has_migrations: bool,
+    manifest_ver_str: str,
+    mig_table_columns: dict[str, set[str]],
+) -> None:
+    require_poka_yoke = is_official_repo and plugin_name in POKA_YOKE_REQUIRED_PLUGINS
+    valid_roles = declared_roles | GLOBAL_ADMIN_ROLES
+
+    process_cfg = manifest.get("process")
+    if process_cfg is None:
+        if require_poka_yoke:
+            errors.append(
+                f"[{plugin_name}] Plugin chính thức/_template thiếu khối Poka-Yoke 'process' trong manifest.yaml"
+            )
+    elif not isinstance(process_cfg, dict):
+        errors.append(f"[{plugin_name}] Khối 'process' phải là object")
+    else:
+        raw_entities = (
+            [process_cfg]
+            if "entities" not in process_cfg and "table" in process_cfg
+            else process_cfg.get("entities")
+        )
+        if not isinstance(raw_entities, list) or len(raw_entities) == 0:
+            errors.append(
+                f"[{plugin_name}] 'process.entities' phải là danh sách không rỗng"
+            )
+        else:
+            for p_idx, p_ent in enumerate(raw_entities):
+                if not isinstance(p_ent, dict):
+                    errors.append(
+                        f"[{plugin_name}] process.entities[{p_idx}] phải là object"
+                    )
+                    continue
+                p_table = str(p_ent.get("table") or "").strip().lower()
+                if not p_table:
+                    errors.append(
+                        f"[{plugin_name}] process.entities[{p_idx}] thiếu 'table'"
+                    )
+                    continue
+                if p_table not in declared_tables:
+                    errors.append(
+                        f"[{plugin_name}] process.entities[{p_idx}].table '{p_table}' không nằm trong database.tables"
+                    )
+
+                status_field = str(p_ent.get("status_field") or "status").strip()
+                if not status_field:
+                    errors.append(
+                        f"[{plugin_name}] process.entities[{p_idx}] status_field không hợp lệ"
+                    )
+                elif p_table in declared_tables:
+                    _verify_sql_column_exists(
+                        errors=errors,
+                        plugin_name=plugin_name,
+                        context_label=f"process.entities[{p_idx}]",
+                        table_name=p_table,
+                        col_name=status_field,
+                        has_valid_seed=has_valid_seed,
+                        seed_file=seed_file,
+                        seed_table_columns=seed_table_columns,
+                        has_migrations=has_migrations,
+                        manifest_ver_str=manifest_ver_str,
+                        mig_table_columns=mig_table_columns,
+                    )
+
+                raw_states = p_ent.get("states")
+                state_list: list[str] = []
+                if not isinstance(raw_states, list) or len(raw_states) == 0:
+                    errors.append(
+                        f"[{plugin_name}] process.entities[{p_idx}].states phải là danh sách không rỗng"
+                    )
+                else:
+                    seen_states: set[str] = set()
+                    for st in raw_states:
+                        st_str = str(st or "").strip()
+                        if not st_str:
+                            errors.append(
+                                f"[{plugin_name}] process.entities[{p_idx}].states chứa giá trị rỗng"
+                            )
+                            continue
+                        if st_str in seen_states:
+                            errors.append(
+                                f"[{plugin_name}] process.entities[{p_idx}].states chứa trạng thái trùng '{st_str}'"
+                            )
+                            continue
+                        seen_states.add(st_str)
+                        state_list.append(st_str)
+
+                state_set = set(state_list)
+                init_state = p_ent.get("initial_state")
+                if init_state is not None:
+                    init_str = str(init_state).strip()
+                    if state_set and init_str not in state_set:
+                        errors.append(
+                            f"[{plugin_name}] process.entities[{p_idx}].initial_state '{init_str}' không nằm trong states"
+                        )
+
+                transitions = p_ent.get("transitions")
+                if not isinstance(transitions, list) or len(transitions) == 0:
+                    errors.append(
+                        f"[{plugin_name}] process.entities[{p_idx}].transitions phải là danh sách không rỗng"
+                    )
+                    continue
+
+                for t_idx, tr in enumerate(transitions):
+                    tr_label = f"process.entities[{p_idx}].transitions[{t_idx}]"
+                    if not isinstance(tr, dict):
+                        errors.append(f"[{plugin_name}] {tr_label} phải là object")
+                        continue
+                    tr_from = str(tr.get("from") or "").strip()
+                    tr_to = str(tr.get("to") or "").strip()
+                    if state_set and tr_from != "*" and tr_from not in state_set:
+                        errors.append(
+                            f"[{plugin_name}] {tr_label} 'from' ('{tr_from}') không nằm trong states"
+                        )
+                    if state_set and tr_to not in state_set:
+                        errors.append(
+                            f"[{plugin_name}] {tr_label} 'to' ('{tr_to}') không nằm trong states"
+                        )
+
+                    tr_action = str(tr.get("action") or "").strip()
+                    if tr_action and tr_action not in declared_workflow_actions:
+                        errors.append(
+                            f"[{plugin_name}] {tr_label} action '{tr_action}' chưa khai báo trong workflows"
+                        )
+
+                    req_fields: list[str] = list(tr.get("required_fields") or [])
+                    guard = tr.get("guard")
+                    if guard is not None:
+                        if not isinstance(guard, dict):
+                            errors.append(
+                                f"[{plugin_name}] {tr_label}.guard phải là object"
+                            )
+                            guard = {}
+                        else:
+                            req_fields.extend(guard.get("required_fields") or [])
+                            req_fields.extend(guard.get("non_empty_fields") or [])
+
+                    if p_table in declared_tables:
+                        for rf in dict.fromkeys(
+                            str(f or "").strip() for f in req_fields
+                        ):
+                            if not rf:
+                                errors.append(
+                                    f"[{plugin_name}] {tr_label} chứa required_fields rỗng"
+                                )
+                                continue
+                            _verify_sql_column_exists(
+                                errors=errors,
+                                plugin_name=plugin_name,
+                                context_label=tr_label,
+                                table_name=p_table,
+                                col_name=rf,
+                                has_valid_seed=has_valid_seed,
+                                seed_file=seed_file,
+                                seed_table_columns=seed_table_columns,
+                                has_migrations=has_migrations,
+                                manifest_ver_str=manifest_ver_str,
+                                mig_table_columns=mig_table_columns,
+                            )
+
+                    if isinstance(guard, dict):
+                        allowed_roles = guard.get("allowed_roles") or []
+                        if declared_roles and isinstance(allowed_roles, list):
+                            for r_name in allowed_roles:
+                                r_str = str(r_name or "").strip()
+                                if r_str and r_str not in valid_roles:
+                                    errors.append(
+                                        f"[{plugin_name}] {tr_label}.guard.allowed_roles chứa role '{r_str}' chưa khai báo trong manifest.roles"
+                                    )
+
+                        child_guards = guard.get("no_open_children") or []
+                        if not isinstance(child_guards, list):
+                            errors.append(
+                                f"[{plugin_name}] {tr_label}.guard.no_open_children phải là danh sách"
+                            )
+                        else:
+                            for c_idx, cg in enumerate(child_guards):
+                                cg_label = f"{tr_label}.guard.no_open_children[{c_idx}]"
+                                if not isinstance(cg, dict):
+                                    errors.append(
+                                        f"[{plugin_name}] {cg_label} phải là object"
+                                    )
+                                    continue
+                                c_table = str(cg.get("table") or "").strip().lower()
+                                c_fk = str(cg.get("foreign_key") or "").strip()
+                                c_status = str(
+                                    cg.get("status_field") or "status"
+                                ).strip()
+                                c_closed = cg.get("closed_states")
+                                if not c_table or c_table not in declared_tables:
+                                    errors.append(
+                                        f"[{plugin_name}] {cg_label}.table '{c_table}' không nằm trong database.tables"
+                                    )
+                                else:
+                                    if not c_fk:
+                                        errors.append(
+                                            f"[{plugin_name}] {cg_label} thiếu 'foreign_key'"
+                                        )
+                                    else:
+                                        _verify_sql_column_exists(
+                                            errors=errors,
+                                            plugin_name=plugin_name,
+                                            context_label=cg_label,
+                                            table_name=c_table,
+                                            col_name=c_fk,
+                                            has_valid_seed=has_valid_seed,
+                                            seed_file=seed_file,
+                                            seed_table_columns=seed_table_columns,
+                                            has_migrations=has_migrations,
+                                            manifest_ver_str=manifest_ver_str,
+                                            mig_table_columns=mig_table_columns,
+                                        )
+                                    _verify_sql_column_exists(
+                                        errors=errors,
+                                        plugin_name=plugin_name,
+                                        context_label=cg_label,
+                                        table_name=c_table,
+                                        col_name=c_status,
+                                        has_valid_seed=has_valid_seed,
+                                        seed_file=seed_file,
+                                        seed_table_columns=seed_table_columns,
+                                        has_migrations=has_migrations,
+                                        manifest_ver_str=manifest_ver_str,
+                                        mig_table_columns=mig_table_columns,
+                                    )
+                                if not isinstance(c_closed, list) or not [
+                                    s for s in c_closed if str(s or "").strip()
+                                ]:
+                                    errors.append(
+                                        f"[{plugin_name}] {cg_label}.closed_states phải là danh sách chuỗi không rỗng"
+                                    )
+
+    sla_cfg = manifest.get("sla")
+    if sla_cfg is None:
+        if require_poka_yoke:
+            errors.append(
+                f"[{plugin_name}] Plugin chính thức/_template thiếu khối 'sla' trong manifest.yaml"
+            )
+    elif not isinstance(sla_cfg, dict):
+        errors.append(f"[{plugin_name}] Khối 'sla' phải là object")
+    else:
+        rules = sla_cfg.get("rules")
+        if not isinstance(rules, list) or len(rules) == 0:
+            errors.append(f"[{plugin_name}] 'sla.rules' phải là danh sách không rỗng")
+        else:
+            for s_idx, rule in enumerate(rules):
+                r_label = f"sla.rules[{s_idx}]"
+                if not isinstance(rule, dict):
+                    errors.append(f"[{plugin_name}] {r_label} phải là object")
+                    continue
+                s_table = str(rule.get("table") or "").strip().lower()
+                if s_table and s_table not in declared_tables:
+                    errors.append(
+                        f"[{plugin_name}] {r_label}.table '{s_table}' không nằm trong database.tables"
+                    )
+                resolve_h = rule.get("resolve_hours")
+                response_h = rule.get("response_hours")
+                if not _is_positive_number(resolve_h):
+                    errors.append(
+                        f"[{plugin_name}] {r_label}.resolve_hours phải là số dương (> 0)"
+                    )
+                if response_h is not None:
+                    if not _is_positive_number(response_h):
+                        errors.append(
+                            f"[{plugin_name}] {r_label}.response_hours phải là số dương (> 0)"
+                        )
+                    elif _is_positive_number(resolve_h) and response_h > resolve_h:
+                        errors.append(
+                            f"[{plugin_name}] {r_label}: response_hours ({response_h}) không được lớn hơn resolve_hours ({resolve_h})"
+                        )
+                warn_pct = rule.get("warning_threshold_pct")
+                if warn_pct is not None and (
+                    isinstance(warn_pct, bool)
+                    or not isinstance(warn_pct, int)
+                    or not (1 <= warn_pct <= 100)
+                ):
+                    errors.append(
+                        f"[{plugin_name}] {r_label}.warning_threshold_pct phải là số nguyên trong [1, 100]"
+                    )
+                esc_role = str(rule.get("escalate_to_role") or "").strip()
+                if esc_role and declared_roles and esc_role not in valid_roles:
+                    errors.append(
+                        f"[{plugin_name}] {r_label}.escalate_to_role '{esc_role}' chưa khai báo trong manifest.roles"
+                    )
+
 
 def _parse_semver(ver_str: str) -> tuple[int, int, int] | None:
     m = re.match(r"^\s*v?(\d+)\.(\d+)\.(\d+)", str(ver_str or ""))
@@ -157,9 +493,7 @@ def _extract_table_columns(sql_contents: list[str]) -> dict[str, set[str]]:
 def _extract_published_events(manifest: dict) -> set[str]:
     published: set[str] = set()
     raw_pubs = (
-        manifest.get("event_publications")
-        or manifest.get("events_published")
-        or []
+        manifest.get("event_publications") or manifest.get("events_published") or []
     )
     if isinstance(raw_pubs, list):
         for item in raw_pubs:
@@ -531,6 +865,39 @@ def verify_all_plugins(plugins_root: Path) -> list[str]:
                                 errors.append(
                                     f"[{plugin_dir.name}] ngsi.entities[{e_idx}] relationship cột '{r_col}' không tồn tại trong '{ent_table}' của migrations/*.sql (<= {manifest_ver_str})"
                                 )
+
+        # 7. Kiểm định hợp đồng Poka-Yoke (process + sla)
+        declared_roles = {
+            str(r.get("name") or "").strip()
+            for r in (manifest.get("roles") or [])
+            if isinstance(r, dict) and str(r.get("name") or "").strip()
+        }
+        declared_workflow_actions = set()
+        for wf in manifest.get("workflows") or []:
+            if not isinstance(wf, dict):
+                continue
+            wf_id = str(wf.get("id") or "").strip()
+            if wf_id:
+                declared_workflow_actions.add(wf_id)
+            wf_file = str(wf.get("file") or "").strip()
+            if wf_file:
+                declared_workflow_actions.add(Path(wf_file).stem)
+
+        _verify_poka_yoke_contracts(
+            errors=errors,
+            plugin_name=plugin_dir.name,
+            manifest=manifest,
+            is_official_repo=is_official_repo,
+            declared_tables=declared_tables,
+            declared_roles=declared_roles,
+            declared_workflow_actions=declared_workflow_actions,
+            has_valid_seed=has_valid_seed,
+            seed_file=seed_file,
+            seed_table_columns=seed_table_columns,
+            has_migrations=has_migrations,
+            manifest_ver_str=manifest_ver_str,
+            mig_table_columns=mig_table_columns,
+        )
 
     return errors
 

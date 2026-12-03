@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS project_projects (
     start_date DATE,
     end_date DATE,
     budget DECIMAL(15, 2),
+    acceptance_report_url VARCHAR(1024),
+    cancel_reason TEXT,
     status VARCHAR(50) NOT NULL DEFAULT 'PLANNING', -- PLANNING, ACTIVE, ON_HOLD, COMPLETED, CANCELLED
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -38,6 +40,7 @@ CREATE TABLE IF NOT EXISTS project_tasks (
     assignee_id UUID, -- Sẽ link đến hr_employees
     due_date DATE,
     priority VARCHAR(20) DEFAULT 'MEDIUM', -- LOW, MEDIUM, HIGH, URGENT
+    completion_summary TEXT,
     status VARCHAR(20) DEFAULT 'TODO', -- TODO, IN_PROGRESS, REVIEW, DONE
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
