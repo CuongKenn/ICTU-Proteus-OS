@@ -253,6 +253,8 @@ function toProject(r: Record<string, unknown>): Project {
     end_date: String(r.end_date ?? '').slice(0, 10),
     budget: Number(r.budget ?? 0),
     status: (r.status as ProjectStatus) ?? 'PLANNING',
+    acceptance_report_url: r.acceptance_report_url == null ? null : String(r.acceptance_report_url),
+    cancel_reason: r.cancel_reason == null ? null : String(r.cancel_reason),
   };
 }
 
@@ -351,6 +353,8 @@ export function createLiveStore(client: BffClient): ProjectStore {
         end_date: i.end_date || null,
         budget: i.budget,
         status: i.status,
+        ...(i.acceptance_report_url ? { acceptance_report_url: i.acceptance_report_url } : {}),
+        ...(i.cancel_reason ? { cancel_reason: i.cancel_reason } : {}),
       }));
     },
     async updateProject(id, p) {

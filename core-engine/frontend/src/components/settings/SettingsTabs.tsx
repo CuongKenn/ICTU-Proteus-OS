@@ -12,6 +12,7 @@ import {
   Blocks,
   Shield,
   ShieldCheck,
+  ScrollText,
   KeyRound,
   Info,
   Users,
@@ -36,6 +37,7 @@ const TAB_GROUPS: {
       { id: "appearance", label: "Giao diện", icon: Palette },
       { id: "security", label: "Bảo mật", icon: KeyRound },
       { id: "privacy", label: "Dữ liệu cá nhân (NĐ13)", icon: ShieldCheck },
+      { id: "audit-logs", label: "Kiểm toán & Tuân thủ", icon: ScrollText },
     ],
   },
   {

@@ -4,6 +4,7 @@
 import json
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,3 +80,96 @@ class SQLAlchemyAuditLogRepository(AbstractAuditLogRepository):
                 "now": now,
             },
         )
+
+    async def query_logs(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        action: str | None = None,
+        user_id: uuid.UUID | None = None,
+        actor_type: str | None = None,
+        resource_type: str | None = None,
+        status: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Truy vấn audit_logs theo tenant với các bộ lọc kiểm toán."""
+        where_clauses = ["tenant_id = :tenant_id"]
+        params: dict[str, Any] = {
+            "tenant_id": tenant_id,
+            "limit": limit,
+            "offset": offset,
+        }
+
+        if action and action.strip():
+            where_clauses.append("action ILIKE :action_like")
+            params["action_like"] = f"%{action.strip()}%"
+        if user_id is not None:
+            where_clauses.append("user_id = :user_id")
+            params["user_id"] = user_id
+        if actor_type and actor_type.strip():
+            where_clauses.append("actor_type = :actor_type")
+            params["actor_type"] = actor_type.strip()
+        if resource_type and resource_type.strip():
+            where_clauses.append("resource_type ILIKE :resource_type_like")
+            params["resource_type_like"] = f"%{resource_type.strip()}%"
+        if status and status.strip():
+            where_clauses.append("status = :status")
+            params["status"] = status.strip()
+        if date_from is not None:
+            where_clauses.append("created_at >= :date_from")
+            params["date_from"] = date_from
+        if date_to is not None:
+            where_clauses.append("created_at <= :date_to")
+            params["date_to"] = date_to
+
+        where_sql = " AND ".join(where_clauses)
+        count_sql = text(f"SELECT COUNT(*) FROM audit_logs WHERE {where_sql}")
+        total_res = await self._session.execute(count_sql, params)
+        total = int(total_res.scalar() or 0)
+
+        rows_sql = text(f"""
+            SELECT id, tenant_id, user_id, actor_type, action, resource_type,
+                   resource_id, payload, result, status, ip_address, created_at
+            FROM audit_logs
+            WHERE {where_sql}
+            ORDER BY created_at DESC
+            LIMIT :limit OFFSET :offset
+            """)
+        rows_res = await self._session.execute(rows_sql, params)
+        items: list[dict[str, Any]] = []
+        for row in rows_res.mappings().all():
+            created = row.get("created_at")
+            items.append(
+                {
+                    "id": str(row["id"]) if row.get("id") is not None else None,
+                    "tenant_id": (
+                        str(row["tenant_id"])
+                        if row.get("tenant_id") is not None
+                        else None
+                    ),
+                    "user_id": (
+                        str(row["user_id"]) if row.get("user_id") is not None else None
+                    ),
+                    "actor_type": row.get("actor_type"),
+                    "action": row.get("action"),
+                    "resource_type": row.get("resource_type"),
+                    "resource_id": (
+                        str(row["resource_id"])
+                        if row.get("resource_id") is not None
+                        else None
+                    ),
+                    "payload": row.get("payload"),
+                    "result": row.get("result"),
+                    "status": row.get("status"),
+                    "ip_address": row.get("ip_address"),
+                    "created_at": (
+                        created.isoformat()
+                        if hasattr(created, "isoformat")
+                        else (str(created) if created is not None else None)
+                    ),
+                }
+            )
+        return items, total

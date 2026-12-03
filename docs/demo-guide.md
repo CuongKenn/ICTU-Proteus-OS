@@ -49,6 +49,26 @@ Tài liệu này cung cấp kịch bản chuẩn hóa để trình diễn các t
 
 ---
 
+### Kịch bản 5: Poka-Yoke Interactive UX & 9/9 Plugins (Ngăn sai ngay từ biểu mẫu)
+- **Hành động:** Mở phân hệ **Quản lý Dự án** (`/plugins/project-module`), mở thanh hướng dẫn **Poka-Yoke Active** ở phía trên để xem sơ đồ chuyển tiếp trạng thái & cam kết SLA.
+- **Hành động:** Chọn sửa một dự án đang `ACTIVE`, chuyển trạng thái sang `COMPLETED` khi vẫn còn task chưa ở trạng thái `DONE` (hoặc chưa nhập `acceptance_report_url`).
+- **Kết quả kỳ vọng:** Form chỉ hiển thị các trạng thái đích hợp lệ từ `ACTIVE`, tô dấu bắt buộc (`*`) trên `acceptance_report_url` và cảnh báo chặn trực tiếp nếu còn task mở (`no_open_children`) — đồng bộ 100% với rào chắn ở Backend Engine (`crm`, `procurement`, `finance`, `hr`, `it-helpdesk`, `asset`, `document`, `meeting`, `project`).
+
+### Kịch bản 6: Public Intake Form (`/intake/[tenantSlug]`) cho khách ngoài
+- **Hành động:** Mở trình duyệt ẩn danh (không cần đăng nhập) truy cập `http://localhost:3000/intake/ictu-demo`, điền tên, email của một khách hàng đã tồn tại trong CRM, chọn mức ưu tiên và gửi yêu cầu hỗ trợ.
+- **Kết quả kỳ vọng:** Hệ thống cấp mã theo dõi ticket + hạn cam kết SLA (`DX-Ticket`) và hiển thị thông báo tự động đối khớp khách hàng CRM.
+
+### Kịch bản 7: Cắt quyền 1 chạm + Tuân thủ NĐ 13/2023 + Audit Log Explorer (SHA-256)
+- **Hành động:** Vào **Cài đặt → Người dùng**, bấm **Cắt quyền 1 chạm (Offboard)** đối với một nhân sự nghỉ việc → xem báo cáo thu hồi đồng bộ PostgreSQL + Keycloak SSO + Mattermost + Outline Wiki.
+- **Hành động:** Chuyển sang tab **Dữ liệu cá nhân (NĐ13)** để ghi nhận Consent 4 mức phân loại (`PUBLIC` / `INTERNAL` / `CONFIDENTIAL` / `SECRET`), thử ẩn danh DSAR và bật 2FA bắt buộc cho Admin.
+- **Hành động:** Chuyển sang tab **Kiểm toán & Tuân thủ**, lọc nhanh theo chip `OFFBOARD` / `DSAR` và bấm **Xuất JSON (SHA-256)** để tải biên bản kiểm toán kèm mã băm SHA-256.
+
+### Kịch bản 8: Digital Twin 100% Dữ liệu Thật & Kiểm diễn DR Drill
+- **Hành động:** Mở **Bản sao số (`/digital-twin`)** khi chưa có dữ liệu → quan sát empty state trung thực (không dùng dữ liệu mẫu/Sandbox) hướng dẫn nạp thực thể thật. Chạy `POST /api/v1/context/entities` hoặc nạp `deploy/scripts/seed_context_entities.sql` → tải lại trang để quan sát thực thể hiển thị tức thời trên bản đồ không gian PostGIS/NGSI-LD.
+- **Kiểm diễn DR Drill:** Chạy `deploy/scripts/dr_drill_verify.sh` để tự động phục hồi bản backup PostgreSQL mới nhất vào CSDL tạm, kiểm chứng 6 bảng lõi + `FORCE ROW LEVEL SECURITY` và xuất báo cáo RPO/RTO JSON.
+
+---
+
 ## 4. Phần 3: Trả lời Câu hỏi Thường Gặp (Q&A)
 
 Chuẩn bị sẵn câu trả lời sắc bén:

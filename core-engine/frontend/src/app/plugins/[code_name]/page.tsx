@@ -5,6 +5,7 @@
 
 import React, { useMemo, useRef, useState, useEffect } from "react";
 import { AppShell } from "@/components/AppShell";
+import { PokaYokeGuideBar } from "@/components/plugins/PokaYokeGuideBar";
 import { SsoEmbed } from "@/components/ui/SsoEmbed";
 import { usePlugins } from "@/hooks/usePlugins";
 
@@ -181,6 +182,7 @@ export default function PluginPage({ params }: PluginPageProps) {
   return (
     <AppShell>
       <div className="w-full h-[calc(100vh-64px)] flex flex-col">
+        {!isLoading && <PokaYokeGuideBar pluginCode={code_name} />}
         {isLoading ? (
           <div className="w-full h-full min-h-[420px] flex flex-col items-center justify-center gap-3 bg-paper">
             <div className="w-8 h-8 border-2 border-line-hi border-t-accent rounded-full animate-spin" />
