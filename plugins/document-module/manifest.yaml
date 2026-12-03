@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: "document-module"
 display_name: "Document Management System"
-version: "1.0.0"
+version: "1.1.0"
 description: |
   Quản lý Văn bản Công văn (Văn thư số, Luồng ký duyệt, Lưu trữ) cho cơ quan, tổ chức.
 author: "ICTU Team"
@@ -215,3 +215,121 @@ ngsi:
           target: "assignedTo"
           entity_type: "Employee"
           id_pattern: "urn:ngsi-ld:Employee:{tenant}:{assignee_id}"
+
+process:
+  entities:
+    - table: "document_outgoing"
+      status_field: "status"
+      initial_state: "draft"
+      states:
+        - "draft"
+        - "pending_approval"
+        - "approved"
+        - "published"
+        - "rejected"
+        - "archived"
+      transitions:
+        - from: "draft"
+          to: "pending_approval"
+          required_fields:
+            - "trich_yeu"
+            - "file_url"
+          guard:
+            required_fields:
+              - "trich_yeu"
+              - "file_url"
+            error_message: "Phải có trích yếu (trich_yeu) và tệp dự thảo (file_url) trước khi trình ký duyệt."
+        - from: "pending_approval"
+          to: "approved"
+          required_fields:
+            - "nguoi_ky"
+          guard:
+            required_fields:
+              - "nguoi_ky"
+            allowed_roles:
+              - "document_approver"
+              - "document_manager"
+            error_message: "Phải xác định người ký duyệt (nguoi_ky) trước khi phê duyệt văn bản."
+        - from: "approved"
+          to: "published"
+          required_fields:
+            - "so_van_ban"
+            - "nguoi_ky"
+            - "ngay_phat_hanh"
+            - "file_url"
+          guard:
+            required_fields:
+              - "so_van_ban"
+              - "nguoi_ky"
+              - "ngay_phat_hanh"
+              - "file_url"
+            allowed_roles:
+              - "document_clerk"
+              - "document_manager"
+            error_message: "Không thể ban hành văn bản khi thiếu số ký hiệu (so_van_ban), người ký duyệt (nguoi_ky), ngày phát hành (ngay_phat_hanh) hoặc tệp văn bản (file_url)."
+        - from: "pending_approval"
+          to: "rejected"
+          required_fields:
+            - "rejection_reason"
+          guard:
+            required_fields:
+              - "rejection_reason"
+            allowed_roles:
+              - "document_approver"
+              - "document_manager"
+            error_message: "Phải ghi rõ lý do trả lại/từ chối văn bản (rejection_reason)."
+        - from: "rejected"
+          to: "draft"
+        - from: "published"
+          to: "archived"
+          guard:
+            allowed_roles:
+              - "document_clerk"
+              - "document_manager"
+    - table: "document_incoming"
+      status_field: "status"
+      initial_state: "received"
+      states:
+        - "received"
+        - "in_progress"
+        - "completed"
+        - "archived"
+      transitions:
+        - from: "received"
+          to: "in_progress"
+          required_fields:
+            - "assignee_id"
+          guard:
+            required_fields:
+              - "assignee_id"
+            error_message: "Phải phân công cán bộ xử lý (assignee_id) trước khi chuyển công văn sang đang xử lý."
+        - from: "in_progress"
+          to: "completed"
+          required_fields:
+            - "assignee_id"
+            - "processing_note"
+          guard:
+            required_fields:
+              - "assignee_id"
+              - "processing_note"
+            error_message: "Phải ghi nhận kết quả xử lý (processing_note) trước khi hoàn tất công văn đến."
+        - from: "completed"
+          to: "archived"
+          guard:
+            allowed_roles:
+              - "document_clerk"
+              - "document_manager"
+
+sla:
+  business_hours_only: true
+  rules:
+    - table: "document_incoming"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "document_manager"
+      warning_threshold_pct: 80
+    - table: "document_outgoing"
+      response_hours: 8
+      resolve_hours: 48
+      escalate_to_role: "document_manager"
+      warning_threshold_pct: 80

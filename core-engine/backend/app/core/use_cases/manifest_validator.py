@@ -669,6 +669,25 @@ class ManifestValidator:
                             errors.append(
                                 f"process.entities[{p_idx}].transitions[{t_idx}]: from '{tr.from_state}' không nằm trong states"
                             )
+                        if tr.guard and tr.guard.no_open_children:
+                            for c_idx, child_guard in enumerate(
+                                tr.guard.no_open_children
+                            ):
+                                if tables and child_guard.table not in tables:
+                                    errors.append(
+                                        f"process.entities[{p_idx}].transitions[{t_idx}].guard.no_open_children[{c_idx}]: "
+                                        f"bảng '{child_guard.table}' chưa khai báo trong database.tables"
+                                    )
+                                if not child_guard.foreign_key.strip():
+                                    errors.append(
+                                        f"process.entities[{p_idx}].transitions[{t_idx}].guard.no_open_children[{c_idx}]: "
+                                        "'foreign_key' không được rỗng"
+                                    )
+                                if not child_guard.closed_states:
+                                    errors.append(
+                                        f"process.entities[{p_idx}].transitions[{t_idx}].guard.no_open_children[{c_idx}]: "
+                                        "'closed_states' không được rỗng"
+                                    )
 
         sla_entry: ManifestSLA | None = None
         if raw.get("sla") is not None:

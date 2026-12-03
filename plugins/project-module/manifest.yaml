@@ -5,7 +5,7 @@
 
 name: "project-module"
 display_name: "Quản lý Dự án Công việc"
-version: "1.0.0"
+version: "1.1.0"
 description: |
   Quản lý dự án, theo dõi tiến độ, phân công công việc, milestone và KPIs.
 author: "ICTU Team"
@@ -191,3 +191,145 @@ ngsi:
           target: "assignedTo"
           entity_type: "Employee"
           id_pattern: "urn:ngsi-ld:Employee:{tenant}:{assignee_id}"
+
+process:
+  entities:
+    - table: "project_projects"
+      status_field: "status"
+      initial_state: "PLANNING"
+      states:
+        - "PLANNING"
+        - "ACTIVE"
+        - "ON_HOLD"
+        - "COMPLETED"
+        - "CANCELLED"
+      transitions:
+        - from: "PLANNING"
+          to: "ACTIVE"
+          required_fields:
+            - "manager_id"
+            - "start_date"
+            - "end_date"
+          guard:
+            required_fields:
+              - "manager_id"
+              - "start_date"
+              - "end_date"
+            allowed_roles:
+              - "project_manager"
+            error_message: "Phải có quản lý dự án (manager_id) và thời gian thực hiện (start_date, end_date) trước khi kích hoạt dự án."
+        - from: "ACTIVE"
+          to: "ON_HOLD"
+          guard:
+            allowed_roles:
+              - "project_manager"
+        - from: "ON_HOLD"
+          to: "ACTIVE"
+          guard:
+            allowed_roles:
+              - "project_manager"
+        - from: "ACTIVE"
+          to: "COMPLETED"
+          required_fields:
+            - "manager_id"
+            - "acceptance_report_url"
+          guard:
+            required_fields:
+              - "manager_id"
+              - "acceptance_report_url"
+            allowed_roles:
+              - "project_manager"
+            no_open_children:
+              - table: "project_tasks"
+                foreign_key: "project_id"
+                status_field: "status"
+                closed_states:
+                  - "DONE"
+            error_message: "Không thể đóng dự án (COMPLETED) khi thiếu báo cáo nghiệm thu (acceptance_report_url) hoặc vẫn còn công việc chưa hoàn thành (DONE)."
+        - from: "*"
+          to: "CANCELLED"
+          required_fields:
+            - "cancel_reason"
+          guard:
+            required_fields:
+              - "cancel_reason"
+            allowed_roles:
+              - "project_manager"
+            error_message: "Phải ghi rõ lý do hủy dự án (cancel_reason)."
+    - table: "project_tasks"
+      status_field: "status"
+      initial_state: "TODO"
+      states:
+        - "TODO"
+        - "IN_PROGRESS"
+        - "REVIEW"
+        - "DONE"
+      transitions:
+        - from: "TODO"
+          to: "IN_PROGRESS"
+          required_fields:
+            - "assignee_id"
+            - "due_date"
+          guard:
+            required_fields:
+              - "assignee_id"
+              - "due_date"
+            error_message: "Phải giao người phụ trách (assignee_id) và hạn hoàn thành (due_date) trước khi bắt đầu công việc."
+        - from: "IN_PROGRESS"
+          to: "REVIEW"
+          required_fields:
+            - "assignee_id"
+          guard:
+            required_fields:
+              - "assignee_id"
+            error_message: "Phải có người phụ trách (assignee_id) trước khi chuyển sang REVIEW."
+        - from: "REVIEW"
+          to: "IN_PROGRESS"
+        - from: "REVIEW"
+          to: "DONE"
+          required_fields:
+            - "assignee_id"
+            - "completion_summary"
+          guard:
+            required_fields:
+              - "assignee_id"
+              - "completion_summary"
+            error_message: "Không thể chuyển công việc sang DONE khi thiếu người phụ trách (assignee_id) hoặc báo cáo kết quả hoàn thành (completion_summary)."
+        - from: "IN_PROGRESS"
+          to: "DONE"
+          required_fields:
+            - "assignee_id"
+            - "completion_summary"
+          guard:
+            required_fields:
+              - "assignee_id"
+              - "completion_summary"
+            error_message: "Không thể chuyển công việc sang DONE khi thiếu người phụ trách (assignee_id) hoặc báo cáo kết quả hoàn thành (completion_summary)."
+
+sla:
+  business_hours_only: true
+  rules:
+    - table: "project_tasks"
+      priority: "URGENT"
+      response_hours: 2
+      resolve_hours: 8
+      escalate_to_role: "project_manager"
+      warning_threshold_pct: 75
+    - table: "project_tasks"
+      priority: "HIGH"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "project_manager"
+      warning_threshold_pct: 80
+    - table: "project_tasks"
+      priority: "MEDIUM"
+      response_hours: 8
+      resolve_hours: 72
+      escalate_to_role: "project_manager"
+      warning_threshold_pct: 80
+    - table: "project_tasks"
+      priority: "LOW"
+      response_hours: 24
+      resolve_hours: 120
+      escalate_to_role: "project_manager"
+      warning_threshold_pct: 85

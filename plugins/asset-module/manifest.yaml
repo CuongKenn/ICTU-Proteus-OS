@@ -5,7 +5,7 @@
 
 name: "asset-module"
 display_name: "Quản lý Tài sản Thiết bị"
-version: "1.1.0"
+version: "1.2.0"
 description: |
   Quản lý tài sản cố định, cấp phát, bảo trì, khấu hao và thanh lý tài sản cho tổ chức.
 author: "ICTU Team"
@@ -192,3 +192,124 @@ ngsi:
           target: "assignedToEmployee"
           entity_type: "Employee"
           id_pattern: "urn:ngsi-ld:Employee:{tenant}:{user_id}"
+
+process:
+  entities:
+    - table: "asset_disposal_requests"
+      status_field: "status"
+      initial_state: "PENDING"
+      states:
+        - "PENDING"
+        - "APPROVED"
+        - "DISPOSED"
+        - "REJECTED"
+      transitions:
+        - from: "PENDING"
+          to: "APPROVED"
+          required_fields:
+            - "reason"
+            - "inventory_report_ref"
+            - "approved_by"
+          guard:
+            required_fields:
+              - "reason"
+              - "inventory_report_ref"
+              - "approved_by"
+            allowed_roles:
+              - "asset_admin"
+            error_message: "Không thể duyệt thanh lý tài sản khi thiếu lý do (reason), biên bản kiểm kê (inventory_report_ref) hoặc người phê duyệt (approved_by)."
+        - from: "APPROVED"
+          to: "DISPOSED"
+          required_fields:
+            - "inventory_report_ref"
+            - "approved_by"
+          guard:
+            required_fields:
+              - "inventory_report_ref"
+              - "approved_by"
+            allowed_roles:
+              - "asset_admin"
+            error_message: "Phải có biên bản kiểm kê (inventory_report_ref) và phê duyệt (approved_by) trước khi hoàn tất thanh lý tài sản."
+        - from: "PENDING"
+          to: "REJECTED"
+          required_fields:
+            - "rejection_reason"
+          guard:
+            required_fields:
+              - "rejection_reason"
+            allowed_roles:
+              - "asset_admin"
+            error_message: "Phải ghi rõ lý do từ chối đề xuất thanh lý (rejection_reason)."
+    - table: "asset_requests"
+      status_field: "status"
+      initial_state: "PENDING"
+      states:
+        - "PENDING"
+        - "APPROVED"
+        - "FULFILLED"
+        - "REJECTED"
+        - "CANCELLED"
+      transitions:
+        - from: "PENDING"
+          to: "APPROVED"
+          required_fields:
+            - "requester_name"
+            - "asset_type"
+          guard:
+            required_fields:
+              - "requester_name"
+              - "asset_type"
+            allowed_roles:
+              - "asset_admin"
+            error_message: "Đề xuất cấp phát phải có người nhận (requester_name) và loại tài sản (asset_type)."
+        - from: "APPROVED"
+          to: "FULFILLED"
+          required_fields:
+            - "requester_name"
+            - "assigned_asset_id"
+          guard:
+            required_fields:
+              - "requester_name"
+              - "assigned_asset_id"
+            allowed_roles:
+              - "asset_admin"
+            error_message: "Không thể bàn giao tài sản (FULFILLED) khi thiếu người nhận (requester_name) hoặc mã tài sản được gán (assigned_asset_id)."
+        - from: "PENDING"
+          to: "REJECTED"
+          required_fields:
+            - "rejection_reason"
+          guard:
+            required_fields:
+              - "rejection_reason"
+            allowed_roles:
+              - "asset_admin"
+            error_message: "Phải ghi rõ lý do từ chối đề xuất cấp phát (rejection_reason)."
+        - from: "*"
+          to: "CANCELLED"
+
+sla:
+  business_hours_only: true
+  rules:
+    - table: "asset_requests"
+      priority: "P1"
+      response_hours: 2
+      resolve_hours: 8
+      escalate_to_role: "asset_admin"
+      warning_threshold_pct: 75
+    - table: "asset_requests"
+      priority: "P2"
+      response_hours: 4
+      resolve_hours: 24
+      escalate_to_role: "asset_admin"
+      warning_threshold_pct: 80
+    - table: "asset_requests"
+      priority: "P3"
+      response_hours: 8
+      resolve_hours: 48
+      escalate_to_role: "asset_admin"
+      warning_threshold_pct: 80
+    - table: "asset_disposal_requests"
+      response_hours: 8
+      resolve_hours: 72
+      escalate_to_role: "asset_admin"
+      warning_threshold_pct: 80

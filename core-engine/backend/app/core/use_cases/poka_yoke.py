@@ -80,7 +80,7 @@ def enforce_transition_guard(
     update_payload: dict[str, Any] | None = None,
     user_roles: list[str] | None = None,
     action: str | None = None,
-) -> None:
+) -> ManifestProcessTransition | None:
     """Kiểm tra state machine và rào chắn Poka-Yoke trước khi chuyển trạng thái.
 
     Nếu vi phạm:
@@ -88,11 +88,11 @@ def enforce_transition_guard(
     - Thiếu vai trò được phép chuyển trạng thái → InsufficientPermissionsError (403)
     """
     if manifest is None or not isinstance(update_payload, dict):
-        return
+        return None
 
     entity = _find_process_entity(manifest, table=table, action=action)
     if entity is None:
-        return
+        return None
 
     status_field = entity.status_field or "status"
     raw_target = update_payload.get(status_field)
@@ -108,11 +108,11 @@ def enforce_transition_guard(
             raw_target = matched_by_action.to_state
 
     if raw_target is None:
-        return
+        return None
 
     target_state = str(raw_target).strip()
     if not target_state:
-        return
+        return None
 
     if entity.states and target_state not in entity.states:
         raise DSLInvalidParametersError(
@@ -129,7 +129,7 @@ def enforce_transition_guard(
         current_record is not None
         and str(current_record.get(status_field) or "").strip() == target_state
     ):
-        return
+        return None
 
     matched = _match_transition(
         entity,
@@ -144,7 +144,7 @@ def enforce_transition_guard(
         )
 
     if matched is None:
-        return
+        return None
 
     guard = matched.guard
     if guard and guard.allowed_roles and not has_admin_role(user_roles):
@@ -162,7 +162,7 @@ def enforce_transition_guard(
                 required_fields.append(f_name)
 
     if not required_fields:
-        return
+        return matched
 
     merged = {**(current_record or {}), **update_payload}
     missing = [f for f in required_fields if _is_missing_or_empty(merged.get(f))]
@@ -175,3 +175,4 @@ def enforce_transition_guard(
             f"Không thể chuyển '{entity.table}' sang trạng thái '{target_state}': "
             f"thiếu trường bắt buộc {', '.join(missing)}."
         )
+    return matched

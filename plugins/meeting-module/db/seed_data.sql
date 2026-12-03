@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS meeting_bookings (
     end_time TIMESTAMPTZ NOT NULL,
     status VARCHAR(50) NOT NULL DEFAULT 'SCHEDULED', -- SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED, NO_SHOW
     description TEXT,
+    minutes_summary TEXT,
+    cancel_reason TEXT,
     released_at TIMESTAMPTZ, -- Để workflow tự động giải phóng đánh dấu
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -64,6 +66,7 @@ CREATE TABLE IF NOT EXISTS meeting_action_items (
     task_desc TEXT NOT NULL,
     owner_id UUID NOT NULL, -- Link to hr_employees
     due_date DATE,
+    completion_note TEXT,
     status VARCHAR(50) NOT NULL DEFAULT 'PENDING', -- PENDING, IN_PROGRESS, COMPLETED, CANCELLED
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

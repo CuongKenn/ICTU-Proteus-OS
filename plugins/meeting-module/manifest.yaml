@@ -5,7 +5,7 @@
 
 name: "meeting-module"
 display_name: "Quản lý Cuộc họp & Phòng họp"
-version: "1.0.0"
+version: "1.1.0"
 description: |
   Quản lý đặt phòng họp, gửi thư mời, ghi biên bản (meeting minutes) và theo dõi action items sau cuộc họp.
 author: "ICTU Team"
@@ -188,3 +188,103 @@ ngsi:
           target: "organizedBy"
           entity_type: "Employee"
           id_pattern: "urn:ngsi-ld:Employee:{tenant}:{organizer_id}"
+
+process:
+  entities:
+    - table: "meeting_bookings"
+      status_field: "status"
+      initial_state: "SCHEDULED"
+      states:
+        - "SCHEDULED"
+        - "IN_PROGRESS"
+        - "COMPLETED"
+        - "CANCELLED"
+        - "NO_SHOW"
+      transitions:
+        - from: "SCHEDULED"
+          to: "IN_PROGRESS"
+          required_fields:
+            - "room_id"
+            - "organizer_id"
+            - "start_time"
+            - "end_time"
+          guard:
+            required_fields:
+              - "room_id"
+              - "organizer_id"
+              - "start_time"
+              - "end_time"
+            error_message: "Lịch họp phải có đủ phòng họp (room_id), người chủ trì (organizer_id) và khung giờ (start_time, end_time)."
+        - from: "IN_PROGRESS"
+          to: "COMPLETED"
+          required_fields:
+            - "minutes_summary"
+          guard:
+            required_fields:
+              - "minutes_summary"
+            allowed_roles:
+              - "meeting_organizer"
+              - "meeting_admin"
+            error_message: "Không thể kết thúc cuộc họp (COMPLETED) khi thiếu tóm tắt biên bản/kết luận cuộc họp (minutes_summary)."
+        - from: "*"
+          to: "CANCELLED"
+          required_fields:
+            - "cancel_reason"
+          guard:
+            required_fields:
+              - "cancel_reason"
+            allowed_roles:
+              - "meeting_organizer"
+              - "meeting_admin"
+            error_message: "Phải ghi rõ lý do hủy cuộc họp (cancel_reason)."
+        - from: "SCHEDULED"
+          to: "NO_SHOW"
+          guard:
+            allowed_roles:
+              - "meeting_admin"
+              - "meeting_organizer"
+    - table: "meeting_action_items"
+      status_field: "status"
+      initial_state: "PENDING"
+      states:
+        - "PENDING"
+        - "IN_PROGRESS"
+        - "COMPLETED"
+        - "CANCELLED"
+      transitions:
+        - from: "PENDING"
+          to: "IN_PROGRESS"
+          required_fields:
+            - "owner_id"
+            - "due_date"
+          guard:
+            required_fields:
+              - "owner_id"
+              - "due_date"
+            error_message: "Action item phải có người phụ trách (owner_id) và hạn hoàn thành (due_date) trước khi thực hiện."
+        - from: "IN_PROGRESS"
+          to: "COMPLETED"
+          required_fields:
+            - "owner_id"
+            - "completion_note"
+          guard:
+            required_fields:
+              - "owner_id"
+              - "completion_note"
+            error_message: "Phải ghi rõ kết quả hoàn thành (completion_note) trước khi đóng action item."
+        - from: "*"
+          to: "CANCELLED"
+
+sla:
+  business_hours_only: true
+  rules:
+    - table: "meeting_bookings"
+      response_hours: 1
+      resolve_hours: 4
+      escalate_to_role: "meeting_admin"
+      warning_threshold_pct: 75
+    - table: "meeting_action_items"
+      response_hours: 4
+      resolve_hours: 48
+      escalate_to_role: "meeting_admin"
+      warning_threshold_pct: 80

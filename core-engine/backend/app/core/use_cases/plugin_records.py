@@ -526,13 +526,61 @@ class PluginRecordsUseCase:
                     raise PluginNotFoundError(
                         f"Bản ghi '{record_id}' không tồn tại trong '{table}'."
                     )
-                enforce_transition_guard(
+                matched_transition = enforce_transition_guard(
                     manifest,
                     table=table,
                     current_record=dict(existing_row),
                     update_payload={**body, **coerced},
                     user_roles=ctx.roles,
                 )
+                if (
+                    matched_transition is not None
+                    and matched_transition.guard is not None
+                    and matched_transition.guard.no_open_children
+                ):
+                    allowed_tables = set(
+                        manifest.database.tables
+                        if manifest and manifest.database
+                        else []
+                    )
+                    target_status_val = coerced.get(proc_ent.status_field or "status")
+                    for cg in matched_transition.guard.no_open_children:
+                        if (
+                            cg.table not in allowed_tables
+                            or not _TABLE_PATTERN.match(cg.table)
+                            or not _TABLE_PATTERN.match(cg.foreign_key)
+                            or not _TABLE_PATTERN.match(cg.status_field)
+                            or not cg.closed_states
+                        ):
+                            raise DSLInvalidParametersError(
+                                f"Cấu hình no_open_children không hợp lệ cho bảng '{cg.table}'."
+                            )
+                        closed_params = {
+                            f"cs_{i}": st for i, st in enumerate(cg.closed_states)
+                        }
+                        placeholders = ", ".join(
+                            f":cs_{i}" for i in range(len(cg.closed_states))
+                        )
+                        child_qt = self._qt(self._schema(ctx), cg.table)
+                        open_res = await self.session.execute(
+                            text(
+                                f"SELECT COUNT(*) FROM {child_qt} "
+                                f'WHERE "{cg.foreign_key}" = :rid '
+                                f'AND ("{cg.status_field}" IS NULL '
+                                f'OR "{cg.status_field}" NOT IN ({placeholders}))'
+                            ),
+                            {"rid": rid_param, **closed_params},
+                        )
+                        open_count = int(open_res.scalar() or 0)
+                        if open_count > 0:
+                            base_msg = (
+                                matched_transition.guard.error_message
+                                or f"Không thể chuyển '{table}' sang trạng thái '{target_status_val}'"
+                            )
+                            raise DSLInvalidParametersError(
+                                f"{base_msg} (Còn {open_count} bản ghi chưa hoàn tất trong '{cg.table}' "
+                                f"ngoài trạng thái {', '.join(cg.closed_states)})."
+                            )
 
         set_sql = ", ".join(f"{c} = :{c}" for c in allowed)
         params: dict[str, Any] = {c: coerced[c] for c in allowed}
