@@ -64,7 +64,7 @@ Trong hầu hết các tổ chức hiện nay (từ Doanh nghiệp, Trường h�
 Toàn bộ hệ thống Proteus OS được module hóa thành các tầng chức năng rõ ràng, kết nối thông qua các chuẩn giao tiếp mở:
 
 <div align="center">
-  <img src="./docs/images/architecture_overview.svg" alt="Proteus OS System Architecture Diagram" width="100%">
+  <img src="./docs/images/architecture_animated.svg" alt="Proteus OS System Architecture Diagram" width="100%">
   <p><em>Sơ đồ Kiến trúc Tổng thể &amp; Luồng Dữ liệu Proteus OS (Official Open Source Vector Diagram)</em></p>
 </div>
 
