@@ -1,6 +1,10 @@
 <div align="center">
 
-  <img src="./docs/images/proteus_logo.png" alt="Proteus OS Logo" width="160">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/proteus_logo_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/images/proteus_logo_v2.png">
+    <img src="./docs/images/proteus_logo_v2.png" alt="Proteus OS Logo" width="180">
+  </picture>
 
   <h1>⚡ Proteus OS</h1>
 
