@@ -685,7 +685,7 @@ services:
   # ────────────────────────────────────────────────────────────
   mongo:
     profiles: ["layer3"]
-    image: mongo:6.0
+    image: mongo:5.0
     container_name: proteus-mongo
     restart: unless-stopped
     mem_limit: 1g
@@ -764,6 +764,8 @@ services:
     container_name: proteus-context-sync-worker
     restart: unless-stopped
     command: python -m app.workers.context_sync_worker
+    healthcheck:
+      disable: true
     mem_limit: 512m
     cpus: 0.5
     depends_on:

@@ -41,7 +41,7 @@ def test_layer3_docker_compose_services():
     # Check mongo service
     assert "mongo" in services
     assert "layer3" in services["mongo"].get("profiles", [])
-    assert services["mongo"]["image"] == "mongo:6.0"
+    assert services["mongo"]["image"] == "mongo:5.0"
 
     # Check orion-ld service
     assert "orion-ld" in services

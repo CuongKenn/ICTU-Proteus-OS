@@ -107,6 +107,8 @@ def transform_to_ngsi_ld(
             continue
         if k.lower() in _SENSITIVE_NGSI_COLUMNS:
             continue
+        if v is None:
+            continue
 
         # Kiểm tra toạ độ không gian
         if (

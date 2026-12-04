@@ -36,6 +36,21 @@ def test_format_ngsi_ld_entity_id():
     assert format_ngsi_ld_entity_id("Room", tid, existing) == existing
 
 
+def test_transform_to_ngsi_ld_skips_null_attributes():
+    raw_payload = {
+        "id": "abc",
+        "tenant_id": "def",
+        "name": "Hội trường 1",
+        "note": None,
+        "organizer_id": None,
+    }
+    ngsi_attrs, _, _ = transform_to_ngsi_ld(raw_payload)
+
+    assert ngsi_attrs["name"] == {"type": "Property", "value": "Hội trường 1"}
+    assert "note" not in ngsi_attrs
+    assert "organizer_id" not in ngsi_attrs
+
+
 def test_transform_to_ngsi_ld_properties_and_location():
     raw_payload = {
         "id": "abc",
