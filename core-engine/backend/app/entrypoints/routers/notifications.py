@@ -3,8 +3,6 @@
 
 """Entrypoint — Persistent Notification Center & In-App HITL Approval Router (#937)."""
 
-from __future__ import annotations
-
 import asyncio
 import inspect
 import json

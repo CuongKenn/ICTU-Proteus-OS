@@ -52,7 +52,7 @@ def upgrade() -> None:
     )
     op.execute(
         "CREATE INDEX IF NOT EXISTS idx_notifications_tenant_created "
-        "ON notifications (tenant_id, created_at DESC);"
+        "ON notifications (tenant_id, created_at);"
     )
     op.execute(
         "CREATE INDEX IF NOT EXISTS idx_notifications_tenant_user_read "
