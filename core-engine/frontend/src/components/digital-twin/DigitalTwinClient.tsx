@@ -61,76 +61,12 @@ const CANONICAL_TYPES = [
   { key: "Employee", label: "Employee", icon: Users },
 ] as const;
 
-interface CampusZone {
-  id: string;
-  code: string;
-  name: string;
-  subtitle: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-const CAMPUS_ZONES: CampusZone[] = [
-  {
-    id: "zone-c1",
-    code: "C1",
-    name: "Tòa C1 — Điều hành & Smart Class",
-    subtitle: "Phòng học thông minh • IoT Hub",
-    x: 165,
-    y: 120,
-    w: 215,
-    h: 118,
-  },
-  {
-    id: "zone-c6",
-    code: "C6",
-    name: "Tòa C6 — Tổ hợp AI & Bán dẫn",
-    subtitle: "AI Lab • GPU Cluster • Cleanroom",
-    x: 560,
-    y: 95,
-    w: 245,
-    h: 132,
-  },
-  {
-    id: "zone-tts",
-    code: "TTS",
-    name: "Trung tâm Số (Digital Center)",
-    subtitle: "NOC • Orion-LD • PostGIS Core",
-    x: 375,
-    y: 268,
-    w: 215,
-    h: 116,
-  },
-  {
-    id: "zone-c2",
-    code: "C2",
-    name: "Tòa C2 — Giảng đường Công nghệ",
-    subtitle: "Giảng đường đa phương tiện",
-    x: 125,
-    y: 335,
-    w: 205,
-    h: 115,
-  },
-  {
-    id: "zone-gd",
-    code: "HT",
-    name: "Hội trường Đa năng & Không gian Số",
-    subtitle: "Sự kiện • Hội thảo Khoa học",
-    x: 630,
-    y: 325,
-    w: 205,
-    h: 120,
-  },
-];
-
-// Khung tọa độ mặc định WGS84 (ICTU Campus Thái Nguyên)
-const DEFAULT_GEO_BOUNDS = {
-  minLon: 105.8044,
-  maxLon: 105.8086,
-  minLat: 21.5836,
-  maxLat: 21.5868,
+// Khung mặc định khi chưa có thực thể không gian (không hiển thị graticule).
+const EMPTY_GEO_BOUNDS = {
+  minLon: 0,
+  maxLon: 1,
+  minLat: 0,
+  maxLat: 1,
 };
 
 const SVG_WIDTH = 920;
@@ -460,44 +396,21 @@ export const DigitalTwinClient: React.FC = () => {
       .map((e) => e.coordinates)
       .filter((c): c is [number, number] => c !== null);
 
-    if (coords.length === 0) return DEFAULT_GEO_BOUNDS;
+    if (coords.length === 0) return EMPTY_GEO_BOUNDS;
 
-    let minLon = DEFAULT_GEO_BOUNDS.minLon;
-    let maxLon = DEFAULT_GEO_BOUNDS.maxLon;
-    let minLat = DEFAULT_GEO_BOUNDS.minLat;
-    let maxLat = DEFAULT_GEO_BOUNDS.maxLat;
+    const minLon = Math.min(...coords.map((c) => c[0]));
+    const maxLon = Math.max(...coords.map((c) => c[0]));
+    const minLat = Math.min(...coords.map((c) => c[1]));
+    const maxLat = Math.max(...coords.map((c) => c[1]));
+    const lonPad = Math.max((maxLon - minLon) * 0.16, 0.0012);
+    const latPad = Math.max((maxLat - minLat) * 0.16, 0.001);
 
-    const outsideCampus = coords.some(
-      ([lon, lat]) =>
-        lon < DEFAULT_GEO_BOUNDS.minLon - 0.01 ||
-        lon > DEFAULT_GEO_BOUNDS.maxLon + 0.01 ||
-        lat < DEFAULT_GEO_BOUNDS.minLat - 0.01 ||
-        lat > DEFAULT_GEO_BOUNDS.maxLat + 0.01
-    );
-
-    if (outsideCampus) {
-      minLon = Math.min(...coords.map((c) => c[0]));
-      maxLon = Math.max(...coords.map((c) => c[0]));
-      minLat = Math.min(...coords.map((c) => c[1]));
-      maxLat = Math.max(...coords.map((c) => c[1]));
-      const lonPad = Math.max((maxLon - minLon) * 0.16, 0.0012);
-      const latPad = Math.max((maxLat - minLat) * 0.16, 0.001);
-      return {
-        minLon: minLon - lonPad,
-        maxLon: maxLon + lonPad,
-        minLat: minLat - latPad,
-        maxLat: maxLat + latPad,
-      };
-    }
-
-    for (const [lon, lat] of coords) {
-      if (lon < minLon) minLon = lon - 0.0003;
-      if (lon > maxLon) maxLon = lon + 0.0003;
-      if (lat < minLat) minLat = lat - 0.0003;
-      if (lat > maxLat) maxLat = lat + 0.0003;
-    }
-
-    return { minLon, maxLon, minLat, maxLat };
+    return {
+      minLon: minLon - lonPad,
+      maxLon: maxLon + lonPad,
+      minLat: minLat - latPad,
+      maxLat: maxLat + latPad,
+    };
   }, [entities]);
 
   // Chiếu tọa độ thực thể sang điểm SVG + tránh chồng lấp khi cùng 1 tọa độ phòng
@@ -1144,126 +1057,59 @@ export const DigitalTwinClient: React.FC = () => {
                       strokeWidth="1"
                     />
 
-                    {/* WGS84 Graticule Longitude Lines */}
-                    {lonTicks.map((t) => (
-                      <g key={`lon-${t.label}`}>
-                        <line
-                          x1={t.x}
-                          y1={SVG_PAD_Y - 20}
-                          x2={t.x}
-                          y2={SVG_HEIGHT - SVG_PAD_Y + 20}
-                          stroke="var(--line-hi)"
-                          strokeWidth="0.85"
-                          strokeDasharray="4 4"
-                        />
-                        <text
-                          x={t.x}
-                          y={SVG_HEIGHT - 14}
-                          textAnchor="middle"
-                          fill="var(--dim)"
-                          fontSize="10"
-                          fontFamily="monospace"
-                        >
-                          {t.label}
-                        </text>
-                      </g>
-                    ))}
+                    {projectedPins.length > 0 && (
+                      <>
+                        {/* WGS84 Graticule Longitude Lines */}
+                        {lonTicks.map((t) => (
+                          <g key={`lon-${t.label}`}>
+                            <line
+                              x1={t.x}
+                              y1={SVG_PAD_Y - 20}
+                              x2={t.x}
+                              y2={SVG_HEIGHT - SVG_PAD_Y + 20}
+                              stroke="var(--line-hi)"
+                              strokeWidth="0.85"
+                              strokeDasharray="4 4"
+                            />
+                            <text
+                              x={t.x}
+                              y={SVG_HEIGHT - 14}
+                              textAnchor="middle"
+                              fill="var(--dim)"
+                              fontSize="10"
+                              fontFamily="monospace"
+                            >
+                              {t.label}
+                            </text>
+                          </g>
+                        ))}
 
-                    {/* WGS84 Graticule Latitude Lines */}
-                    {latTicks.map((t) => (
-                      <g key={`lat-${t.label}`}>
-                        <line
-                          x1={SVG_PAD_X - 24}
-                          y1={t.y}
-                          x2={SVG_WIDTH - SVG_PAD_X + 24}
-                          y2={t.y}
-                          stroke="var(--line-hi)"
-                          strokeWidth="0.85"
-                          strokeDasharray="4 4"
-                        />
-                        <text
-                          x={SVG_PAD_X - 30}
-                          y={t.y + 3}
-                          textAnchor="end"
-                          fill="var(--dim)"
-                          fontSize="10"
-                          fontFamily="monospace"
-                        >
-                          {t.label}
-                        </text>
-                      </g>
-                    ))}
-
-                    {/* Campus Spine Roads & Fiber Conduits */}
-                    <path
-                      d="M 95 256 L 845 256 M 482 70 L 482 465"
-                      stroke="var(--line-hi)"
-                      strokeWidth="10"
-                      strokeLinecap="round"
-                      opacity="0.45"
-                    />
-                    <path
-                      d="M 95 256 L 845 256 M 482 70 L 482 465"
-                      stroke="var(--accent)"
-                      strokeWidth="1.2"
-                      strokeDasharray="6 6"
-                      opacity="0.4"
-                    />
-
-                    {/* Campus Architectural Building Zones */}
-                    {CAMPUS_ZONES.map((zone) => (
-                      <g key={zone.id}>
-                        <rect
-                          x={zone.x}
-                          y={zone.y}
-                          width={zone.w}
-                          height={zone.h}
-                          rx="10"
-                          fill="var(--paper-white)"
-                          fillOpacity="0.88"
-                          stroke="var(--line-hi)"
-                          strokeWidth="1.35"
-                        />
-                        <rect
-                          x={zone.x + 10}
-                          y={zone.y + 10}
-                          width="34"
-                          height="20"
-                          rx="5"
-                          fill="var(--accent-soft)"
-                          stroke="var(--accent)"
-                          strokeOpacity="0.35"
-                          strokeWidth="0.9"
-                        />
-                        <text
-                          x={zone.x + 27}
-                          y={zone.y + 24}
-                          textAnchor="middle"
-                          fill="var(--accent)"
-                          fontSize="10.5"
-                          fontWeight="700"
-                        >
-                          {zone.code}
-                        </text>
-                        <text
-                          x={zone.x + 52}
-                          y={zone.y + 23}
-                          fill="var(--ink)"
-                          fontSize="11"
-                          fontWeight="600"
-                        >
-                          {zone.name}
-                        </text>
-                        <text
-                          x={zone.x + 12}
-                          y={zone.y + 43}
-                          fill="var(--dim)"
-                          fontSize="9.8"
-                        >
-                          {zone.subtitle}
-                        </text>
-                      </g>
-                    ))}
+                        {/* WGS84 Graticule Latitude Lines */}
+                        {latTicks.map((t) => (
+                          <g key={`lat-${t.label}`}>
+                            <line
+                              x1={SVG_PAD_X - 24}
+                              y1={t.y}
+                              x2={SVG_WIDTH - SVG_PAD_X + 24}
+                              y2={t.y}
+                              stroke="var(--line-hi)"
+                              strokeWidth="0.85"
+                              strokeDasharray="4 4"
+                            />
+                            <text
+                              x={SVG_PAD_X - 30}
+                              y={t.y + 3}
+                              textAnchor="end"
+                              fill="var(--dim)"
+                              fontSize="10"
+                              fontFamily="monospace"
+                            >
+                              {t.label}
+                            </text>
+                          </g>
+                        ))}
+                      </>
+                    )}
 
                     {/* Active Relationship Graph Arcs on Spatial Map */}
                     {selectedEntity &&
