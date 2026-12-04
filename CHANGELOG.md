@@ -6,6 +6,8 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 
 ## [Unreleased] - Sắp tới
 
+## [v1.3.0] - 2026-12-04
+
 ### Added
 - [notifications/hitl] Biến Notification Center thành **Hộp thư Duyệt lệnh Persistent + In-App HITL** (#937):
   - Bảng `notifications` có `FORCE ROW LEVEL SECURITY` (`t4o5p6q7r8s0_add_notifications_and_sla_events.py`), repository `SQLAlchemyNotificationRepository`, và API `/api/v1/notifications/*` (kèm SSE stream `/api/v1/notifications/stream` + BFF `/api/notifications/stream`).
@@ -15,6 +17,14 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
   - Tích hợp vào `ProactiveMonitorAgent.scan_and_alert_every_30m()`, bổ sung router `GET /api/v1/sla/compliance` + `POST /api/v1/sla/scan` và biểu đồ `SLAComplianceCard` trên Launchpad.
 - [plugins/mfe-gateway] Trích xuất thư viện dùng chung `@shared/pokaYoke` (`plugins/mfe-gateway/src/shared/pokaYoke.tsx`) và phủ đồng bộ **Poka-Yoke Interactive UX** cho toàn bộ 8/9 plugin còn lại (`hr-module`, `asset-module`, `crm-module`, `document-module`, `finance-module`, `it-helpdesk-module`, `meeting-module`, `procurement-module`) (#939).
 - [docs/api-swagger.yaml] Cập nhật đặc tả OpenAPI cho các endpoint `/notifications*`, `/ai/commands/{id}/approve|reject` và `/sla/*`.
+
+### Fixed
+- [plugins/install] Bổ sung loại trừ referential action khóa ngoại (`ON DELETE CASCADE / SET NULL / RESTRICT / NO ACTION`, `ON UPDATE ...`) trong `_validate_seed_statement` (`core-engine/backend/app/core/use_cases/plugin_install.py`) để cài đặt thành công `maturity-assessment` (HPDI) và 100% seed SQL plugin.
+- [mfe-gateway] Bổ sung bước copy frontend của `maturity-assessment` vào `plugins/mfe-gateway/Dockerfile` (#942).
+- [ai/ollama] Nâng cấp `ollama/ollama:0.9.0` (hỗ trợ kiến trúc `qwen3`), tham số hóa `ollama-init` theo `LLM_MODEL_NAME` và trích xuất chi tiết lỗi JSON thật từ Ollama trong `LocalLLMProvider`.
+- [layer3/digital-twin] Gỡ bỏ bản đồ ICTU hardcode trong `DigitalTwinClient.tsx`, sửa tương thích MongoDB 5.0 / Orion-LD, bỏ attribute null và tắt healthcheck ở `context-sync-worker`.
+- [core-engine/backend] Khắc phục lỗi resolve đường dẫn `plugins_dir` trong Docker (không hardcode `parents[N]`) và bỏ `from __future__ import annotations` trên các router dùng rate-limit.
+- [docs/readme] Chuẩn hóa `README.md` theo quy chuẩn OLP PMNM 2026 (bỏ emoji trang trí, bổ sung ảnh chụp giao diện thực tế, logo Light/Dark trong suốt và sơ đồ kiến trúc SVG động `architecture_flow_v2.svg`).
 
 ## [v1.2.0] - 2026-12-03
 
