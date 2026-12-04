@@ -29,6 +29,10 @@
       from { stroke-dashoffset: 0; }
       to { stroke-dashoffset: -14; }
     }
+    @keyframes flowStreak70 {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: -70; }
+    }
     .flow-dash {
       animation: flowDash10 1.2s linear infinite;
     }
@@ -38,8 +42,11 @@
     .flow-dot {
       animation: flowDot7 1.1s linear infinite;
     }
+    .flow-streak {
+      animation: flowStreak70 1.8s linear infinite;
+    }
     @media (prefers-reduced-motion: reduce) {
-      .flow-dash, .flow-dash-sm, .flow-dot {
+      .flow-dash, .flow-dash-sm, .flow-dot, .flow-streak {
         animation: none;
       }
     }
@@ -53,6 +60,7 @@
     <text x="1166" y="45" font-size="13" font-weight="600" fill="#475569" text-anchor="middle">AGPL-3.0-or-later</text>
     <line x1="48" y1="72" x2="1232" y2="72" stroke="#CBD5E1" stroke-width="1" />
     <line x1="48" y1="98" x2="92" y2="98" stroke="#1E3A8A" stroke-width="2.5" marker-end="url(#arrSolidNavy)" />
+    <line id="legend-solid-overlay" x1="48" y1="98" x2="88" y2="98" stroke="#60A5FA" stroke-width="2.2" stroke-opacity="0.85" stroke-dasharray="12 23" stroke-linecap="round" class="flow-streak" />
     <text x="102" y="103" font-size="15" font-weight="bold" fill="#1E3A8A">Request &amp; Dữ liệu chính</text>
     <line x1="316" y1="98" x2="360" y2="98" stroke="#2563EB" stroke-width="2.5" stroke-dasharray="6,4" marker-end="url(#arrDashBlue)" class="flow-dash" />
     <text x="370" y="103" font-size="15" font-weight="bold" fill="#2563EB">OIDC/JWT &amp; Tenant</text>
@@ -190,9 +198,9 @@
       <text x="869" y="556" font-size="14" fill="#0D9488" text-anchor="middle">Local LLM</text>
     </g>
     <g id="arrows-monitor-scrape" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-dasharray="3,4">
-      <path d="M 1062 352 L 998 352 L 998 233 L 976 233" marker-end="url(#arrDotTeal)" />
-      <path d="M 1062 370 L 1020 370 L 1020 319 L 976 319" marker-end="url(#arrDotTeal)" />
-      <path d="M 1062 388 L 1042 388 L 1042 574" />
+      <path d="M 1062 352 L 998 352 L 998 233 L 976 233" marker-end="url(#arrDotTeal)" class="flow-dot" />
+      <path d="M 1062 370 L 1020 370 L 1020 319 L 976 319" marker-end="url(#arrDotTeal)" class="flow-dot" />
+      <path d="M 1062 388 L 1042 388 L 1042 574" class="flow-dot" />
     </g>
     <g id="arch-col5-monitor">
       <rect x="1066" y="164" width="166" height="410" rx="8" fill="#F1F5F9" stroke="#0D9488" stroke-width="1" />
@@ -226,63 +234,19 @@
     <g id="arrows-scrape-core">
       <path d="M 1042 578 L 1042 614 L 610 614 L 610 584" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-dasharray="3,4" marker-end="url(#arrDotTeal)" class="flow-dot" />
     </g>
-    <g id="animated-packets">
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 176 238 L 248 238" dur="1.6s" begin="0s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.6s" begin="0s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 176 330 L 194 330 L 194 260 L 248 260" dur="1.8s" begin="0.4s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.8s" begin="0.4s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 176 422 L 214 422 L 214 282 L 248 282" dur="2.0s" begin="0.8s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="2.0s" begin="0.8s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 176 514 L 234 514 L 234 304 L 248 304" dur="2.2s" begin="1.2s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="2.2s" begin="1.2s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 388 242 L 408 242 L 408 220 L 464 220" dur="1.5s" begin="0.5s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.5s" begin="0.5s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 388 298 L 408 298 L 408 314 L 464 314" dur="1.5s" begin="0.9s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.5s" begin="0.9s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 674 220 L 760 220" dur="1.5s" begin="0.8s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.5s" begin="0.8s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 674 294 L 692 294 L 692 246 L 760 246" dur="1.7s" begin="1.1s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.7s" begin="1.1s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 674 338 L 712 338 L 712 400 L 760 400" dur="1.9s" begin="1.4s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.9s" begin="1.4s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 674 358 L 692 358 L 692 524 L 760 524" dur="2.2s" begin="1.7s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="2.2s" begin="1.7s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#D97706" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 762 340 L 732 340 L 732 508 L 676 508" dur="2.4s" begin="0.6s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="2.4s" begin="0.6s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#D97706" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 526 546 L 526 614 L 110 614 L 110 584" dur="3.4s" begin="0.2s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="3.4s" begin="0.2s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#0D9488" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 1149 274 L 1149 322" dur="1.4s" begin="0.3s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="1.4s" begin="0.3s" repeatCount="indefinite" />
-      </circle>
-      <circle r="3.4" fill="#0D9488" stroke="#FFFFFF" stroke-width="1" opacity="0">
-        <animateMotion path="M 1062 388 L 1042 388 L 1042 614 L 610 614 L 610 584" dur="3.6s" begin="0.7s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="3.6s" begin="0.7s" repeatCount="indefinite" />
-      </circle>
+    <g id="solid-flow-overlays" fill="none" stroke-width="2.2" stroke-linecap="round">
+      <path d="M 176 238 L 244 238" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 176 330 L 194 330 L 194 260 L 244 260" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 176 422 L 214 422 L 214 282 L 244 282" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 176 514 L 234 514 L 234 304 L 244 304" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 388 242 L 408 242 L 408 220 L 460 220" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 388 298 L 408 298 L 408 314 L 460 314" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 571 372 L 571 383" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="8 27" class="flow-streak" />
+      <path d="M 674 220 L 756 220" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 674 294 L 692 294 L 692 246 L 756 246" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 674 338 L 712 338 L 712 400 L 756 400" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 674 358 L 692 358 L 692 524 L 756 524" stroke="#60A5FA" stroke-opacity="0.85" stroke-dasharray="18 52" class="flow-streak" />
+      <path d="M 1149 274 L 1149 318" stroke="#5EEAD4" stroke-opacity="0.9" stroke-dasharray="16 54" class="flow-streak" />
     </g>
     <g id="loop-pill-badges">
       <rect x="218" y="600" width="200" height="28" rx="14" fill="#FFFFFF" stroke="#D97706" stroke-width="1" />
