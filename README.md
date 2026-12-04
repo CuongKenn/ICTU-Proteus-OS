@@ -42,7 +42,6 @@
     <a href="#4-hệ-sinh-thái-10-plugin-chính-thức--sdk-mở-rộng"><strong>10 Plugins</strong></a> ·
     <a href="#7-hướng-dẫn-cài-đặt-biên-dịch-từ-mã-nguồn--khởi-chạy-nhanh"><strong>Cài đặt &amp; Biên dịch</strong></a> ·
     <a href="./BUILDING.md"><strong>BUILDING.md</strong></a> ·
-    <a href="#9-tuân-thủ-tiêu-chuẩn-pmmn-pof-5050--olp-pmnm-2026"><strong>Tiêu chí PoF 50/50</strong></a> ·
     <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/issues"><strong>Báo lỗi</strong></a>
   </p>
 
@@ -59,9 +58,8 @@
 - [6. Cấu trúc Thư mục Kho mã nguồn](#6-cấu-trúc-thư-mục-kho-mã-nguồn)
 - [7. Hướng dẫn Cài đặt, Biên dịch từ Mã nguồn & Khởi chạy Nhanh](#7-hướng-dẫn-cài-đặt-biên-dịch-từ-mã-nguồn--khởi-chạy-nhanh)
 - [8. Kiểm thử Tự động, CI/CD & Đảm bảo Chất lượng](#8-kiểm-thử-tự-động-cicd--đảm-bảo-chất-lượng)
-- [9. Tuân thủ Tiêu chuẩn PMMN (PoF 50/50 — OLP PMNM 2026)](#9-tuân-thủ-tiêu-chuẩn-pmmn-pof-5050--olp-pmnm-2026)
-- [10. Hệ thống Tài liệu Kỹ thuật](#10-hệ-thống-tài-liệu-kỹ-thuật)
-- [11. Quy chuẩn Đóng góp, Đội ngũ Phát triển & Bản quyền](#11-quy-chuẩn-đóng-góp-đội-ngũ-phát-triển--bản-quyền)
+- [9. Hệ thống Tài liệu Kỹ thuật](#9-hệ-thống-tài-liệu-kỹ-thuật)
+- [10. Quy chuẩn Đóng góp, Đội ngũ Phát triển & Bản quyền](#10-quy-chuẩn-đóng-góp-đội-ngũ-phát-triển--bản-quyền)
 
 ---
 
@@ -328,22 +326,7 @@ bash deploy/scripts/dr_drill_verify.sh
 
 ---
 
-## 9. Tuân thủ Tiêu chuẩn PMMN (PoF 50/50 — OLP PMNM 2026)
-
-Báo cáo tự đối chiếu chi tiết tại [docs/POF_COMPLIANCE.md](./docs/POF_COMPLIANCE.md) — đạt **50 / 50 điểm** theo 6 tiêu chí đánh giá Phần mềm Nguồn mở (PoF):
-
-| TT | Tiêu chí PoF | Điểm | Minh chứng xác thực trong kho mã nguồn |
-|:---:|:---|:---:|:---|
-| **1** | **Quản lý mã nguồn trên Internet** | **5 / 5** | Kho GitHub **Public** công khai, đầy đủ Web Viewer, lịch sử phát triển liên tục của các thành viên đội thi. |
-| **2** | **Cấp phép theo giấy phép OSI** | **10 / 10** | Giấy phép **GNU AGPLv3** ([`LICENSE`](./LICENSE)); gắn header `SPDX-License-Identifier: AGPL-3.0-or-later` trên các tệp mã nguồn; giải trình mục đích & ma trận tương thích tại [`docs/LICENSE_NOTICE.md`](./docs/LICENSE_NOTICE.md). |
-| **3** | **Phát hành sản phẩm (Releases)** | **5 / 5** | Phát hành chính thức theo **Semantic Versioning** (`v1.0.0` → `v1.2.0`) với gói mã nguồn mở chuẩn **`.tar.gz`** tại [GitHub Releases](https://github.com/CuongKenn/ICTU-Proteus-OS/releases). |
-| **4** | **Cài đặt & Biên dịch từ mã nguồn** | **10 / 10** | Có [`BUILDING.md`](./BUILDING.md); cấu hình trước khi dịch qua `.env` (không sửa tệp header); 100% toolchain mở (Python, Node.js, Docker CE); đóng gói chạy độc lập ngoài thư mục nguồn. |
-| **5** | **Thư viện & Chính sách Zero-Bundling** | **10 / 10** | Không commit thư viện bên thứ ba vào Git; khai báo đầy đủ qua `requirements.txt` & `package.json`, minh bạch ranh giới *Separate Works* và kiểm tra tự động qua [`license-scan.yml`](./.github/workflows/license-scan.yml). |
-| **6** | **Tài liệu & Giao tiếp cộng đồng** | **10 / 10** | Đầy đủ `README.md`, [`CHANGELOG.md`](./CHANGELOG.md), [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) và [`GitHub Issue/PR Templates`](./.github/ISSUE_TEMPLATE). |
-
----
-
-## 10. Hệ thống Tài liệu Kỹ thuật
+## 9. Hệ thống Tài liệu Kỹ thuật
 
 Toàn bộ tài liệu phân tích, thiết kế và vận hành được lưu trữ có cấu trúc trong thư mục [`/docs`](./docs):
 
@@ -354,11 +337,11 @@ Toàn bộ tài liệu phân tích, thiết kế và vận hành được lưu t
 | **Phát triển Plugin & HPDI** | [plugin-manifest-spec.md](./docs/plugin-manifest-spec.md) · [plugin-developer-guide.md](./docs/plugin-developer-guide.md) · [maturity-model.md](./docs/maturity-model.md) | Đặc tả `manifest.yaml`, hướng dẫn viết plugin và mô hình đánh giá độ chín số H-P-D-I |
 | **Triển khai & Demo** | [deployment.md](./docs/deployment.md) · [deployment-playbook.md](./docs/deployment-playbook.md) · [demo-guide.md](./docs/demo-guide.md) | Kịch bản triển khai theo quy mô tổ chức (DX-Lite / Prod TLS) và 8 kịch bản Demo |
 | **An toàn & Vận hành** | [runbook-layer3.md](./docs/runbook-layer3.md) · [security-review-layer3.md](./docs/security-review-layer3.md) · [secret-rotation.md](./docs/secret-rotation.md) | Diễn tập xử lý sự cố Outbox/DLQ, đánh giá an toàn Layer 3 & xoay vòng khóa bí mật |
-| **Tuân thủ Nguồn mở** | [POF_COMPLIANCE.md](./docs/POF_COMPLIANCE.md) · [LICENSE_NOTICE.md](./docs/LICENSE_NOTICE.md) · [IEEE_PAPER_DRAFT.md](./docs/IEEE_PAPER_DRAFT.md) | Đối chiếu 50/50 tiêu chí PoF, ma trận giấy phép OSI & bài báo nghiên cứu kiến trúc |
+| **Tuân thủ Nguồn mở** | [LICENSE_NOTICE.md](./docs/LICENSE_NOTICE.md) · [POF_COMPLIANCE.md](./docs/POF_COMPLIANCE.md) · [IEEE_PAPER_DRAFT.md](./docs/IEEE_PAPER_DRAFT.md) | Ma trận giấy phép OSI, giải trình nguồn mở & bài báo nghiên cứu kiến trúc |
 
 ---
 
-## 11. Quy chuẩn Đóng góp, Đội ngũ Phát triển & Bản quyền
+## 10. Quy chuẩn Đóng góp, Đội ngũ Phát triển & Bản quyền
 
 ### Quy chuẩn Đóng góp
 Dự án hoan nghênh mọi đóng góp từ cộng đồng nguồn mở:
