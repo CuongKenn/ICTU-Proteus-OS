@@ -96,12 +96,12 @@ Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường học và b�
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/images/proteus_os_launchpad.png" alt="Proteus OS Launchpad" width="100%">
-      <br><em>Giao diện Trung tâm Điều hành (Launchpad) &amp; Không gian làm việc hợp nhất</em>
+      <img src="./docs/images/ui_marketplace.jpg" alt="Proteus OS Plugin Marketplace" width="100%">
+      <br><em>Chợ Ứng dụng (Plugin Marketplace) hỗ trợ cài đặt động 10 phân hệ &amp; AI Plugin Studio</em>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/images/proteus_os_marketplace.png" alt="Proteus OS Plugin Marketplace" width="100%">
-      <br><em>Chợ Ứng dụng (Plugin Marketplace) hỗ trợ cài đặt động &amp; kiểm soát Saga</em>
+      <img src="./docs/images/ui_digital_twin.jpg" alt="Proteus OS Digital Twin Command Center" width="100%">
+      <br><em>Trung tâm Bản sao số (Digital Twin Command Center) chuẩn ETSI NGSI-LD &amp; PostGIS 2D</em>
     </td>
   </tr>
 </table>
