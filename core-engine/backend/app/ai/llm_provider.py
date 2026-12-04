@@ -4,6 +4,7 @@
 # AI Engine - Local LLM Provider Adapter
 # Giao tiếp với Local LLM (vLLM / Ollama) thông qua OpenAI-compatible API.
 
+import json
 import logging
 import re
 
@@ -12,6 +13,36 @@ import httpx
 from app.core.domain.ports import AbstractLLMPort
 
 logger = logging.getLogger(__name__)
+
+
+def _extract_http_error_detail(
+    response: httpx.Response | None, raw_text: str = ""
+) -> str:
+    """Trích chi tiết lỗi thật từ phản hồi Ollama/OpenAI để dễ chẩn đoán."""
+    status = getattr(response, "status_code", None)
+    status_label = str(status) if isinstance(status, int) else "error"
+    detail = ""
+    text_body = raw_text.strip()
+    if text_body:
+        try:
+            parsed = json.loads(text_body)
+            if isinstance(parsed, dict):
+                err_val = parsed.get("error")
+                if isinstance(err_val, str) and err_val.strip():
+                    detail = err_val.strip()
+                elif isinstance(err_val, dict):
+                    msg = err_val.get("message")
+                    if isinstance(msg, str) and msg.strip():
+                        detail = msg.strip()
+                elif isinstance(parsed.get("detail"), str) and parsed["detail"].strip():
+                    detail = parsed["detail"].strip()
+        except Exception:
+            pass
+        if not detail:
+            detail = text_body[:300]
+    if detail:
+        return f"LLM HTTP {status_label}: {detail}"
+    return f"LLM HTTP {status_label}"
 
 
 class LLMResponse:
@@ -108,7 +139,23 @@ class LocalLLMProvider(AbstractLLMPort):
             async with client.stream(
                 "POST", url, headers=headers, json=payload
             ) as response:
-                response.raise_for_status()
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as e:
+                    body = ""
+                    try:
+                        raw_bytes = await response.aread()
+                        if isinstance(raw_bytes, (bytes, bytearray)):
+                            body = raw_bytes.decode("utf-8", errors="replace")
+                        elif isinstance(raw_bytes, str):
+                            body = raw_bytes
+                    except Exception:
+                        pass
+                    detail = _extract_http_error_detail(response, body)
+                    logger.error(f"Local LLM stream API error: {detail}")
+                    raise httpx.HTTPStatusError(
+                        detail, request=e.request, response=e.response
+                    ) from e
                 async for line in response.aiter_lines():
                     if not line or not line.startswith("data:"):
                         continue
@@ -116,9 +163,7 @@ class LocalLLMProvider(AbstractLLMPort):
                     if data == "[DONE]":
                         break
                     try:
-                        import json as _json
-
-                        chunk = _json.loads(data)
+                        chunk = json.loads(data)
                         delta = (
                             chunk["choices"][0].get("delta", {}).get("content") or ""
                         )
@@ -155,8 +200,12 @@ class LocalLLMProvider(AbstractLLMPort):
                 content = data["choices"][0]["message"]["content"]
                 return LLMResponse(content=content)
             except httpx.HTTPStatusError as e:
-                logger.error(f"Local LLM API error: {e.response.text}")
-                raise e
+                raw_text = e.response.text if e.response is not None else ""
+                detail = _extract_http_error_detail(e.response, raw_text)
+                logger.error(f"Local LLM API error: {detail}")
+                raise httpx.HTTPStatusError(
+                    detail, request=e.request, response=e.response
+                ) from e
             except Exception as e:
                 logger.error(f"Failed to communicate with Local LLM: {str(e)}")
                 raise e

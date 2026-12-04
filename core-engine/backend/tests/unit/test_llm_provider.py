@@ -109,3 +109,48 @@ async def test_local_llm_provider_astream_parses_sse_and_skips_bad_json():
 
     assert chunks == ["Xin ", "chào"]
 
+
+@pytest.mark.asyncio
+async def test_local_llm_provider_ainvoke_surfaces_ollama_error_detail():
+    req = httpx.Request("POST", "http://ollama:11434/v1/chat/completions")
+    resp_500 = httpx.Response(
+        500,
+        request=req,
+        text='{"error": "model requires more system memory (6.2 GiB) than is available"}',
+    )
+    err_500 = httpx.HTTPStatusError("500", request=req, response=resp_500)
+    client_ctx, _ = _mock_async_client(post_side_effect=err_500)
+
+    provider = LocalLLMProvider("http://ollama:11434/v1", "qwen3:8b")
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            await provider.ainvoke([{"role": "user", "content": "hi"}])
+
+    assert "LLM HTTP 500" in str(exc_info.value)
+    assert "model requires more system memory" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_local_llm_provider_astream_surfaces_ollama_error_detail():
+    req = httpx.Request("POST", "http://ollama:11434/v1/chat/completions")
+    error_body = b'{"error": "model requires more system memory (6.2 GiB) than is available"}'
+    resp_500 = httpx.Response(500, request=req, content=error_body)
+
+    stream_ctx = AsyncMock()
+    stream_ctx.__aenter__.return_value = resp_500
+    stream_ctx.__aexit__.return_value = False
+    client = MagicMock()
+    client.stream.return_value = stream_ctx
+    client_ctx = AsyncMock()
+    client_ctx.__aenter__.return_value = client
+    client_ctx.__aexit__.return_value = False
+
+    provider = LocalLLMProvider("http://ollama:11434/v1", "qwen3:8b")
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            async for _ in provider.astream([{"role": "user", "content": "hi"}]):
+                pass
+
+    assert "LLM HTTP 500" in str(exc_info.value)
+    assert "model requires more system memory" in str(exc_info.value)
+

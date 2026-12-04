@@ -233,7 +233,7 @@ services:
   # OLLAMA — Local LLM Provider (Optional)
   # ────────────────────────────────────────────────────────────
   ollama:
-    image: ollama/ollama:0.3.14
+    image: ollama/ollama:0.9.0
     container_name: proteus-ollama
     restart: unless-stopped
     profiles: ["ollama"]
@@ -268,8 +268,12 @@ services:
         condition: service_healthy
     networks:
       - proteus-net
-    command: >
-      sh -c "echo 'Fetching qwen3:8b...' && curl -X POST http://ollama:11434/api/pull -d '{"name": "qwen3:8b"}' && echo 'Done!'"
+    environment:
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-qwen3:8b}
+    command:
+      - sh
+      - -c
+      - echo "Fetching $$LLM_MODEL_NAME..." && curl -fsS -X POST http://ollama:11434/api/pull -d "{\"name\":\"$$LLM_MODEL_NAME\"}" && echo "Done!"
     labels:
       - "proteus.log=true"
 

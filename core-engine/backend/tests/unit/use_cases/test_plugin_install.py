@@ -375,6 +375,10 @@ def test_validate_seed_statement_policy():
         "/* header block */ INSERT INTO t (id) VALUES ('x');",
         "INSERT INTO t (id, name) VALUES ('x','y') ON CONFLICT (id) DO NOTHING;",
         "INSERT INTO t (id, name) VALUES ('x','y') ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;",
+        "CREATE TABLE c (id UUID PRIMARY KEY, p_id UUID REFERENCES p(id) ON DELETE CASCADE);",
+        "CREATE TABLE c (id UUID PRIMARY KEY, p_id UUID REFERENCES p(id) ON DELETE SET NULL ON UPDATE CASCADE);",
+        "CREATE TABLE c (id UUID PRIMARY KEY, p_id UUID REFERENCES p(id) ON DELETE RESTRICT);",
+        "CREATE TABLE c (id UUID PRIMARY KEY, p_id UUID REFERENCES p(id) ON DELETE NO ACTION);",
     ]:
         _validate_seed_statement(ok)
 
@@ -394,6 +398,20 @@ def test_validate_seed_statement_policy():
     for bad in _FORBIDDEN_STMTS[:-1]:  # trừ SELECT 1 đã check allowlist ở trên
         with pytest.raises(PluginInstallError, match="từ khóa/kênh không được phép"):
             _validate_seed_statement(bad)
+
+
+def test_all_real_plugin_seed_files_pass_validator():
+    repo_root = Path(__file__).resolve().parents[5]
+    seed_files = sorted(repo_root.glob("plugins/*/db/seed_data.sql"))
+    assert len(seed_files) >= 10
+    assert any(p.parts[-3] == "maturity-assessment" for p in seed_files)
+
+    for seed_file in seed_files:
+        sql = seed_file.read_text(encoding="utf-8-sig")
+        statements = _split_seed_statements_safe(sql)
+        assert statements, f"{seed_file} không có statement hợp lệ"
+        for stmt in statements:
+            _validate_seed_statement(stmt)
 
 
 # ─── 2. _split helpers: fallback (no sqlparse) + sqlparse path ───

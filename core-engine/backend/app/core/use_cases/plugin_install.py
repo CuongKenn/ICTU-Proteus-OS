@@ -203,6 +203,15 @@ def _validate_seed_statement(stmt: str) -> None:
         no_literals,
         flags=re.IGNORECASE | re.DOTALL,
     )
+    # Bỏ referential action hợp lệ trong DDL Foreign Key (ON DELETE CASCADE /
+    # ON DELETE SET NULL / ON UPDATE CASCADE...) để không chặn nhầm từ khóa
+    # DELETE / UPDATE / SET trong CREATE TABLE.
+    scan = re.sub(
+        r"\bON\s+(?:DELETE|UPDATE)\s+(?:NO\s+ACTION|RESTRICT|CASCADE|SET\s+NULL|SET\s+DEFAULT)\b",
+        "",
+        scan,
+        flags=re.IGNORECASE,
+    )
     if _SEED_FORBIDDEN.search(scan):
         raise PluginInstallError(
             "Seed file chứa từ khóa/kênh không được phép "
