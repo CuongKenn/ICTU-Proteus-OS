@@ -20,6 +20,7 @@ COPY document-module/frontend ../document-module/frontend
 COPY meeting-module/frontend ../meeting-module/frontend
 COPY procurement-module/frontend ../procurement-module/frontend
 COPY it-helpdesk-module/frontend ../it-helpdesk-module/frontend
+COPY maturity-assessment/frontend ../maturity-assessment/frontend
 RUN npm run build
 
 # Production Stage (Nginx)
