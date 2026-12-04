@@ -36,25 +36,35 @@ PROTECTED_PLUGIN_NAMES: frozenset[str] = frozenset(
 )
 
 
-def _resolve_plugins_dir(raw_dir: str, repo_root: Path) -> Path:
+def _resolve_plugins_dir(raw_dir: str, repo_root: Path | None) -> Path:
     """Resolve PLUGINS_DIR safely across Docker (`/plugins`), Linux dev, and Windows."""
     normalized = str(raw_dir).replace("\\", "/")
     raw_path = Path(raw_dir)
     if normalized == "/plugins":
         if raw_path.is_absolute() and raw_path.exists():
             return raw_path.resolve()
-        return (repo_root / "plugins").resolve()
+        if repo_root is not None:
+            return (repo_root / "plugins").resolve()
+        return raw_path.resolve()
     if not raw_path.is_absolute():
-        return (repo_root / raw_dir).resolve()
+        base = repo_root if repo_root is not None else Path.cwd()
+        return (base / raw_dir).resolve()
     return raw_path.resolve()
+
+
+def _detect_repo_root() -> Path | None:
+    """Tìm repo root bằng cách dò ngược lên thư mục có chứa `plugins/`."""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "plugins").is_dir():
+            return parent
+    return None
 
 
 class PluginSynthesizer:
     def __init__(self, llm: AbstractLLMPort | None = None):
-        # __file__ = <repo>/core-engine/backend/app/ai/plugin_synthesizer.py
-        # parents[2] = backend, parents[3] = core-engine, parents[4] = repo root
-        repo_root = Path(__file__).resolve().parents[4]
-        self._plugins_dir = _resolve_plugins_dir(settings.PLUGINS_DIR, repo_root)
+        self._plugins_dir = _resolve_plugins_dir(
+            settings.PLUGINS_DIR, _detect_repo_root()
+        )
         self.llm = llm
         self.last_result: dict[str, str] | None = None
 

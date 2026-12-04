@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.infrastructure.config import settings
+
 logger = logging.getLogger(__name__)
 
 _ACTION_SEGMENT_PATTERN = re.compile(r"^[a-z0-9_-]+$")
@@ -25,7 +27,21 @@ _PLUGIN_CODE_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _KNOWN_PLUGIN_PREFIXES: dict[str, str] = {
     "it": "it-helpdesk-module",
 }
-_DEFAULT_PLUGINS_DIR = Path(__file__).resolve().parents[5] / "plugins"
+
+
+def _detect_plugins_dir() -> Path:
+    """Tìm thư mục plugins theo PLUGINS_DIR, fallback an toàn cho mọi layout."""
+    configured = Path(settings.PLUGINS_DIR)
+    if configured.is_dir():
+        return configured.resolve()
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "plugins"
+        if candidate.is_dir():
+            return candidate.resolve()
+    return configured
+
+
+_DEFAULT_PLUGINS_DIR = _detect_plugins_dir()
 
 
 def _ensure_inside_plugins_dir(plugins_dir: Path, target: Path) -> Path:

@@ -16,21 +16,30 @@ from app.infrastructure.config import settings
 logger = logging.getLogger(__name__)
 
 
+def _detect_repo_root() -> Path | None:
+    """Tìm repo root bằng cách dò ngược lên thư mục có chứa `plugins/`."""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "plugins").is_dir():
+            return parent
+    return None
+
+
 class DynamicPluginLoader:
     def __init__(self, app: FastAPI):
         self.app = app
-        # __file__ = <repo>/core-engine/backend/app/core/dynamic_loader.py
-        # parents[2] = backend, parents[3] = core-engine, parents[4] = repo root
-        repo_root = Path(__file__).resolve().parents[4]
+        repo_root = _detect_repo_root()
         raw_dir = str(settings.PLUGINS_DIR)
         raw_path = Path(raw_dir)
         if raw_dir.replace("\\", "/") == "/plugins":
             if raw_path.is_absolute() and raw_path.exists():
                 self._plugins_dir = raw_path.resolve()
-            else:
+            elif repo_root is not None:
                 self._plugins_dir = (repo_root / "plugins").resolve()
+            else:
+                self._plugins_dir = raw_path.resolve()
         elif not raw_path.is_absolute():
-            self._plugins_dir = (repo_root / raw_dir).resolve()
+            base = repo_root if repo_root is not None else Path.cwd()
+            self._plugins_dir = (base / raw_dir).resolve()
         else:
             self._plugins_dir = raw_path.resolve()
 

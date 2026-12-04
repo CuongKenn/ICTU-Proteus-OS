@@ -76,9 +76,11 @@ class EventSubscriberWorker:
         else:
             plugins_dir = Path(plugins_dir_attr).resolve()
         if not plugins_dir.is_dir():
-            candidate = (Path(__file__).resolve().parents[5] / "plugins").resolve()
-            if candidate.is_dir():
-                plugins_dir = candidate
+            for parent in Path(__file__).resolve().parents:
+                candidate = (parent / "plugins").resolve()
+                if candidate.is_dir():
+                    plugins_dir = candidate
+                    break
         wf_path = (plugins_dir / plugin_code / handler_workflow).resolve()
         if not wf_path.is_relative_to(plugins_dir) or not wf_path.is_file():
             raise ValueError(
