@@ -5,8 +5,37 @@
 // (OPEN, IN_PROGRESS, WAITING_ON_USER, RESOLVED, CLOSED).
 import React, { useCallback, useEffect, useState } from 'react';
 import { PRIORITY_LABEL, TICKET_STATUS_LABEL, type ItCategory, type ItTicket, type TicketStatus, type TicketUpdate } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { Btn, C, DataSourceBar, InlineError, Input, Modal, Select, SimpleBadge, TableWrap, Toolbar, td, th } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_TICKET_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'OPEN',
+    to: 'IN_PROGRESS',
+    required_fields: ['assignee_id'],
+    guard: { error_message: 'Phải gán kỹ thuật viên xử lý (assignee_id) trước khi nhận ticket.' },
+  },
+  { from: '*', to: 'WAITING_ON_USER' },
+  {
+    from: '*',
+    to: 'RESOLVED',
+    required_fields: ['resolution'],
+    guard: { error_message: 'Không thể giải quyết ticket khi thiếu kết quả xử lý (resolution).' },
+  },
+  {
+    from: '*',
+    to: 'CLOSED',
+    required_fields: ['resolution'],
+    guard: { error_message: 'Không thể đóng ticket khi thiếu kết quả xử lý (resolution).' },
+  },
+];
+
+const TICKET_FIELD_CONFIGS = {
+  assignee_id: { label: 'Kỹ thuật viên xử lý (assignee_id)', placeholder: 'VD: Nguyễn Kỹ Thuật hoặc UUID' },
+  resolution: { label: 'Kết quả / Hướng xử lý (resolution)', placeholder: 'VD: Đã cấu hình lại VPN và kiểm tra kết nối.' },
+};
 
 const NEXT: Record<TicketStatus, TicketStatus | null> = {
   OPEN: 'IN_PROGRESS',
@@ -40,6 +69,8 @@ export function TicketsPage() {
   const [updates, setUpdates] = useState<Record<string, TicketUpdate[]>>({});
   const [draft, setDraft] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [movingTicket, setMovingTicket] = useState<{ ticket: ItTicket; target?: TicketStatus } | null>(null);
+  const transitions = usePokaYokeProcess('it-helpdesk-module', 'it_tickets', FALLBACK_TICKET_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -151,7 +182,7 @@ export function TicketsPage() {
                   <td style={td}>
                     {next && (
                       <button
-                        onClick={() => mutate(() => store!.moveTicket(t.id, next))}
+                        onClick={() => setMovingTicket({ ticket: t, target: next })}
                         style={{ background: 'none', border: 'none', color: 'var(--mfe-accent)', cursor: 'pointer' }}
                       >
                         → {TICKET_STATUS_LABEL[next]}
@@ -213,6 +244,36 @@ export function TicketsPage() {
               setShowCreate(false);
             })
           }
+        />
+      )}
+
+      {movingTicket && (
+        <PokaYokeTransitionModal
+          title={`Chuyển trạng thái ticket — ${movingTicket.ticket.title}`}
+          pluginCode="it-helpdesk-module"
+          table="it_tickets"
+          recordId={movingTicket.ticket.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={movingTicket.ticket.status}
+          initialTargetState={movingTicket.target}
+          transitions={transitions}
+          initialValues={{
+            assignee_id: movingTicket.ticket.assignee_name || '',
+          }}
+          stateLabels={TICKET_STATUS_LABEL}
+          fieldConfigs={TICKET_FIELD_CONFIGS}
+          onClose={() => setMovingTicket(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              await store!.moveTicket(
+                movingTicket.ticket.id,
+                targetState as TicketStatus,
+                vals,
+              );
+              setMovingTicket(null);
+            });
+          }}
         />
       )}
     </div>

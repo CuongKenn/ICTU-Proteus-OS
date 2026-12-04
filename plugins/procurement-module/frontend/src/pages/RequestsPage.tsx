@@ -2,9 +2,57 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Procurement Module — Đề xuất mua hàng + PO: tạo mới + duyệt/từ chối.
 import React, { useCallback, useEffect, useState } from 'react';
-import { PO_STATUS_LABEL, REQUEST_STATUS_LABEL, formatVND, type Contract, type PurchaseOrder, type PurchaseRequest } from '../types';
+import { PO_STATUS_LABEL, REQUEST_STATUS_LABEL, formatVND, type Contract, type PoStatus, type PurchaseOrder, type PurchaseRequest, type RequestStatus } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { Badge, Btn, C, DataSourceBar, InlineError, Input, Modal, Select, TableWrap, Toolbar, td, th } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_REQUEST_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'draft',
+    to: 'submitted',
+    required_fields: ['item_name', 'estimated_cost'],
+    guard: { error_message: 'Cần nhập tên hạng mục (item_name) và chi phí ước tính (estimated_cost) > 0.' },
+  },
+  {
+    from: 'submitted',
+    to: 'approved',
+    required_fields: ['estimated_cost'],
+    guard: { error_message: 'Chi phí ước tính (estimated_cost) phải lớn hơn 0 trước khi duyệt.' },
+  },
+  { from: 'submitted', to: 'rejected' },
+];
+
+const FALLBACK_PO_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'pending',
+    to: 'approved',
+    required_fields: ['voucher_code', 'vendor_id', 'total_amount'],
+    guard: { error_message: 'Cần mã chứng từ (voucher_code), nhà cung cấp (vendor_id) và tổng tiền (total_amount) > 0.' },
+  },
+  {
+    from: 'pending',
+    to: 'rejected',
+    required_fields: ['rejection_reason'],
+    guard: { error_message: 'Phải ghi rõ lý do từ chối đơn đặt hàng (rejection_reason).' },
+  },
+  { from: 'approved', to: 'ordered' },
+  { from: 'ordered', to: 'received' },
+  { from: '*', to: 'cancelled' },
+];
+
+const REQUEST_FIELD_CONFIGS = {
+  item_name: { label: 'Tên hạng mục (item_name)' },
+  estimated_cost: { label: 'Chi phí ước tính (estimated_cost)', type: 'number' as const },
+};
+
+const PO_FIELD_CONFIGS = {
+  voucher_code: { label: 'Mã chứng từ / PO (voucher_code)', placeholder: 'VD: PO-2026-001' },
+  vendor_id: { label: 'Mã nhà cung cấp (vendor_id)' },
+  total_amount: { label: 'Tổng giá trị PO (total_amount)', type: 'number' as const },
+  rejection_reason: { label: 'Lý do từ chối (rejection_reason)' },
+};
 
 const ALL = 'ALL';
 
@@ -19,6 +67,10 @@ export function RequestsPage() {
   const [filter, setFilter] = useState(ALL);
   const [showCreate, setShowCreate] = useState(false);
   const [showPO, setShowPO] = useState(false);
+  const [reviewingReq, setReviewingReq] = useState<{ req: PurchaseRequest; target?: RequestStatus } | null>(null);
+  const [reviewingPO, setReviewingPO] = useState<{ po: PurchaseOrder; target?: PoStatus } | null>(null);
+  const reqTransitions = usePokaYokeProcess('procurement-module', 'procurement_requests', FALLBACK_REQUEST_TRANSITIONS, bffBase());
+  const poTransitions = usePokaYokeProcess('procurement-module', 'procurement_purchase_orders', FALLBACK_PO_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -104,8 +156,22 @@ export function RequestsPage() {
               <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 {r.status === 'submitted' || r.status === 'draft' ? (
                   <>
-                    <button onClick={() => mutate(() => store!.reviewRequest(r.id, 'approved'))} style={ok}>Duyệt</button>{' '}
-                    <button onClick={() => mutate(() => store!.reviewRequest(r.id, 'rejected'))} style={no}>Từ chối</button>
+                    <button
+                      onClick={() =>
+                        setReviewingReq({
+                          req: r,
+                          target: r.status === 'draft' ? 'submitted' : 'approved',
+                        })
+                      }
+                      style={ok}
+                    >
+                      {r.status === 'draft' ? 'Trình duyệt' : 'Duyệt'}
+                    </button>{' '}
+                    {r.status === 'submitted' && (
+                      <button onClick={() => setReviewingReq({ req: r, target: 'rejected' })} style={no}>
+                        Từ chối
+                      </button>
+                    )}
                   </>
                 ) : (
                   <span style={{ color: C.muted }}>—</span>
@@ -142,9 +208,21 @@ export function RequestsPage() {
               <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 {p.status === 'pending' ? (
                   <>
-                    <button onClick={() => mutate(() => store!.reviewPO(p.id, 'approved'))} style={ok}>Duyệt</button>{' '}
-                    <button onClick={() => mutate(() => store!.reviewPO(p.id, 'rejected'))} style={no}>Từ chối</button>
+                    <button onClick={() => setReviewingPO({ po: p, target: 'approved' })} style={ok}>Duyệt</button>{' '}
+                    <button onClick={() => setReviewingPO({ po: p, target: 'rejected' })} style={no}>Từ chối</button>
                   </>
+                ) : (p.status === 'approved' || p.status === 'ordered') ? (
+                  <button
+                    onClick={() =>
+                      setReviewingPO({
+                        po: p,
+                        target: p.status === 'approved' ? 'ordered' : 'received',
+                      })
+                    }
+                    style={ok}
+                  >
+                    Cập nhật
+                  </button>
                 ) : (
                   <span style={{ color: C.muted }}>—</span>
                 )}
@@ -180,6 +258,75 @@ export function RequestsPage() {
               setShowPO(false);
             })
           }
+        />
+      )}
+      {reviewingReq && (
+        <PokaYokeTransitionModal
+          title={`Xử lý đề xuất — ${reviewingReq.req.item_name}`}
+          pluginCode="procurement-module"
+          table="procurement_requests"
+          recordId={reviewingReq.req.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={reviewingReq.req.status}
+          initialTargetState={reviewingReq.target}
+          transitions={reqTransitions}
+          initialValues={{
+            item_name: reviewingReq.req.item_name,
+            estimated_cost:
+              reviewingReq.req.estimated_cost > 0
+                ? String(reviewingReq.req.estimated_cost)
+                : '',
+          }}
+          stateLabels={REQUEST_STATUS_LABEL}
+          fieldConfigs={REQUEST_FIELD_CONFIGS}
+          onClose={() => setReviewingReq(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              const payload: Record<string, unknown> = { ...vals };
+              if (vals.estimated_cost) payload.estimated_cost = Number(vals.estimated_cost) || 0;
+              await store!.reviewRequest(
+                reviewingReq.req.id,
+                targetState as RequestStatus,
+                payload,
+              );
+              setReviewingReq(null);
+            });
+          }}
+        />
+      )}
+      {reviewingPO && (
+        <PokaYokeTransitionModal
+          title={`Xử lý PO — ${reviewingPO.po.items_summary}`}
+          pluginCode="procurement-module"
+          table="procurement_purchase_orders"
+          recordId={reviewingPO.po.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={reviewingPO.po.status}
+          initialTargetState={reviewingPO.target}
+          transitions={poTransitions}
+          initialValues={{
+            total_amount:
+              reviewingPO.po.total_amount > 0
+                ? String(reviewingPO.po.total_amount)
+                : '',
+          }}
+          stateLabels={PO_STATUS_LABEL}
+          fieldConfigs={PO_FIELD_CONFIGS}
+          onClose={() => setReviewingPO(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              const payload: Record<string, unknown> = { ...vals };
+              if (vals.total_amount) payload.total_amount = Number(vals.total_amount) || 0;
+              await store!.reviewPO(
+                reviewingPO.po.id,
+                targetState as PoStatus,
+                payload,
+              );
+              setReviewingPO(null);
+            });
+          }}
         />
       )}
     </div>

@@ -51,11 +51,13 @@ from app.entrypoints.routers import (
     health,
     keycloak_webhook,
     mattermost_webhook,
+    notifications,
     onboarding,
     plugins,
     privacy,
     public_intake,
     roles,
+    sla,
     tenants,
     users,
 )
@@ -242,21 +244,36 @@ async def lifespan(app: FastAPI):
     await sync_marketplace_plugins()
 
     async def run_proactive_monitor_scan() -> None:
-        """Proactive Monitor: Quét và cảnh báo 30 phút/lần."""
+        """Proactive Monitor: Quét và cảnh báo 30 phút/lần (bao gồm SLA Watchdog 9/9 plugin)."""
         try:
             async with AsyncSessionLocal() as session:
                 await set_session_tenant(session, "__system__")
+                from app.adapters.repositories.notification_repo import (
+                    SQLAlchemyNotificationRepository,
+                )
+                from app.core.use_cases.sla_watchdog import SLAWatchdogUseCase
+
                 plugin_repo = SQLAlchemyPluginRepository(session=session)
                 ai_command_repo = SQLAlchemyAICommandRepository(session=session)
                 hr_leave_repo = SQLAlchemyHRLeaveRepository(session=session)
                 mattermost_adapter = MattermostAdapter(client=app.state.http_client)
+                sla_watchdog = SLAWatchdogUseCase(
+                    session=session,
+                    plugin_repo=plugin_repo,
+                    manifest_parser=LocalManifestParser(),
+                    notification_repo=SQLAlchemyNotificationRepository(session=session),
+                    mattermost_adapter=mattermost_adapter,
+                    redis_client=getattr(app.state, "redis_client", None),
+                )
                 agent = ProactiveMonitorAgent(
                     plugin_repo=plugin_repo,
                     ai_command_repo=ai_command_repo,
                     hr_leave_repo=hr_leave_repo,
                     mattermost_adapter=mattermost_adapter,
+                    sla_watchdog=sla_watchdog,
                 )
                 await agent.scan_and_alert_every_30m()
+                await session.commit()
         except Exception as e:
             logger.error(
                 "Proactive Monitor (Scan) FAILED",
@@ -544,3 +561,5 @@ app.include_router(context.router, prefix="/api/v1", tags=["Context & Realtime"]
 app.include_router(public_intake.router, prefix="/api/v1", tags=["Public Intake"])
 app.include_router(privacy.router, prefix="/api/v1", tags=["Privacy & Compliance"])
 app.include_router(audit_logs.router, prefix="/api/v1", tags=["Audit & Compliance"])
+app.include_router(notifications.router, prefix="/api/v1", tags=["Notifications"])
+app.include_router(sla.router, prefix="/api/v1", tags=["SLA Watchdog"])

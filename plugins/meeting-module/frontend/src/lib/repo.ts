@@ -88,7 +88,8 @@ export interface MeetingRepo {
   updateRoom(id: string, patch: Partial<MeetingRoom>): MeetingRoom;
   listBookings(): Booking[];
   createBooking(input: Omit<Booking, 'id' | 'status'>): Booking;
-  cancelBooking(id: string): void;
+  cancelBooking(id: string, extra?: Record<string, unknown>): void;
+  transitionBooking(id: string, status: BookingStatus, extra?: Record<string, unknown>): void;
   listActions(booking_id?: string): ActionItem[];
   createAction(input: Omit<ActionItem, 'id' | 'status'>): ActionItem;
   updateAction(id: string, patch: Partial<ActionItem>): ActionItem;
@@ -123,11 +124,18 @@ export function createMockRepo(): MeetingRepo {
       save(s);
       return row;
     },
-    cancelBooking(id) {
+    cancelBooking(id, extra) {
       const s = load();
       const row = s.bookings.find((b) => b.id === id);
       if (!row) throw new Error('Không tìm thấy lịch đặt');
-      row.status = 'CANCELLED' as BookingStatus;
+      Object.assign(row, extra ?? {}, { status: 'CANCELLED' as BookingStatus });
+      save(s);
+    },
+    transitionBooking(id, status, extra) {
+      const s = load();
+      const row = s.bookings.find((b) => b.id === id);
+      if (!row) throw new Error('Không tìm thấy lịch đặt');
+      Object.assign(row, extra ?? {}, { status });
       save(s);
     },
     listActions: (booking_id) => {
@@ -175,7 +183,8 @@ export interface MeetingStore {
   updateRoom(id: string, patch: Partial<MeetingRoom>): Promise<MeetingRoom>;
   listBookings(): Promise<Booking[]>;
   createBooking(input: Omit<Booking, 'id' | 'status'>): Promise<Booking>;
-  cancelBooking(id: string): Promise<void>;
+  cancelBooking(id: string, extra?: Record<string, unknown>): Promise<void>;
+  transitionBooking(id: string, status: BookingStatus, extra?: Record<string, unknown>): Promise<void>;
   listActions(booking_id?: string): Promise<ActionItem[]>;
   createAction(input: Omit<ActionItem, 'id' | 'status'>): Promise<ActionItem>;
   updateAction(id: string, patch: Partial<ActionItem>): Promise<ActionItem>;
@@ -242,7 +251,8 @@ export function createDemoStore(): MeetingStore {
     async updateRoom(id, p) { return m.updateRoom(id, p); },
     async listBookings() { return m.listBookings(); },
     async createBooking(i) { return m.createBooking(i); },
-    async cancelBooking(id) { m.cancelBooking(id); },
+    async cancelBooking(id, extra) { m.cancelBooking(id, extra); },
+    async transitionBooking(id, s, extra) { m.transitionBooking(id, s, extra); },
     async listActions(b) { return m.listActions(b); },
     async createAction(i) { return m.createAction(i); },
     async updateAction(id, p) { return m.updateAction(id, p); },
@@ -334,8 +344,11 @@ export function createLiveStore(client: BffClient): MeetingStore {
       );
       return toBooking(createdRaw?.data ?? createdRaw);
     },
-    async cancelBooking(id) {
-      await client.patch(`${R}/meeting_bookings/${id}`, { status: 'CANCELLED' });
+    async cancelBooking(id, extra) {
+      await client.patch(`${R}/meeting_bookings/${id}`, { ...(extra ?? {}), status: 'CANCELLED' });
+    },
+    async transitionBooking(id, status, extra) {
+      await client.patch(`${R}/meeting_bookings/${id}`, { ...(extra ?? {}), status });
     },
     async listActions(booking_id) {
       const all = (await rows<Record<string, unknown>>('meeting_action_items')).map(toAction);

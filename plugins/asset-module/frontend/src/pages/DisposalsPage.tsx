@@ -2,9 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Asset Module — Thanh lý: đề xuất + duyệt/từ chối (PENDING → APPROVED/REJECTED).
 import React, { useCallback, useEffect, useState } from 'react';
-import type { AssetItem, DisposalRequest } from '../types';
+import type { AssetItem, DisposalRequest, DisposalStatus } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { C, Btn, DataSourceBar, InlineError, Input, Modal, Select, SimpleBadge, TableWrap, Toolbar, td, th } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_DISPOSAL_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'PENDING',
+    to: 'APPROVED',
+    required_fields: ['reason', 'inventory_report_ref', 'approved_by'],
+    guard: { error_message: 'Thiếu lý do, biên bản kiểm kê (inventory_report_ref) hoặc người phê duyệt.' },
+  },
+  {
+    from: 'APPROVED',
+    to: 'DISPOSED',
+    required_fields: ['inventory_report_ref', 'approved_by'],
+    guard: { error_message: 'Phải có biên bản kiểm kê và người duyệt trước khi hoàn tất thanh lý.' },
+  },
+  {
+    from: 'PENDING',
+    to: 'REJECTED',
+    required_fields: ['rejection_reason'],
+    guard: { error_message: 'Phải ghi rõ lý do từ chối đề xuất thanh lý.' },
+  },
+];
+
+const DISPOSAL_FIELD_CONFIGS = {
+  reason: { label: 'Lý do thanh lý (reason)' },
+  inventory_report_ref: { label: 'Mã biên bản kiểm kê (inventory_report_ref)', placeholder: 'VD: BBKK-2026-01' },
+  approved_by: { label: 'Người phê duyệt (approved_by)', placeholder: 'VD: Giám đốc Tài chính / UUID' },
+  rejection_reason: { label: 'Lý do từ chối (rejection_reason)' },
+};
 
 export function DisposalsPage() {
   const { mode, store, reason, message } = useStore();
@@ -15,6 +45,8 @@ export function DisposalsPage() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [showCreate, setShowCreate] = useState(false);
+  const [reviewing, setReviewing] = useState<{ disposal: DisposalRequest; target?: 'APPROVED' | 'REJECTED' | 'DISPOSED' } | null>(null);
+  const transitions = usePokaYokeProcess('asset-module', 'asset_disposal_requests', FALLBACK_DISPOSAL_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -95,9 +127,11 @@ export function DisposalsPage() {
               <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 {d.status === 'PENDING' ? (
                   <>
-                    <button onClick={() => mutate(() => store!.reviewDisposal(d.id, 'APPROVED'))} style={ok}>Duyệt</button>{' '}
-                    <button onClick={() => mutate(() => store!.reviewDisposal(d.id, 'REJECTED'))} style={no}>Từ chối</button>
+                    <button onClick={() => setReviewing({ disposal: d, target: 'APPROVED' })} style={ok}>Duyệt</button>{' '}
+                    <button onClick={() => setReviewing({ disposal: d, target: 'REJECTED' })} style={no}>Từ chối</button>
                   </>
+                ) : d.status === 'APPROVED' ? (
+                  <button onClick={() => setReviewing({ disposal: d, target: 'DISPOSED' })} style={ok}>Hoàn tất thanh lý</button>
                 ) : (
                   <span style={{ color: C.muted }}>—</span>
                 )}
@@ -116,6 +150,40 @@ export function DisposalsPage() {
               setShowCreate(false);
             })
           }
+        />
+      )}
+      {reviewing && (
+        <PokaYokeTransitionModal
+          title={`Xử lý thanh lý — ${nameOf(reviewing.disposal.asset_id)}`}
+          pluginCode="asset-module"
+          table="asset_disposal_requests"
+          recordId={reviewing.disposal.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={reviewing.disposal.status}
+          initialTargetState={reviewing.target}
+          transitions={transitions}
+          initialValues={{
+            reason: reviewing.disposal.reason,
+          }}
+          stateLabels={{
+            PENDING: 'Chờ duyệt',
+            APPROVED: 'Đã duyệt',
+            DISPOSED: 'Đã thanh lý',
+            REJECTED: 'Từ chối',
+          }}
+          fieldConfigs={DISPOSAL_FIELD_CONFIGS}
+          onClose={() => setReviewing(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              await store!.reviewDisposal(
+                reviewing.disposal.id,
+                targetState as DisposalStatus | 'DISPOSED',
+                vals,
+              );
+              setReviewing(null);
+            });
+          }}
         />
       )}
       <p className="mfe-note">

@@ -84,7 +84,7 @@ export interface ItHelpdeskRepo {
     priority: TicketPriority;
     requester_name: string;
   }): ItTicket;
-  moveTicket(id: string, status: TicketStatus): void;
+  moveTicket(id: string, status: TicketStatus, extra?: Record<string, unknown>): void;
   listUpdates(ticket_id: string): TicketUpdate[];
   addUpdate(ticket_id: string, user_name: string, message: string, new_status?: string): TicketUpdate;
   listCategories(): ItCategory[];
@@ -116,11 +116,11 @@ export function createMockRepo(): ItHelpdeskRepo {
       save(s);
       return row;
     },
-    moveTicket(id, status) {
+    moveTicket(id, status, extra) {
       const s = load();
       const t = s.tickets.find((x) => x.id === id);
       if (!t) throw new Error('Không tìm thấy ticket');
-      t.status = status;
+      Object.assign(t, extra ?? {}, { status });
       save(s);
     },
     listUpdates: (ticket_id) => load().updates.filter((u) => u.ticket_id === ticket_id),
@@ -203,7 +203,7 @@ export interface ItHelpdeskStore {
     priority: TicketPriority;
     requester_name: string;
   }): Promise<ItTicket>;
-  moveTicket(id: string, status: TicketStatus): Promise<void>;
+  moveTicket(id: string, status: TicketStatus, extra?: Record<string, unknown>): Promise<void>;
   listUpdates(ticket_id: string): Promise<TicketUpdate[]>;
   addUpdate(ticket_id: string, user_name: string, message: string, new_status?: string): Promise<TicketUpdate>;
   listCategories(): Promise<ItCategory[]>;
@@ -303,7 +303,7 @@ export function createDemoStore(): ItHelpdeskStore {
   return {
     async listTickets() { return m.listTickets(); },
     async createTicket(i) { return m.createTicket(i); },
-    async moveTicket(id, s) { m.moveTicket(id, s); },
+    async moveTicket(id, s, extra) { m.moveTicket(id, s, extra); },
     async listUpdates(t) { return m.listUpdates(t); },
     async addUpdate(t, u, msg, ns) { return m.addUpdate(t, u, msg, ns); },
     async listCategories() { return m.listCategories(); },
@@ -363,8 +363,11 @@ export function createLiveStore(client: BffClient): ItHelpdeskStore {
       if (!found) throw new Error('Tạo ticket xong nhưng chưa thấy trong DB — tải lại sau giây lát.');
       return found;
     },
-    async moveTicket(id, status) {
-      await client.patch(`${R}/it_tickets/${id}`, { status });
+    async moveTicket(id, status, extra) {
+      await client.patch(`${R}/it_tickets/${id}`, {
+        ...(extra ?? {}),
+        status,
+      });
     },
     async listUpdates(ticket_id) {
       const [all, empMap] = await Promise.all([

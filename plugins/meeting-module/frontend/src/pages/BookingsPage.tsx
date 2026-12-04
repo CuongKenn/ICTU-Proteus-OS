@@ -3,9 +3,42 @@
 // Meeting Module — Đặt phòng: search/filter + đặt mới + hủy.
 // Tạo mới: check trùng giờ phía client rồi gọi dispatcher wf_meeting_booking.
 import React, { useCallback, useEffect, useState } from 'react';
-import { BOOKING_LABEL, fmtTime, type Booking, type MeetingRoom } from '../types';
+import { BOOKING_LABEL, fmtTime, type Booking, type BookingStatus, type MeetingRoom } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { Badge, Btn, C, DataSourceBar, InlineError, Input, Modal, Select, TableWrap, Toolbar, td, th } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_BOOKING_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'SCHEDULED',
+    to: 'IN_PROGRESS',
+    required_fields: ['room_id', 'organizer_id', 'start_time', 'end_time'],
+    guard: { error_message: 'Cần đủ phòng họp, người tổ chức và thời gian bắt đầu/kết thúc.' },
+  },
+  {
+    from: 'IN_PROGRESS',
+    to: 'COMPLETED',
+    required_fields: ['minutes_summary'],
+    guard: { error_message: 'Phải có tóm tắt biên bản cuộc họp (minutes_summary) khi hoàn tất.' },
+  },
+  {
+    from: '*',
+    to: 'CANCELLED',
+    required_fields: ['cancel_reason'],
+    guard: { error_message: 'Phải ghi rõ lý do hủy lịch họp (cancel_reason).' },
+  },
+  { from: 'SCHEDULED', to: 'NO_SHOW' },
+];
+
+const BOOKING_FIELD_CONFIGS = {
+  room_id: { label: 'Mã phòng họp (room_id)' },
+  organizer_id: { label: 'Người tổ chức (organizer_id)' },
+  start_time: { label: 'Thời gian bắt đầu (start_time)' },
+  end_time: { label: 'Thời gian kết thúc (end_time)' },
+  minutes_summary: { label: 'Tóm tắt biên bản cuộc họp (minutes_summary)' },
+  cancel_reason: { label: 'Lý do hủy cuộc họp (cancel_reason)' },
+};
 
 const ALL = 'ALL';
 
@@ -29,6 +62,8 @@ export function BookingsPage() {
   const [search, setSearch] = useState('');
   const [room, setRoom] = useState<string>(ALL);
   const [showCreate, setShowCreate] = useState(false);
+  const [transitioning, setTransitioning] = useState<{ booking: Booking; target?: BookingStatus } | null>(null);
+  const transitions = usePokaYokeProcess('meeting-module', 'meeting_bookings', FALLBACK_BOOKING_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -109,14 +144,25 @@ export function BookingsPage() {
               <td style={td}><Badge text={BOOKING_LABEL[b.status]} color={colorOf(b.status)} /></td>
               <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 {(b.status === 'SCHEDULED' || b.status === 'IN_PROGRESS') ? (
-                  <button
-                    onClick={() => {
-                      if (confirm(`Hủy lịch "${b.title}"?`)) mutate(() => store!.cancelBooking(b.id));
-                    }}
-                    style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', padding: 0, fontSize: '.85rem' }}
-                  >
-                    Hủy
-                  </button>
+                  <>
+                    <button
+                      onClick={() =>
+                        setTransitioning({
+                          booking: b,
+                          target: b.status === 'SCHEDULED' ? 'IN_PROGRESS' : 'COMPLETED',
+                        })
+                      }
+                      style={{ background: 'none', border: 'none', color: 'var(--mfe-accent)', cursor: 'pointer', padding: 0, fontSize: '.85rem' }}
+                    >
+                      Cập nhật
+                    </button>{' '}
+                    <button
+                      onClick={() => setTransitioning({ booking: b, target: 'CANCELLED' })}
+                      style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', padding: 0, fontSize: '.85rem' }}
+                    >
+                      Hủy
+                    </button>
+                  </>
                 ) : (
                   <span style={{ color: C.muted }}>—</span>
                 )}
@@ -137,6 +183,38 @@ export function BookingsPage() {
           rooms={rooms.filter((r) => r.is_active)}
           onClose={() => setShowCreate(false)}
           onSubmit={(v) => mutate(async () => { await store!.createBooking(v); setShowCreate(false); })}
+        />
+      )}
+      {transitioning && (
+        <PokaYokeTransitionModal
+          title={`Cập nhật lịch họp — ${transitioning.booking.title}`}
+          pluginCode="meeting-module"
+          table="meeting_bookings"
+          recordId={transitioning.booking.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={transitioning.booking.status}
+          initialTargetState={transitioning.target}
+          transitions={transitions}
+          initialValues={{
+            room_id: transitioning.booking.room_id,
+            organizer_id: transitioning.booking.organizer_id,
+            start_time: transitioning.booking.start_time,
+            end_time: transitioning.booking.end_time,
+          }}
+          stateLabels={BOOKING_LABEL}
+          fieldConfigs={BOOKING_FIELD_CONFIGS}
+          onClose={() => setTransitioning(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              await store!.transitionBooking(
+                transitioning.booking.id,
+                targetState as BookingStatus,
+                vals,
+              );
+              setTransitioning(null);
+            });
+          }}
         />
       )}
     </div>

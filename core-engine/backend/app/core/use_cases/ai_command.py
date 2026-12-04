@@ -72,6 +72,8 @@ class AICommandUseCase:
         audit_log_repo=None,
         user_repo=None,
         z3_adapter=None,
+        notification_repo=None,
+        redis_client=None,
     ):
         self.plugin_repo = plugin_repo
         self.ai_command_repo = ai_command_repo
@@ -85,6 +87,24 @@ class AICommandUseCase:
         self.user_repo = user_repo
         self.z3_adapter = z3_adapter if z3_adapter is not None else Z3Adapter()
         self.dry_run_engine = DSLDryRunEngine(dry_run_repo=dsl_dry_run_repo)
+        self.notification_repo = notification_repo
+        self.redis_client = redis_client
+
+    async def _publish_notification_event(
+        self, tenant_id: Any, payload: dict[str, Any]
+    ) -> None:
+        """Đẩy realtime notification event lên Redis Pub/Sub (best-effort)."""
+        if self.redis_client is None or not tenant_id or not payload:
+            return
+        try:
+            channel = f"proteus:notifications:{tenant_id}"
+            res = self.redis_client.publish(
+                channel, json.dumps(payload, ensure_ascii=False, default=str)
+            )
+            if inspect.isawaitable(res):
+                await res
+        except Exception as exc:
+            logger.warning("Publish notification event thất bại (best-effort): %s", exc)
 
     async def _audit(
         self,
@@ -886,7 +906,43 @@ class AICommandUseCase:
             status="pending",
         )
 
-        # Gửi thông báo phê duyệt qua Mattermost
+        # Lưu vào Notification Center (Persistent HITL, hoạt động cả khi DX-Lite tắt Mattermost)
+        if self.notification_repo is not None:
+            try:
+                summary_text = (
+                    body.approval_message
+                    or dry_run_res.get("preview")
+                    or f"Yêu cầu phê duyệt lệnh {body.action}"
+                )
+                notif = await self.notification_repo.create_notification(
+                    tenant_id=ctx.tenant_id,
+                    title=f"Phê duyệt AI: {body.action}",
+                    message=str(summary_text),
+                    target_role="tenant_admin",
+                    category="AI_APPROVAL",
+                    severity="critical" if body.effect == "critical" else "warning",
+                    action_type="ai_command_approval",
+                    action_payload={
+                        "command_id": str(body.command_id),
+                        "action": body.action,
+                        "effect": body.effect,
+                        "summary": str(summary_text),
+                        "issued_by_user_id": str(ctx.user_id),
+                        "approval_deadline": approval_deadline.isoformat(),
+                    },
+                    action_status="PENDING",
+                    dedup_key=f"ai_cmd:{body.command_id}",
+                )
+                await self.notification_repo.commit()
+                await self._publish_notification_event(ctx.tenant_id, notif)
+            except Exception as notif_err:
+                logger.warning(
+                    "Lưu Notification HITL thất bại (best-effort)",
+                    error=str(notif_err),
+                    command_id=str(body.command_id),
+                )
+
+        # Gửi thông báo phê duyệt qua Mattermost (best-effort)
         action_code = f"`{body.action}`"
         msg_text = (
             f"**[AI Command Approval Required]**\n"
@@ -932,13 +988,37 @@ class AICommandUseCase:
         return AICommandStatus.PENDING_APPROVAL, msg, dry_run_res
 
     async def _resolve_approver(self, mm_user_id: str, tenant_id):
-        """Map Mattermost user id → UserEntity nội bộ (cùng tenant, còn active).
+        """Map Mattermost user id hoặc UUID nội bộ/Keycloak → UserEntity cùng tenant.
 
-        Ưu tiên email từ Mattermost API; fallback chấp nhận UUID nội bộ trực
-        tiếp (tương thích caller cũ/tests). Trả về None nếu không xác định được.
+        Khi phê duyệt trực tiếp từ Web Notification Center, `mm_user_id` là UUID
+        của user đang đăng nhập → tra trực tiếp DB trước để hoạt động cả khi tắt Mattermost.
         """
         if self.user_repo is None:
             return None
+
+        parsed_uid: uuid.UUID | None = None
+        try:
+            parsed_uid = uuid.UUID(str(mm_user_id))
+        except (ValueError, TypeError, AttributeError):
+            parsed_uid = None
+
+        if parsed_uid is not None:
+            for lookup in (
+                getattr(self.user_repo, "get_by_keycloak_id", None),
+                getattr(self.user_repo, "get", None),
+            ):
+                if callable(lookup):
+                    try:
+                        candidate = await lookup(parsed_uid)
+                        if (
+                            candidate is not None
+                            and str(candidate.tenant_id) == str(tenant_id)
+                            and candidate.is_active
+                        ):
+                            return candidate
+                    except Exception:
+                        pass
+
         try:
             mm_user = await self.mattermost_adapter.get_user_by_id(mm_user_id)
         except Exception as e:
@@ -955,16 +1035,6 @@ class AICommandUseCase:
                     return user
             except Exception as e:
                 logger.warning("Lookup user theo email thất bại", error=str(e))
-        try:
-            candidate = await self.user_repo.get(uuid.UUID(str(mm_user_id)))
-        except Exception:
-            return None
-        if (
-            candidate is not None
-            and str(candidate.tenant_id) == str(tenant_id)
-            and candidate.is_active
-        ):
-            return candidate
         return None
 
     async def _approver_allowed(self, cmd: dict, approver) -> tuple[bool, str]:
@@ -1000,7 +1070,10 @@ class AICommandUseCase:
             else:
                 return False, "action không hợp lệ"
         requester = cmd.get("issued_by_user_id") or cmd.get("requested_by")
-        if requester is not None and str(requester) == str(approver.id):
+        approver_ids = {str(approver.id)}
+        if getattr(approver, "keycloak_id", None) is not None:
+            approver_ids.add(str(approver.keycloak_id))
+        if requester is not None and str(requester) in approver_ids:
             return False, "không được tự duyệt lệnh của chính mình"
         if cmd.get("effect") == "critical":
             first = cmd.get("approved_by_user_id") or cmd.get("approved_by")
@@ -1070,6 +1143,21 @@ class AICommandUseCase:
             # Race: lệnh vừa được duyệt/hết hạn bởi luồng khác.
             await self.ai_command_repo.rollback()
             return "invalid"
+        if self.notification_repo is not None:
+            try:
+                synced = await self.notification_repo.sync_ai_command_status(
+                    tenant_id=tenant_id,
+                    command_id=str(cmd_id),
+                    action_status="REJECTED",
+                    acted_by=me.id,
+                )
+                for item in synced:
+                    await self._publish_notification_event(tenant_id, item)
+            except Exception as sync_err:
+                logger.warning(
+                    "Đồng bộ notification CANCEL thất bại (best-effort): %s",
+                    sync_err,
+                )
         await self.ai_command_repo.commit()
         await self._audit(
             tenant_id,
@@ -1182,6 +1270,21 @@ class AICommandUseCase:
             if rowcount == 0:
                 await self.ai_command_repo.rollback()
                 return "invalid"
+            if self.notification_repo is not None:
+                try:
+                    synced = await self.notification_repo.sync_ai_command_status(
+                        tenant_id=tenant_id,
+                        command_id=str(cmd_id),
+                        action_status="REJECTED",
+                        acted_by=approver.id,
+                    )
+                    for item in synced:
+                        await self._publish_notification_event(tenant_id, item)
+                except Exception as sync_err:
+                    logger.warning(
+                        "Đồng bộ notification REJECTED thất bại (best-effort): %s",
+                        sync_err,
+                    )
             await self.ai_command_repo.commit()
             await self._audit(
                 tenant_id,
@@ -1281,6 +1384,21 @@ class AICommandUseCase:
                 await self._complete_approved_command(
                     cmd_id, core_res, status=AICommandStatus.COMPLETED
                 )
+                if self.notification_repo is not None:
+                    try:
+                        synced = await self.notification_repo.sync_ai_command_status(
+                            tenant_id=tenant_id,
+                            command_id=str(cmd_id),
+                            action_status="APPROVED",
+                            acted_by=approver.id,
+                        )
+                        for item in synced:
+                            await self._publish_notification_event(tenant_id, item)
+                    except Exception as sync_err:
+                        logger.warning(
+                            "Đồng bộ notification APPROVED thất bại (best-effort): %s",
+                            sync_err,
+                        )
                 await self.ai_command_repo.commit()
                 await self._audit(
                     tenant_id,
@@ -1361,5 +1479,20 @@ class AICommandUseCase:
         await self._complete_approved_command(
             cmd_id, n8n_response, status=AICommandStatus.COMPLETED
         )
+        if self.notification_repo is not None:
+            try:
+                synced = await self.notification_repo.sync_ai_command_status(
+                    tenant_id=tenant_id,
+                    command_id=str(cmd_id),
+                    action_status="APPROVED",
+                    acted_by=approver.id,
+                )
+                for item in synced:
+                    await self._publish_notification_event(tenant_id, item)
+            except Exception as sync_err:
+                logger.warning(
+                    "Đồng bộ notification APPROVED thất bại (best-effort): %s",
+                    sync_err,
+                )
         await self.ai_command_repo.commit()
         return "approved"

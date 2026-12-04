@@ -33,6 +33,7 @@ export const C = {
 const statusColor: Record<ExpenseStatus, string> = {
   PENDING: C.amber,
   APPROVED: C.green,
+  PAID: C.accent,
   REJECTED: C.red,
 };
 

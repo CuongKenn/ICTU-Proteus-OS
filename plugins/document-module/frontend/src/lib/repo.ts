@@ -230,6 +230,13 @@ function toIncoming(r: Record<string, unknown>): IncomingDoc {
 
 function toOutgoing(r: Record<string, unknown>): OutgoingDoc {
   const title = String(r.trich_yeu ?? r.tieu_de ?? '');
+  const rawStatus = String(r.status ?? 'draft');
+  const uiStatus: OutgoingDoc['status'] =
+    rawStatus === 'pending_approval'
+      ? 'pending'
+      : rawStatus === 'approved'
+      ? 'signed'
+      : (rawStatus as OutgoingDoc['status']);
   return {
     id: String(r.id ?? ''),
     so_van_ban: String(r.so_van_ban ?? ''),
@@ -237,7 +244,7 @@ function toOutgoing(r: Record<string, unknown>): OutgoingDoc {
     nguoi_ky: r.nguoi_ky == null ? null : String(r.nguoi_ky),
     ngay_phat_hanh: String(r.ngay_phat_hanh ?? '').slice(0, 10),
     file_url: String(r.file_url ?? ''),
-    status: (r.status as OutgoingDoc['status']) ?? 'draft',
+    status: uiStatus,
     trich_yeu: title,
     tieu_de: title,
   };
@@ -267,7 +274,15 @@ export function createDemoStore(): DocumentStore {
     async reassignIncoming(id, a) { m.reassignIncoming(id, a); },
     async listOutgoing() { return m.listOutgoing(); },
     async createOutgoing(i) { return m.createOutgoing(i); },
-    async updateOutgoing(id, p) { return m.updateOutgoing(id, p); },
+    async updateOutgoing(id, p) {
+      const normalizedStatus =
+        p.status === ('pending_approval' as unknown)
+          ? 'pending'
+          : p.status === ('approved' as unknown)
+          ? 'signed'
+          : p.status;
+      return m.updateOutgoing(id, { ...p, status: normalizedStatus });
+    },
     async submitForApproval(id) { return m.updateOutgoing(id, { status: 'pending' }); },
     async listApprovals(doc) {
       const all = m.listApprovals();
@@ -430,6 +445,8 @@ export function createLiveStore(client: BffClient): DocumentStore {
       if ('nguoi_ky' in body) {
         body.nguoi_ky = isUuid(body.nguoi_ky as string) ? body.nguoi_ky : null;
       }
+      if (body.status === 'pending') body.status = 'pending_approval';
+      if (body.status === 'signed') body.status = 'approved';
       const res = await client.patch<any>(`${R}/document_outgoing/${id}`, body);
       const updated = toOutgoing(res?.data ?? res);
       if (p.status === 'pending') {

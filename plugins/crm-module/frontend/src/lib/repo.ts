@@ -75,7 +75,7 @@ export interface CrmRepo {
   createLead(input: Omit<Lead, 'id' | 'stage'>): Lead;
   convertLead(id: string): Opportunity;
   listOpportunities(): Opportunity[];
-  moveOpp(id: string, stage: OppStage): void;
+  moveOpp(id: string, stage: OppStage | 'WON' | 'LOST', extra?: Record<string, unknown>): void;
   setProbability(id: string, pct: number): void;
   listTickets(): Ticket[];
   createTicket(input: {
@@ -124,13 +124,14 @@ export function createMockRepo(seedContactsList = seedContacts): CrmRepo {
       return opp;
     },
     listOpportunities: () => load().opportunities,
-    moveOpp(id, stage) {
+    moveOpp(id, stage, extra) {
       const s = load();
       const o = s.opportunities.find((x) => x.id === id);
       if (o) {
-        o.stage = stage;
-        if (stage === 'CLOSED_WON') o.probability_pct = 100;
-        if (stage === 'CLOSED_LOST') o.probability_pct = 0;
+        const uiStage = stage === 'WON' ? 'CLOSED_WON' : stage === 'LOST' ? 'CLOSED_LOST' : stage;
+        Object.assign(o, extra ?? {}, { stage: uiStage });
+        if (uiStage === 'CLOSED_WON') o.probability_pct = 100;
+        if (uiStage === 'CLOSED_LOST') o.probability_pct = 0;
         save(s);
       }
     },
@@ -190,7 +191,7 @@ export interface CrmStore {
   createLead(input: Omit<Lead, 'id' | 'stage'>): Promise<Lead>;
   convertLead(id: string): Promise<Opportunity>;
   listOpportunities(): Promise<Opportunity[]>;
-  moveOpp(id: string, stage: OppStage): Promise<void>;
+  moveOpp(id: string, stage: OppStage | 'WON' | 'LOST', extra?: Record<string, unknown>): Promise<void>;
   setProbability(id: string, pct: number): Promise<void>;
   listTickets(): Promise<Ticket[]>;
   createTicket(input: { customer_id: string; title: string; description: string; priority: TicketPriority }): Promise<Ticket>;
@@ -240,6 +241,9 @@ function toLead(r: Record<string, unknown>): Lead {
 }
 
 function toOpp(r: Record<string, unknown>): Opportunity {
+  const rawStage = String(r.stage ?? 'PROSPECTING');
+  const stage: OppStage =
+    rawStage === 'WON' ? 'CLOSED_WON' : rawStage === 'LOST' ? 'CLOSED_LOST' : (rawStage as OppStage);
   return {
     id: String(r.id ?? ''),
     customer_id: String(r.customer_id ?? ''),
@@ -247,7 +251,7 @@ function toOpp(r: Record<string, unknown>): Opportunity {
     value: num(r.value),
     probability_pct: num(r.probability_pct),
     expected_close_date: String(r.expected_close_date ?? '').slice(0, 10),
-    stage: (r.stage as OppStage) ?? 'PROSPECTING',
+    stage,
   };
 }
 
@@ -286,7 +290,7 @@ export function createDemoStore(seedContactsList = seedContacts): CrmStore {
     async createLead(i) { return m.createLead(i); },
     async convertLead(id) { return m.convertLead(id); },
     async listOpportunities() { return m.listOpportunities(); },
-    async moveOpp(id, s) { m.moveOpp(id, s); },
+    async moveOpp(id, s, extra) { m.moveOpp(id, s, extra); },
     async setProbability(id, p) { m.setProbability(id, p); },
     async listTickets() { return m.listTickets(); },
     async createTicket(i) { return m.createTicket(i); },
@@ -359,10 +363,12 @@ export function createLiveStore(client: BffClient): CrmStore {
     async listOpportunities() {
       return (await rows<Record<string, unknown>>('crm_opportunities')).map(toOpp);
     },
-    async moveOpp(id, stage) {
-      const patch: Record<string, unknown> = { stage };
-      if (stage === 'CLOSED_WON') patch.probability_pct = 100;
-      if (stage === 'CLOSED_LOST') patch.probability_pct = 0;
+    async moveOpp(id, stage, extra) {
+      const backendStage =
+        stage === 'CLOSED_WON' ? 'WON' : stage === 'CLOSED_LOST' ? 'LOST' : stage;
+      const patch: Record<string, unknown> = { ...(extra ?? {}), stage: backendStage };
+      if (backendStage === 'WON') patch.probability_pct = 100;
+      if (backendStage === 'LOST') patch.probability_pct = 0;
       await client.patch(`${R}/crm_opportunities/${id}`, patch);
     },
     async setProbability(id, pct) {

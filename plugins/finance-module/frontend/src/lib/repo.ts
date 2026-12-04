@@ -84,7 +84,7 @@ export interface FinanceRepo {
   removeInvoice(id: string): void;
   listExpenses(): ExpenseRequest[];
   createExpense(input: Omit<ExpenseRequest, 'id' | 'status' | 'created_at' | 'approved_by'>): ExpenseRequest;
-  reviewExpense(id: string, status: ExpenseStatus): void;
+  reviewExpense(id: string, status: ExpenseStatus, extra?: Record<string, unknown>): void;
   listBudgets(): FinanceBudget[];
   reset(): void;
 }
@@ -147,11 +147,11 @@ export function createMockRepo(): FinanceRepo {
       save(s);
       return row;
     },
-    reviewExpense(id, status) {
+    reviewExpense(id, status, extra) {
       const s = load();
       const row = s.expenses.find((e) => e.id === id);
       if (!row) throw new Error('Không tìm thấy đề xuất');
-      row.status = status;
+      Object.assign(row, extra ?? {}, { status });
       save(s);
     },
     listBudgets: () => load().budgets,
@@ -182,7 +182,7 @@ export interface FinanceStore {
   removeInvoice(id: string): Promise<void>;
   listExpenses(): Promise<ExpenseRequest[]>;
   createExpense(input: Omit<ExpenseRequest, 'id' | 'status' | 'created_at' | 'approved_by'>): Promise<void>;
-  reviewExpense(id: string, status: ExpenseStatus): Promise<void>;
+  reviewExpense(id: string, status: ExpenseStatus, extra?: Record<string, unknown>): Promise<void>;
   listBudgets(): Promise<FinanceBudget[]>;
   reset(): Promise<void>;
 }
@@ -245,7 +245,7 @@ export function createDemoStore(): FinanceStore {
     async removeInvoice(id) { m.removeInvoice(id); },
     async listExpenses() { return m.listExpenses(); },
     async createExpense(i) { m.createExpense(i); },
-    async reviewExpense(id, s) { m.reviewExpense(id, s); },
+    async reviewExpense(id, s, extra) { m.reviewExpense(id, s, extra); },
     async listBudgets() { return m.listBudgets(); },
     async reset() { m.reset(); },
   };
@@ -326,8 +326,11 @@ export function createLiveStore(client: BffClient): FinanceStore {
         },
       });
     },
-    async reviewExpense(id, status) {
-      await client.patch(`${R}/finance_expense_requests/${id}`, { status });
+    async reviewExpense(id, status, extra) {
+      await client.patch(`${R}/finance_expense_requests/${id}`, {
+        ...(extra ?? {}),
+        status,
+      });
     },
     async listBudgets() {
       return rows<FinanceBudget>('finance_budgets');

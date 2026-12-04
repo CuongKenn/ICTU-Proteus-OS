@@ -2,9 +2,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Finance Module — Đề xuất chi: tạo (qua workflow) + duyệt/từ chối.
 import React, { useCallback, useEffect, useState } from 'react';
-import { formatVND, type ExpenseRequest } from '../types';
+import { formatVND, type ExpenseRequest, type ExpenseStatus } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { Badge, Btn, C, DataSourceBar, InlineError, Input, Modal, Select, TableWrap, Toolbar, td, th } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_EXPENSE_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'PENDING',
+    to: 'APPROVED',
+    required_fields: ['voucher_code', 'vendor_name', 'amount'],
+    guard: { error_message: 'Cần có mã chứng từ (voucher_code), nhà cung cấp (vendor_name) và số tiền (amount) > 0.' },
+  },
+  {
+    from: 'APPROVED',
+    to: 'PAID',
+    required_fields: ['voucher_code', 'approved_by'],
+    guard: { error_message: 'Cần mã chứng từ (voucher_code) và người duyệt (approved_by) trước khi chi tiền.' },
+  },
+  {
+    from: 'PENDING',
+    to: 'REJECTED',
+    required_fields: ['rejection_reason'],
+    guard: { error_message: 'Phải ghi rõ lý do từ chối đề xuất chi (rejection_reason).' },
+  },
+];
+
+const EXPENSE_FIELD_CONFIGS = {
+  voucher_code: { label: 'Mã chứng từ / Hóa đơn (voucher_code)', placeholder: 'VD: PC-2026-001' },
+  vendor_name: { label: 'Nhà cung cấp / Đơn vị nhận (vendor_name)', placeholder: 'VD: Công ty ABC' },
+  amount: { label: 'Số tiền (amount)', type: 'number' as const },
+  approved_by: { label: 'Người phê duyệt (approved_by)', placeholder: 'VD: Kế toán trưởng / UUID' },
+  rejection_reason: { label: 'Lý do từ chối (rejection_reason)' },
+};
 
 const ALL = 'ALL';
 
@@ -16,6 +47,8 @@ export function ExpensesPage() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<string>(ALL);
   const [showCreate, setShowCreate] = useState(false);
+  const [reviewing, setReviewing] = useState<{ expense: ExpenseRequest; target?: ExpenseStatus } | null>(null);
+  const transitions = usePokaYokeProcess('finance-module', 'finance_expense_requests', FALLBACK_EXPENSE_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -66,6 +99,7 @@ export function ExpensesPage() {
           <option value={ALL}>Mọi trạng thái</option>
           <option value="PENDING">Chờ duyệt</option>
           <option value="APPROVED">Đã duyệt</option>
+          <option value="PAID">Đã thanh toán</option>
           <option value="REJECTED">Từ chối</option>
         </Select>
         <Btn primary onClick={() => setShowCreate(true)}>+ Đề xuất chi</Btn>
@@ -96,13 +130,17 @@ export function ExpensesPage() {
               <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 {e.status === 'PENDING' ? (
                   <>
-                    <button onClick={() => mutate(() => store!.reviewExpense(e.id, 'APPROVED'))} style={ok}>
+                    <button onClick={() => setReviewing({ expense: e, target: 'APPROVED' })} style={ok}>
                       Duyệt
                     </button>{' '}
-                    <button onClick={() => mutate(() => store!.reviewExpense(e.id, 'REJECTED'))} style={no}>
+                    <button onClick={() => setReviewing({ expense: e, target: 'REJECTED' })} style={no}>
                       Từ chối
                     </button>
                   </>
+                ) : e.status === 'APPROVED' ? (
+                  <button onClick={() => setReviewing({ expense: e, target: 'PAID' })} style={ok}>
+                    Thanh toán
+                  </button>
                 ) : (
                   <span style={{ color: C.muted }}>—</span>
                 )}
@@ -127,6 +165,43 @@ export function ExpensesPage() {
               setShowCreate(false);
             })
           }
+        />
+      )}
+      {reviewing && (
+        <PokaYokeTransitionModal
+          title={`Xử lý đề xuất chi — ${reviewing.expense.requester_name}`}
+          pluginCode="finance-module"
+          table="finance_expense_requests"
+          recordId={reviewing.expense.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={reviewing.expense.status}
+          initialTargetState={reviewing.target}
+          transitions={transitions}
+          initialValues={{
+            amount: reviewing.expense.amount > 0 ? String(reviewing.expense.amount) : '',
+            approved_by: reviewing.expense.approved_by ?? '',
+          }}
+          stateLabels={{
+            PENDING: 'Chờ duyệt',
+            APPROVED: 'Đã duyệt',
+            PAID: 'Đã thanh toán',
+            REJECTED: 'Từ chối',
+          }}
+          fieldConfigs={EXPENSE_FIELD_CONFIGS}
+          onClose={() => setReviewing(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              const payload: Record<string, unknown> = { ...vals };
+              if (vals.amount) payload.amount = Number(vals.amount) || 0;
+              await store!.reviewExpense(
+                reviewing.expense.id,
+                targetState as ExpenseStatus,
+                payload,
+              );
+              setReviewing(null);
+            });
+          }}
         />
       )}
     </div>

@@ -176,6 +176,10 @@ class AbstractPluginRepository(ABC):
         """
         ...
 
+    async def list_all_active_installations(self) -> list[tuple[uuid.UUID, str]]:
+        """Lấy toàn bộ cặp (tenant_id, code_name) của các plugin đang ACTIVE."""
+        return []
+
     @abstractmethod
     async def update_install_steps_log(
         self,

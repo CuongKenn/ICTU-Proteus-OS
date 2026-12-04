@@ -77,7 +77,7 @@ export interface AssetRepo {
   addMaintenance(log: Omit<MaintenanceLog, 'id'>): MaintenanceLog;
   listDisposals(): DisposalRequest[];
   createDisposal(input: Omit<DisposalRequest, 'id' | 'status' | 'created_at'>): DisposalRequest;
-  reviewDisposal(id: string, status: DisposalStatus): void;
+  reviewDisposal(id: string, status: DisposalStatus | 'DISPOSED', extra?: Record<string, unknown>): void;
   reset(): void;
 }
 
@@ -165,12 +165,12 @@ export function createMockRepo(): AssetRepo {
       save(s);
       return row;
     },
-    reviewDisposal(id, status) {
+    reviewDisposal(id, status, extra) {
       const s = load();
       const req = s.disposals.find((d) => d.id === id);
       if (!req) throw new Error('Không tìm thấy đề xuất');
-      req.status = status;
-      if (status === 'APPROVED') {
+      Object.assign(req, extra ?? {}, { status: status as DisposalStatus });
+      if (status === 'APPROVED' || status === 'DISPOSED') {
         const item = s.items.find((i) => i.id === req.asset_id);
         if (item) {
           item.status = 'DISPOSED';
@@ -212,7 +212,7 @@ export interface AssetStore {
   createDisposal(
     input: Omit<DisposalRequest, 'id' | 'status' | 'created_at'>,
   ): Promise<DisposalRequest>;
-  reviewDisposal(id: string, status: DisposalStatus): Promise<void>;
+  reviewDisposal(id: string, status: DisposalStatus | 'DISPOSED', extra?: Record<string, unknown>): Promise<void>;
   reset(): Promise<void>;
 }
 
@@ -288,7 +288,7 @@ export function createDemoStore(): AssetStore {
     async addMaintenance(l) { return m.addMaintenance(l); },
     async listDisposals() { return m.listDisposals(); },
     async createDisposal(i) { return m.createDisposal(i); },
-    async reviewDisposal(id, s) { m.reviewDisposal(id, s); },
+    async reviewDisposal(id, s, extra) { m.reviewDisposal(id, s, extra); },
     async reset() { m.reset(); },
   };
 }
@@ -395,9 +395,12 @@ export function createLiveStore(client: BffClient): AssetStore {
       );
       return toDisposal(row);
     },
-    async reviewDisposal(id, status) {
-      await client.patch(`${R}/asset_disposal_requests/${id}`, { status });
-      if (status === 'APPROVED') {
+    async reviewDisposal(id, status, extra) {
+      await client.patch(`${R}/asset_disposal_requests/${id}`, {
+        ...(extra ?? {}),
+        status,
+      });
+      if (status === 'APPROVED' || status === 'DISPOSED') {
         const all = await this.listDisposals();
         const req = all.find((d) => d.id === id);
         if (req) {

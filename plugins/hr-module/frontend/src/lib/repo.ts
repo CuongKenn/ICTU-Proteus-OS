@@ -122,7 +122,11 @@ export interface HrRepo {
     end_date: string;
     duration_days: number;
   }): LeaveRequest;
-  reviewLeaveRequest(id: string, status: 'APPROVED' | 'REJECTED'): void;
+  reviewLeaveRequest(
+    id: string,
+    status: 'APPROVED' | 'REJECTED' | 'CANCELLED',
+    extra?: Record<string, unknown>,
+  ): void;
   listAttendance(): AttendanceLog[];
   listPayroll(): PayrollRecord[];
   listOnboarding(employee_id?: string): OnboardingTask[];
@@ -203,12 +207,12 @@ export function createMockRepo(): HrRepo {
       save(s);
       return row;
     },
-    reviewLeaveRequest(id, status) {
+    reviewLeaveRequest(id, status, extra) {
       const s = load();
       const req = s.leaves.find((l) => l.id === id);
       if (!req) throw new Error('Không tìm thấy đơn nghỉ');
       if (!isPendingLeave(req.status)) throw new Error('Đơn đã được xử lý trước đó');
-      req.status = status;
+      Object.assign(req, extra ?? {}, { status });
       if (status === 'APPROVED') {
         const emp = s.employees.find((e) => e.id === req.employee_id);
         if (emp) {
@@ -321,7 +325,11 @@ export interface HrStore {
     end_date: string;
     duration_days: number;
   }): Promise<LeaveRequest>;
-  reviewLeaveRequest(id: string, status: 'APPROVED' | 'REJECTED'): Promise<void>;
+  reviewLeaveRequest(
+    id: string,
+    status: 'APPROVED' | 'REJECTED' | 'CANCELLED',
+    extra?: Record<string, unknown>,
+  ): Promise<void>;
   listAttendance(): Promise<AttendanceLog[]>;
   listPayroll(): Promise<PayrollRecord[]>;
   listOnboarding(employee_id?: string): Promise<OnboardingTask[]>;
@@ -452,7 +460,7 @@ export function createDemoStore(): HrStore {
     async listLeaveBalances() { return m.listLeaveBalances(); },
     async listLeaveRequests() { return m.listLeaveRequests(); },
     async createLeaveRequest(i) { return m.createLeaveRequest(i); },
-    async reviewLeaveRequest(id, s) { m.reviewLeaveRequest(id, s); },
+    async reviewLeaveRequest(id, s, extra) { m.reviewLeaveRequest(id, s, extra); },
     async listAttendance() { return m.listAttendance(); },
     async listPayroll() { return m.listPayroll(); },
     async listOnboarding(e) { return m.listOnboarding(e); },
@@ -539,14 +547,17 @@ export function createLiveStore(client: BffClient): HrStore {
       }
       return leave;
     },
-    async reviewLeaveRequest(id, status) {
+    async reviewLeaveRequest(id, status, extra) {
       const leaves = await this.listLeaveRequests();
       const req = leaves.find((l) => l.id === id);
       if (req && !isPendingLeave(req.status)) {
         throw new Error('Đơn đã được xử lý trước đó');
       }
-      const normalizedStatus = status.toUpperCase() === 'APPROVED' ? 'APPROVED' : 'REJECTED';
+      const upper = status.toUpperCase();
+      const normalizedStatus =
+        upper === 'APPROVED' ? 'APPROVED' : upper === 'CANCELLED' ? 'CANCELLED' : 'REJECTED';
       const patched = await client.patch<Record<string, unknown>>(`${R}/hr_leave_requests/${id}`, {
+        ...(extra ?? {}),
         status: normalizedStatus,
       });
       const targetReq = req ?? toLeave(patched);

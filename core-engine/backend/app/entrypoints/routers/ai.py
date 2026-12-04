@@ -444,6 +444,74 @@ async def cancel_ai_command(
     return {"cancelled": True}
 
 
+@router.post(
+    "/commands/{command_id}/approve",
+    status_code=status.HTTP_200_OK,
+    summary="Phê duyệt lệnh AI trực tiếp từ Web UI (In-App HITL)",
+)
+@limiter.limit("30/minute")
+async def approve_ai_command(
+    command_id: uuid.UUID,
+    request: Request,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case: AICommandUseCase = Depends(get_ai_command_use_case),
+):
+    outcome = await use_case.process_approval(
+        str(command_id), str(ctx.user_id), "approve"
+    )
+    if outcome == "denied":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền phê duyệt lệnh AI này.",
+        )
+    if outcome == "invalid":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Lệnh không còn ở trạng thái chờ duyệt hoặc đã hết hạn.",
+        )
+    return {
+        "status": outcome,
+        "command_id": str(command_id),
+        "message": (
+            "Đã ghi nhận phê duyệt lượt 1 (lệnh critical cần người duyệt thứ 2)."
+            if outcome == "partially_approved"
+            else "Đã phê duyệt và thực thi lệnh AI thành công."
+        ),
+    }
+
+
+@router.post(
+    "/commands/{command_id}/reject",
+    status_code=status.HTTP_200_OK,
+    summary="Từ chối lệnh AI trực tiếp từ Web UI (In-App HITL)",
+)
+@limiter.limit("30/minute")
+async def reject_ai_command(
+    command_id: uuid.UUID,
+    request: Request,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+    use_case: AICommandUseCase = Depends(get_ai_command_use_case),
+):
+    outcome = await use_case.process_approval(
+        str(command_id), str(ctx.user_id), "reject"
+    )
+    if outcome == "denied":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền từ chối lệnh AI này.",
+        )
+    if outcome == "invalid":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Lệnh không còn ở trạng thái chờ duyệt hoặc đã hết hạn.",
+        )
+    return {
+        "status": outcome,
+        "command_id": str(command_id),
+        "message": "Đã từ chối lệnh AI.",
+    }
+
+
 # ─── Conversation Memory (server-side, per user+tenant) ─────────────────────
 
 

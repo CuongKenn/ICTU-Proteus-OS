@@ -4,6 +4,18 @@ Tất cả các thay đổi đáng chú ý của dự án **Proteus OS** sẽ đ
 
 Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org/spec/v2.0.0.html) và định dạng [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - Sắp tới
+
+### Added
+- [notifications/hitl] Biến Notification Center thành **Hộp thư Duyệt lệnh Persistent + In-App HITL** (#937):
+  - Bảng `notifications` có `FORCE ROW LEVEL SECURITY` (`t4o5p6q7r8s0_add_notifications_and_sla_events.py`), repository `SQLAlchemyNotificationRepository`, và API `/api/v1/notifications/*` (kèm SSE stream `/api/v1/notifications/stream` + BFF `/api/notifications/stream`).
+  - Cho phép Phê duyệt / Từ chối trực tiếp lệnh AI (`POST /api/v1/ai/commands/{id}/approve|reject`) và bản ghi plugin ngay trên `NotificationPanel.tsx`, hoạt động độc lập cả khi chạy DX-Lite tắt Mattermost.
+- [sla/watchdog] Kích hoạt **Generic SLA Watchdog Engine** cho toàn bộ 9/9 Plugin chính thức (#938):
+  - Bảng `sla_events` có `FORCE ROW LEVEL SECURITY`, engine `SLAWatchdogUseCase` tự đọc `manifest.sla` (hỗ trợ `business_hours_only`), cảnh báo sớm ngưỡng `warning_threshold_pct` (mặc định 80%) và báo đỏ khi breach 100% về Mattermost + Notification Center.
+  - Tích hợp vào `ProactiveMonitorAgent.scan_and_alert_every_30m()`, bổ sung router `GET /api/v1/sla/compliance` + `POST /api/v1/sla/scan` và biểu đồ `SLAComplianceCard` trên Launchpad.
+- [plugins/mfe-gateway] Trích xuất thư viện dùng chung `@shared/pokaYoke` (`plugins/mfe-gateway/src/shared/pokaYoke.tsx`) và phủ đồng bộ **Poka-Yoke Interactive UX** cho toàn bộ 8/9 plugin còn lại (`hr-module`, `asset-module`, `crm-module`, `document-module`, `finance-module`, `it-helpdesk-module`, `meeting-module`, `procurement-module`) (#939).
+- [docs/api-swagger.yaml] Cập nhật đặc tả OpenAPI cho các endpoint `/notifications*`, `/ai/commands/{id}/approve|reject` và `/sla/*`.
+
 ## [v1.2.0] - 2026-12-03
 
 ### Added

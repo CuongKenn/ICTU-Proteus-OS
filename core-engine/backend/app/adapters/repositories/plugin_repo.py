@@ -389,6 +389,21 @@ class SQLAlchemyPluginRepository(AbstractPluginRepository):
         )
         return [(row[0], row[1], row[2]) for row in result.all()]
 
+    async def list_all_active_installations(self) -> list[tuple[uuid.UUID, str]]:
+        result = await self._session.execute(
+            text(
+                "SELECT tp.tenant_id, p.code_name "
+                "FROM tenant_plugins tp "
+                "JOIN plugins p ON p.id = tp.plugin_id "
+                "JOIN tenants t ON t.id = tp.tenant_id "
+                "WHERE tp.status = :status "
+                "  AND p.deleted_at IS NULL "
+                "  AND t.deleted_at IS NULL"
+            ),
+            {"status": PluginStatus.ACTIVE.value},
+        )
+        return [(row[0], str(row[1])) for row in result.all()]
+
     async def update_install_steps_log(
         self,
         tenant_id: uuid.UUID,

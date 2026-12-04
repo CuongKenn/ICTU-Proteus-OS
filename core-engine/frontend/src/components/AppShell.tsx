@@ -9,11 +9,14 @@ import { Topbar } from "@/components/Topbar";
 import { AIChatWidget } from "@/components/AIChatWidget";
 import { useSession } from "next-auth/react";
 import { usePathname } from "next/navigation";
+import { useNotifications } from "@/hooks/useNotifications";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: session } = useSession();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useNotifications(Boolean(session));
 
   return (
     <div className="flex h-screen overflow-hidden bg-paper text-ink">

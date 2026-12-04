@@ -514,6 +514,7 @@ async def get_audit_log_repo(
 
 
 async def get_ai_command_use_case(
+    request: Request,
     plugin_repo: AbstractPluginRepository = Depends(get_plugin_repo),
     dsl_dry_run_repo: AbstractDSLDryRunRepository = Depends(get_dsl_dry_run_repo),
     mattermost_adapter: MattermostAdapter = Depends(get_mattermost_adapter),
@@ -523,18 +524,25 @@ async def get_ai_command_use_case(
 ) -> AICommandUseCase:
     """Inject AICommandUseCase (dynamic DSL + local core actions + audit).
     Chia sẻ cùng transactional DB session cho ai_command_repo, audit_log_repo,
-    role_repo và user_repo để tránh silent rollback (#741).
+    notification_repo, role_repo và user_repo để tránh silent rollback (#741).
     """
     from app.adapters.external.local_manifest_parser import LocalManifestParser
     from app.adapters.repositories.ai_command_repo import SQLAlchemyAICommandRepository
     from app.adapters.repositories.audit_log_repo import SQLAlchemyAuditLogRepository
+    from app.adapters.repositories.notification_repo import (
+        SQLAlchemyNotificationRepository,
+    )
     from app.adapters.repositories.role_repo import RoleRepository
     from app.adapters.repositories.user_repo import SQLAlchemyUserRepository
 
     ai_command_repo = SQLAlchemyAICommandRepository(session=db)
     audit_log_repo = SQLAlchemyAuditLogRepository(session=db)
+    notification_repo = SQLAlchemyNotificationRepository(session=db)
     role_repo = RoleRepository(session=db)
     user_repo = SQLAlchemyUserRepository(session=db)
+    redis_client = getattr(
+        getattr(getattr(request, "app", None), "state", None), "redis_client", None
+    )
 
     return AICommandUseCase(
         plugin_repo=plugin_repo,
@@ -547,6 +555,8 @@ async def get_ai_command_use_case(
         qdrant_adapter=qdrant_adapter,
         audit_log_repo=audit_log_repo,
         user_repo=user_repo,
+        notification_repo=notification_repo,
+        redis_client=redis_client,
     )
 
 
@@ -701,3 +711,25 @@ async def get_privacy_compliance_use_case(
         outline_adapter=outline_adapter,
         session=db,
     )
+
+
+async def get_notification_repo(
+    db: AsyncSession = Depends(get_db_readonly),
+):
+    """Inject NotificationRepository (read-only)."""
+    from app.adapters.repositories.notification_repo import (
+        SQLAlchemyNotificationRepository,
+    )
+
+    return SQLAlchemyNotificationRepository(session=db)
+
+
+async def get_notification_repo_write(
+    db: AsyncSession = Depends(get_db_transactional),
+):
+    """Inject NotificationRepository (transactional)."""
+    from app.adapters.repositories.notification_repo import (
+        SQLAlchemyNotificationRepository,
+    )
+
+    return SQLAlchemyNotificationRepository(session=db)

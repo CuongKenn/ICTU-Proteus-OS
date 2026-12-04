@@ -2,10 +2,52 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CRM Opportunities kanban + probability.
 import React, { useCallback, useEffect, useState } from 'react';
-import type { Customer, Opportunity } from '../types';
+import type { Customer, OppStage, Opportunity } from '../types';
 import { OPP_STAGES, formatVND } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { C, DataSourceBar, InlineError, Pill } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_OPP_TRANSITIONS: ProcessTransitionRule[] = [
+  { from: 'PROSPECTING', to: 'QUALIFICATION' },
+  {
+    from: 'QUALIFICATION',
+    to: 'PROPOSAL',
+    required_fields: ['value'],
+    guard: { error_message: 'Cần nhập giá trị cơ hội (value) trước khi gửi báo giá.' },
+  },
+  {
+    from: 'PROPOSAL',
+    to: 'NEGOTIATION',
+    required_fields: ['value', 'expected_close_date'],
+    guard: { error_message: 'Cần có giá trị (value) và ngày dự kiến chốt (expected_close_date).' },
+  },
+  {
+    from: '*',
+    to: 'WON',
+    required_fields: ['value', 'expected_close_date'],
+    guard: { error_message: 'Không thể chốt WON khi thiếu giá trị (value) hoặc ngày chốt (expected_close_date).' },
+  },
+  {
+    from: '*',
+    to: 'LOST',
+    required_fields: ['lost_reason'],
+    guard: { error_message: 'Phải ghi rõ lý do thất bại (lost_reason).' },
+  },
+];
+
+const OPP_FIELD_CONFIGS = {
+  value: { label: 'Giá trị cơ hội (VND)', type: 'number' as const },
+  expected_close_date: { label: 'Ngày dự kiến chốt (expected_close_date)', type: 'date' as const },
+  lost_reason: { label: 'Lý do thất bại (lost_reason)' },
+};
+
+function toManifestOppStage(st: OppStage): string {
+  if (st === 'CLOSED_WON') return 'WON';
+  if (st === 'CLOSED_LOST') return 'LOST';
+  return st;
+}
 
 export function OpportunitiesPage() {
   const { mode, store, reason, message } = useStore();
@@ -13,6 +55,8 @@ export function OpportunitiesPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [moving, setMoving] = useState<{ opp: Opportunity; target?: string } | null>(null);
+  const transitions = usePokaYokeProcess('crm-module', 'crm_opportunities', FALLBACK_OPP_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -73,8 +117,16 @@ export function OpportunitiesPage() {
                     style={{ width: '100%' }}
                   />
                   <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', marginTop: '.3rem' }}>
-                    {st !== 'CLOSED_WON' && <MiniBtn onClick={() => mutate(() => store!.moveOpp(o.id, nextStage(st)))}>→ {nextStage(st)}</MiniBtn>}
-                    {!st.startsWith('CLOSED') && <MiniBtn danger onClick={() => mutate(() => store!.moveOpp(o.id, 'CLOSED_LOST'))}>Lost</MiniBtn>}
+                    {st !== 'CLOSED_WON' && (
+                      <MiniBtn onClick={() => setMoving({ opp: o, target: toManifestOppStage(nextStage(st)) })}>
+                        → {nextStage(st)}
+                      </MiniBtn>
+                    )}
+                    {!st.startsWith('CLOSED') && (
+                      <MiniBtn danger onClick={() => setMoving({ opp: o, target: 'LOST' })}>
+                        Lost
+                      </MiniBtn>
+                    )}
                   </div>
                 </div>
               ))}
@@ -83,6 +135,44 @@ export function OpportunitiesPage() {
           );
         })}
       </div>
+
+      {moving && (
+        <PokaYokeTransitionModal
+          title={`Chuyển giai đoạn — ${moving.opp.title}`}
+          pluginCode="crm-module"
+          table="crm_opportunities"
+          recordId={moving.opp.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={toManifestOppStage(moving.opp.stage)}
+          initialTargetState={moving.target}
+          transitions={transitions}
+          initialValues={{
+            value: moving.opp.value > 0 ? String(moving.opp.value) : '',
+            expected_close_date: moving.opp.expected_close_date,
+          }}
+          stateLabels={{
+            PROSPECTING: 'Tiềm năng',
+            QUALIFICATION: 'Đánh giá',
+            PROPOSAL: 'Báo giá',
+            NEGOTIATION: 'Đàm phán',
+            WON: 'Thắng (WON)',
+            LOST: 'Thất bại (LOST)',
+          }}
+          fieldConfigs={OPP_FIELD_CONFIGS}
+          onClose={() => setMoving(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              const payload: Record<string, unknown> = {};
+              if (vals.value) payload.value = Number(vals.value) || 0;
+              if (vals.expected_close_date) payload.expected_close_date = vals.expected_close_date;
+              if (vals.lost_reason) payload.lost_reason = vals.lost_reason;
+              await store!.moveOpp(moving.opp.id, targetState as OppStage | 'WON' | 'LOST', payload);
+              setMoving(null);
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

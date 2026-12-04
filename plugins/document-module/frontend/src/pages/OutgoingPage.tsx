@@ -4,8 +4,54 @@
 // CRUD qua records; ký duyệt thực hiện ở trang Phê duyệt (wf_document_approval).
 import React, { useCallback, useEffect, useState } from 'react';
 import { OUTGOING_LABEL, type DocumentCategory, type OutgoingDoc } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { Badge, Btn, C, DataSourceBar, InlineError, Input, Modal, Select, TableWrap, Toolbar, td, th } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_OUTGOING_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'draft',
+    to: 'pending_approval',
+    required_fields: ['trich_yeu', 'file_url'],
+    guard: { error_message: 'Cần có trích yếu (trich_yeu) và đường dẫn tệp (file_url) trước khi trình ký.' },
+  },
+  {
+    from: 'pending_approval',
+    to: 'approved',
+    required_fields: ['nguoi_ky'],
+    guard: { error_message: 'Phải chỉ định người ký (nguoi_ky) trước khi duyệt.' },
+  },
+  {
+    from: 'approved',
+    to: 'published',
+    required_fields: ['so_van_ban', 'ngay_phat_hanh', 'nguoi_ky', 'file_url'],
+    guard: { error_message: 'Thiếu số văn bản, ngày phát hành, người ký hoặc tệp đính kèm để ban hành.' },
+  },
+  {
+    from: 'pending_approval',
+    to: 'rejected',
+    required_fields: ['rejection_reason'],
+    guard: { error_message: 'Phải ghi rõ lý do trả lại/từ chối (rejection_reason).' },
+  },
+  { from: 'rejected', to: 'draft' },
+  { from: 'published', to: 'archived' },
+];
+
+const OUTGOING_FIELD_CONFIGS = {
+  trich_yeu: { label: 'Trích yếu nội dung (trich_yeu)' },
+  file_url: { label: 'Đường dẫn tệp văn bản (file_url)', placeholder: 'https://files.proteus.local/doc.pdf' },
+  nguoi_ky: { label: 'Người ký (nguoi_ky)' },
+  so_van_ban: { label: 'Số văn bản (so_van_ban)', placeholder: 'VD: 123/QD-ICTU' },
+  ngay_phat_hanh: { label: 'Ngày phát hành (ngay_phat_hanh)', type: 'date' as const },
+  rejection_reason: { label: 'Lý do từ chối (rejection_reason)' },
+};
+
+function toManifestDocStatus(st: OutgoingDoc['status']): string {
+  if (st === 'pending') return 'pending_approval';
+  if (st === 'signed') return 'approved';
+  return st;
+}
 
 const ALL = 'ALL';
 
@@ -23,6 +69,8 @@ export function OutgoingPage() {
   const [status, setStatus] = useState<string>(ALL);
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<OutgoingDoc | null>(null);
+  const [transitioning, setTransitioning] = useState<{ doc: OutgoingDoc; target?: string } | null>(null);
+  const transitions = usePokaYokeProcess('document-module', 'document_outgoing', FALLBACK_OUTGOING_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -106,16 +154,7 @@ export function OutgoingPage() {
               <td style={td}><Badge text={OUTGOING_LABEL[d.status]} color={colorOf(d.status)} /></td>
               <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 <button onClick={() => setEditing(d)} style={link}>Sửa</button>{' '}
-                {d.status === 'draft' && (
-                  <button onClick={() => mutate(() => store!.submitForApproval(d.id))} style={link}>
-                    Trình ký
-                  </button>
-                )}{' '}
-                {d.status === 'signed' && (
-                  <button onClick={() => mutate(() => store!.updateOutgoing(d.id, { status: 'published' }))} style={link}>
-                    Ban hành
-                  </button>
-                )}
+                <button onClick={() => setTransitioning({ doc: d })} style={link}>Chuyển trạng thái</button>
               </td>
             </tr>
           ))}
@@ -138,6 +177,50 @@ export function OutgoingPage() {
           categories={cats}
           onClose={() => setEditing(null)}
           onSubmit={(v) => mutate(async () => { await store!.updateOutgoing(editing.id, v); setEditing(null); })}
+        />
+      )}
+      {transitioning && (
+        <PokaYokeTransitionModal
+          title={`Quy trình văn bản — ${transitioning.doc.so_van_ban || transitioning.doc.tieu_de || 'Nháp'}`}
+          pluginCode="document-module"
+          table="document_outgoing"
+          recordId={transitioning.doc.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={toManifestDocStatus(transitioning.doc.status)}
+          initialTargetState={transitioning.target}
+          transitions={transitions}
+          initialValues={{
+            trich_yeu: transitioning.doc.trich_yeu || transitioning.doc.tieu_de || '',
+            file_url: transitioning.doc.file_url,
+            nguoi_ky: transitioning.doc.nguoi_ky ?? '',
+            so_van_ban: transitioning.doc.so_van_ban,
+            ngay_phat_hanh: transitioning.doc.ngay_phat_hanh,
+          }}
+          stateLabels={{
+            draft: 'Nháp',
+            pending_approval: 'Chờ ký',
+            approved: 'Đã ký',
+            published: 'Đã ban hành',
+            rejected: 'Từ chối',
+            archived: 'Lưu trữ',
+          }}
+          fieldConfigs={OUTGOING_FIELD_CONFIGS}
+          onClose={() => setTransitioning(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              await store!.updateOutgoing(transitioning.doc.id, {
+                status: targetState as OutgoingDoc['status'],
+                trich_yeu: vals.trich_yeu || undefined,
+                file_url: vals.file_url || undefined,
+                nguoi_ky: vals.nguoi_ky || undefined,
+                so_van_ban: vals.so_van_ban || undefined,
+                ngay_phat_hanh: vals.ngay_phat_hanh || undefined,
+                ...(vals.rejection_reason ? { rejection_reason: vals.rejection_reason } : {}),
+              } as Partial<OutgoingDoc>);
+              setTransitioning(null);
+            });
+          }}
         />
       )}
     </div>

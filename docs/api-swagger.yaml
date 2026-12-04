@@ -3277,3 +3277,148 @@ paths:
             application/json:
               schema:
                 type: object
+
+  /ai/commands/{command_id}/approve:
+    post:
+      summary: Phê duyệt lệnh AI trực tiếp từ Web UI (In-App HITL)
+      tags: [AI Orchestrator]
+      parameters:
+        - name: command_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Phê duyệt lệnh AI thành công (hoặc partially_approved cho critical lượt 1)
+        '403':
+          description: Không đủ quyền phê duyệt
+        '409':
+          description: Lệnh không còn ở trạng thái chờ duyệt hoặc đã hết hạn
+
+  /ai/commands/{command_id}/reject:
+    post:
+      summary: Từ chối lệnh AI trực tiếp từ Web UI (In-App HITL)
+      tags: [AI Orchestrator]
+      parameters:
+        - name: command_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Đã từ chối lệnh AI
+
+  /notifications:
+    get:
+      summary: Liệt kê thông báo & yêu cầu phê duyệt HITL của người dùng
+      tags: [Notifications]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: unread_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: pending_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách thông báo cùng unread_count và pending_count
+
+  /notifications/stream:
+    get:
+      summary: Luồng SSE realtime nhận thông báo & yêu cầu duyệt theo tenant
+      tags: [Notifications]
+      responses:
+        '200':
+          description: Text event-stream (event `notification` & `heartbeat`)
+
+  /notifications/{notification_id}/read:
+    patch:
+      summary: Đánh dấu 1 thông báo đã đọc
+      tags: [Notifications]
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Đã đánh dấu đã đọc
+
+  /notifications/read-all:
+    post:
+      summary: Đánh dấu toàn bộ thông báo của người dùng đã đọc
+      tags: [Notifications]
+      responses:
+        '200':
+          description: Số lượng thông báo đã cập nhật
+
+  /notifications/{notification_id}/action:
+    post:
+      summary: Phê duyệt / Từ chối trực tiếp từ hộp thư Notification Center (HITL)
+      tags: [Notifications]
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [approve, reject]
+                reason:
+                  type: string
+                payload:
+                  type: object
+      responses:
+        '200':
+          description: Đã xử lý yêu cầu HITL
+
+  /sla/compliance:
+    get:
+      summary: Lấy thống kê & tỷ lệ tuân thủ SLA theo plugin của tenant hiện tại
+      tags: [SLA Watchdog]
+      responses:
+        '200':
+          description: Tổng hợp compliance theo 9/9 plugin
+
+  /sla/scan:
+    post:
+      summary: Kích hoạt quét SLA Watchdog ngay lập tức cho tenant hiện tại (Admin)
+      tags: [SLA Watchdog]
+      responses:
+        '200':
+          description: Kết quả quét SLA & bảng thống kê cập nhật
+        '403':
+          description: Yêu cầu quyền quản trị viên

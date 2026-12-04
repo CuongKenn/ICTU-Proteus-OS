@@ -10,7 +10,7 @@ export type TxnType = 'DEBIT' | 'CREDIT';
 
 export type InvoiceStatus = 'PENDING' | 'PAID' | 'OVERDUE' | 'CANCELLED';
 
-export type ExpenseStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type ExpenseStatus = 'PENDING' | 'APPROVED' | 'PAID' | 'REJECTED';
 
 export interface FinanceAccount {
   id: string;
@@ -79,6 +79,7 @@ export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
 export const EXPENSE_STATUS_LABEL: Record<ExpenseStatus, string> = {
   PENDING: 'Chờ duyệt',
   APPROVED: 'Đã duyệt',
+  PAID: 'Đã thanh toán',
   REJECTED: 'Từ chối',
 };
 

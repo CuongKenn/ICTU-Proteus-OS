@@ -8,6 +8,7 @@ from typing import Any, Optional
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -610,5 +612,109 @@ class DSARRequestModel(BaseModel):
     )
     summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class NotificationModel(BaseModel):
+    """Thông báo & Hộp thư Phê duyệt HITL trong ứng dụng (Persistent + FORCE RLS)."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        Index("idx_notifications_tenant_created", "tenant_id", "created_at"),
+        Index(
+            "idx_notifications_tenant_user_read",
+            "tenant_id",
+            "user_id",
+            "is_read",
+        ),
+        Index(
+            "uq_notifications_tenant_dedup",
+            "tenant_id",
+            "dedup_key",
+            unique=True,
+            postgresql_where=text("dedup_key IS NOT NULL"),
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    target_role: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    category: Mapped[str] = mapped_column(String(32), nullable=False, default="SYSTEM")
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="info")
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    action_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    action_payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    action_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="NONE"
+    )
+    dedup_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    acted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    acted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class SLAEventModel(BaseModel):
+    """Theo dõi trạng thái & cảnh báo SLA cho tất cả plugin (FORCE RLS)."""
+
+    __tablename__ = "sla_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "plugin_code",
+            "table_name",
+            "record_id",
+            name="uq_sla_events_tenant_record",
+        ),
+        Index(
+            "idx_sla_events_tenant_plugin_status",
+            "tenant_id",
+            "plugin_code",
+            "status",
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    plugin_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    table_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    record_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    priority: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    resolve_hours: Mapped[float] = mapped_column(Float, nullable=False)
+    elapsed_hours: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    warning_threshold_pct: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=80
+    )
+    escalate_to_role: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    notified_warning_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    notified_breach_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

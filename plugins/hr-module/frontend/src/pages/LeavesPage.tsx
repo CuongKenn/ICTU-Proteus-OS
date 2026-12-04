@@ -3,8 +3,31 @@
 // HR Core — Nghỉ phép: tạo đơn (qua workflow) + duyệt/từ chối.
 import React, { useCallback, useEffect, useState } from 'react';
 import { LEAVE_STATUS_COLOR, LEAVE_STATUS_LABEL, isPendingLeave, leaveDays, type Employee, type LeaveRequest } from '../types';
+import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { Btn, C, DataSourceBar, InlineError, Input, Modal, Select, SimpleBadge, TableWrap, Toolbar, td, th } from '../components/ui';
+import { PokaYokeTransitionModal, usePokaYokeProcess, type ProcessTransitionRule } from '@shared/pokaYoke';
+
+const FALLBACK_LEAVE_TRANSITIONS: ProcessTransitionRule[] = [
+  {
+    from: 'PENDING_APPROVAL',
+    to: 'APPROVED',
+    required_fields: ['approved_by'],
+    guard: { error_message: 'Cần ghi nhận người phê duyệt (approved_by) khi duyệt đơn nghỉ.' },
+  },
+  {
+    from: 'PENDING_APPROVAL',
+    to: 'REJECTED',
+    required_fields: ['reviewer_note'],
+    guard: { error_message: 'Phải nhập lý do/ghi chú từ chối (reviewer_note).' },
+  },
+  { from: 'PENDING_APPROVAL', to: 'CANCELLED' },
+];
+
+const LEAVE_FIELD_CONFIGS = {
+  approved_by: { label: 'Người phê duyệt (approved_by)', placeholder: 'VD: Nguyễn Quản Lý hoặc UUID' },
+  reviewer_note: { label: 'Lý do từ chối / Ghi chú (reviewer_note)', placeholder: 'VD: Trùng lịch dự án cao điểm...' },
+};
 
 const ALL = 'ALL';
 
@@ -18,6 +41,8 @@ export function LeavesPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>(ALL);
   const [showCreate, setShowCreate] = useState(false);
+  const [reviewing, setReviewing] = useState<{ leave: LeaveRequest; target?: 'APPROVED' | 'REJECTED' } | null>(null);
+  const transitions = usePokaYokeProcess('hr-module', 'hr_leave_requests', FALLBACK_LEAVE_TRANSITIONS, bffBase());
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -103,10 +128,10 @@ export function LeavesPage() {
               <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 {isPendingLeave(l.status) ? (
                   <>
-                    <button onClick={() => mutate(() => store!.reviewLeaveRequest(l.id, 'APPROVED'))} style={{ ...link, color: C.green }}>
+                    <button onClick={() => setReviewing({ leave: l, target: 'APPROVED' })} style={{ ...link, color: C.green }}>
                       Duyệt
                     </button>{' '}
-                    <button onClick={() => mutate(() => store!.reviewLeaveRequest(l.id, 'REJECTED'))} style={{ ...link, color: C.red }}>
+                    <button onClick={() => setReviewing({ leave: l, target: 'REJECTED' })} style={{ ...link, color: C.red }}>
                       Từ chối
                     </button>
                   </>
@@ -135,6 +160,38 @@ export function LeavesPage() {
               setShowCreate(false);
             })
           }
+        />
+      )}
+
+      {reviewing && (
+        <PokaYokeTransitionModal
+          title={`Xử lý đơn nghỉ — ${nameOf(reviewing.leave.employee_id)}`}
+          pluginCode="hr-module"
+          table="hr_leave_requests"
+          recordId={reviewing.leave.id}
+          mode={mode}
+          bffBaseUrl={bffBase()}
+          currentState={reviewing.leave.status === 'PENDING' ? 'PENDING_APPROVAL' : reviewing.leave.status}
+          initialTargetState={reviewing.target}
+          transitions={transitions}
+          stateLabels={{
+            PENDING_APPROVAL: 'Chờ duyệt',
+            APPROVED: 'Đã duyệt',
+            REJECTED: 'Từ chối',
+            CANCELLED: 'Đã hủy',
+          }}
+          fieldConfigs={LEAVE_FIELD_CONFIGS}
+          onClose={() => setReviewing(null)}
+          onConfirm={async (targetState, vals) => {
+            await mutate(async () => {
+              await store!.reviewLeaveRequest(
+                reviewing.leave.id,
+                targetState as 'APPROVED' | 'REJECTED' | 'CANCELLED',
+                vals,
+              );
+              setReviewing(null);
+            });
+          }}
         />
       )}
     </div>

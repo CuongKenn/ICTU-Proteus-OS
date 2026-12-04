@@ -22,6 +22,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
 import { useLang } from "@/components/i18n/LanguageContext";
+import { SLAComplianceCard } from "@/components/sla/SLAComplianceCard";
 
 const N8N_URL = process.env.NEXT_PUBLIC_N8N_URL || "http://workflow.proteus.local";
 
@@ -260,6 +261,9 @@ export function LaunchpadClient() {
             </div>
           )}
         </section>
+
+        {/* Generic SLA Watchdog Compliance Summary */}
+        <SLAComplianceCard isAdmin={isAdmin} />
       </div>
 
       {/* Fullscreen Iframe Overlay */}

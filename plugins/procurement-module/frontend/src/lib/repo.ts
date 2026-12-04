@@ -69,7 +69,7 @@ export function uid(): string {
 export interface ProcurementRepo {
   listRequests(): PurchaseRequest[];
   createRequest(input: Omit<PurchaseRequest, 'id' | 'created_at'>): PurchaseRequest;
-  reviewRequest(id: string, status: RequestStatus): void;
+  reviewRequest(id: string, status: RequestStatus, extra?: Record<string, unknown>): void;
   listVendors(): Vendor[];
   createVendor(input: Omit<Vendor, 'id' | 'created_at'>): Vendor;
   rateVendor(id: string, rating: number): Vendor;
@@ -79,7 +79,7 @@ export interface ProcurementRepo {
   updateContractStatus(id: string, status: ContractStatus): void;
   listPOs(): PurchaseOrder[];
   createPO(input: Omit<PurchaseOrder, 'id' | 'created_at'>): PurchaseOrder;
-  reviewPO(id: string, status: PoStatus): void;
+  reviewPO(id: string, status: PoStatus, extra?: Record<string, unknown>): void;
   reset(): void;
 }
 
@@ -97,11 +97,11 @@ export function createMockRepo(): ProcurementRepo {
       save(s);
       return row;
     },
-    reviewRequest(id, status) {
+    reviewRequest(id, status, extra) {
       const s = load();
       const req = s.requests.find((r) => r.id === id);
       if (!req) throw new Error('Không tìm thấy đề xuất');
-      req.status = status;
+      Object.assign(req, extra ?? {}, { status });
       save(s);
     },
     listVendors: () => load().vendors,
@@ -152,11 +152,11 @@ export function createMockRepo(): ProcurementRepo {
       save(s);
       return row;
     },
-    reviewPO(id, status) {
+    reviewPO(id, status, extra) {
       const s = load();
       const po = s.pos.find((p) => p.id === id);
       if (!po) throw new Error('Không tìm thấy PO');
-      po.status = status;
+      Object.assign(po, extra ?? {}, { status });
       save(s);
     },
     reset() {
@@ -177,7 +177,7 @@ export type DemoReason =
 export interface ProcurementStore {
   listRequests(): Promise<PurchaseRequest[]>;
   createRequest(input: Omit<PurchaseRequest, 'id' | 'created_at'>): Promise<PurchaseRequest>;
-  reviewRequest(id: string, status: RequestStatus): Promise<void>;
+  reviewRequest(id: string, status: RequestStatus, extra?: Record<string, unknown>): Promise<void>;
   listVendors(): Promise<Vendor[]>;
   createVendor(input: Omit<Vendor, 'id' | 'created_at'>): Promise<Vendor>;
   rateVendor(id: string, rating: number): Promise<Vendor>;
@@ -187,7 +187,7 @@ export interface ProcurementStore {
   updateContractStatus(id: string, status: ContractStatus): Promise<void>;
   listPOs(): Promise<PurchaseOrder[]>;
   createPO(input: Omit<PurchaseOrder, 'id' | 'created_at'>): Promise<PurchaseOrder>;
-  reviewPO(id: string, status: PoStatus): Promise<void>;
+  reviewPO(id: string, status: PoStatus, extra?: Record<string, unknown>): Promise<void>;
   reset(): Promise<void>;
 }
 
@@ -254,7 +254,7 @@ export function createDemoStore(): ProcurementStore {
   return {
     async listRequests() { return m.listRequests(); },
     async createRequest(i) { return m.createRequest(i); },
-    async reviewRequest(id, s) { m.reviewRequest(id, s); },
+    async reviewRequest(id, s, extra) { m.reviewRequest(id, s, extra); },
     async listVendors() { return m.listVendors(); },
     async createVendor(i) { return m.createVendor(i); },
     async rateVendor(id, r) { return m.rateVendor(id, r); },
@@ -264,7 +264,7 @@ export function createDemoStore(): ProcurementStore {
     async updateContractStatus(id, s) { m.updateContractStatus(id, s); },
     async listPOs() { return m.listPOs(); },
     async createPO(i) { return m.createPO(i); },
-    async reviewPO(id, s) { m.reviewPO(id, s); },
+    async reviewPO(id, s, extra) { m.reviewPO(id, s, extra); },
     async reset() { m.reset(); },
   };
 }
@@ -297,8 +297,8 @@ export function createLiveStore(client: BffClient): ProcurementStore {
       if (!found) throw new Error('Tạo đề xuất xong nhưng chưa thấy trong DB — tải lại sau giây lát.');
       return found;
     },
-    async reviewRequest(id, status) {
-      await client.patch(`${R}/procurement_requests/${id}`, { status });
+    async reviewRequest(id, status, extra) {
+      await client.patch(`${R}/procurement_requests/${id}`, { ...(extra ?? {}), status });
     },
     async listVendors() {
       return (await rows<Record<string, unknown>>('procurement_vendors')).map(toVendor);
@@ -355,12 +355,12 @@ export function createLiveStore(client: BffClient): ProcurementStore {
       return toPO(row);
     },
     // Duyệt PO đi qua workflow wf_po_approval (202 → xử lý ngầm).
-    async reviewPO(id, status) {
+    async reviewPO(id, status, extra) {
       await client.post('/v1/plugins/procurement-module/actions/wf_po_approval', {
-        payload: { po_id: id, decision: status },
+        payload: { po_id: id, decision: status, ...(extra ?? {}) },
       });
       try {
-        await client.patch(`${R}/procurement_purchase_orders/${id}`, { status });
+        await client.patch(`${R}/procurement_purchase_orders/${id}`, { ...(extra ?? {}), status });
       } catch { /* best-effort: workflow đã nhận, DB do n8n cập nhật */ }
     },
     async reset() { /* live: không reset DB từ UI */ },

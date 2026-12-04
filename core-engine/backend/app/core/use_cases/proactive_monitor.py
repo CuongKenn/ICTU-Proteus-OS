@@ -30,11 +30,13 @@ class ProactiveMonitorAgent:
         ai_command_repo: AbstractAICommandRepository,
         hr_leave_repo: AbstractHRLeaveRepository,
         mattermost_adapter: AbstractChatOpsPort,
+        sla_watchdog=None,
     ):
         self.plugin_repo = plugin_repo
         self.ai_command_repo = ai_command_repo
         self.hr_leave_repo = hr_leave_repo
         self.mattermost_adapter = mattermost_adapter
+        self.sla_watchdog = sla_watchdog
 
     async def scan_and_alert_every_30m(self):
         """
@@ -97,6 +99,17 @@ class ProactiveMonitorAgent:
                 )
         except Exception as e:
             logger.error("[Proactive Monitor] Lỗi đếm AI FAILED: %s", e)
+
+        # 4. Quét SLA Watchdog tự động cho toàn bộ 9/9 plugin ACTIVE (#938)
+        if self.sla_watchdog is not None:
+            try:
+                sla_res = await self.sla_watchdog.scan_all_tenants()
+                logger.info(
+                    "[Proactive Monitor] SLA Watchdog hoàn tất: %s",
+                    sla_res,
+                )
+            except Exception as e:
+                logger.error("[Proactive Monitor] Lỗi quét SLA Watchdog: %s", e)
 
     async def morning_report(self):
         """
