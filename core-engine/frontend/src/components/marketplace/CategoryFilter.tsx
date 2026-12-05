@@ -47,7 +47,7 @@ export const CategoryFilter: React.FC<CategoryFilterProps> = ({
               type="button"
               onClick={() => onSelectCategory(category)}
               className={clsx(
-                "px-3 py-1.5 rounded-lg text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer border",
+                "px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap transition-colors cursor-pointer border",
                 isSelected
                   ? "bg-ink text-paper-white border-transparent"
                   : "bg-paper-white text-muted border-line hover:text-ink hover:bg-paper-subtle hover:border-line-hi"
@@ -60,7 +60,7 @@ export const CategoryFilter: React.FC<CategoryFilterProps> = ({
       </div>
 
       {/* Search */}
-      <div className="relative w-full lg:w-64 shrink-0">
+      <div className="relative w-full lg:w-56 shrink-0">
         <Search className="h-4 w-4 text-dim absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"

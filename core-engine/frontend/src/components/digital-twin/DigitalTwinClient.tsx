@@ -1175,8 +1175,35 @@ export const DigitalTwinClient: React.FC = () => {
                         const midX = (from.x + to.x) / 2;
                         const midY = (from.y + to.y) / 2 - (dist > 140 ? 18 : 12);
                         const pillW = Math.max(72, lnk.predicate.length * 5.8 + 16);
+                        const pillRect = {
+                          l: midX - pillW / 2 - 4,
+                          r: midX + pillW / 2 + 4,
+                          t: midY - 12,
+                          b: midY + 10,
+                        };
+                        const collidesWithPin = projectedPins.some((pin) => {
+                          const pinLabel = getEntityDisplayName(pin.entity);
+                          const shortPin =
+                            pinLabel.length > 22 ? `${pinLabel.slice(0, 21)}…` : pinLabel;
+                          const halfW = (shortPin.length * 6.2 + 20) / 2;
+                          const labelTop = pin.y + pin.labelOffsetY - 16;
+                          const labelBot = pin.y + pin.labelOffsetY + 4;
+                          const hitCircle =
+                            pillRect.l < pin.x + 15 &&
+                            pillRect.r > pin.x - 15 &&
+                            pillRect.t < pin.y + 15 &&
+                            pillRect.b > pin.y - 15;
+                          const hitLabel =
+                            pillRect.l < pin.x + halfW &&
+                            pillRect.r > pin.x - halfW &&
+                            pillRect.t < labelBot &&
+                            pillRect.b > labelTop;
+                          return hitCircle || hitLabel;
+                        });
+                        const showPill = dist >= 105 && !collidesWithPin;
                         return (
                           <g key={`arc-${lnk.predicate}-${lnk.target_id}`}>
+                            <title>{`${lnk.predicate} → ${lnk.target_label}`}</title>
                             <path
                               d={`M ${from.x} ${from.y} Q ${midX} ${midY} ${to.x} ${to.y}`}
                               fill="none"
@@ -1184,7 +1211,7 @@ export const DigitalTwinClient: React.FC = () => {
                               strokeWidth="2"
                               strokeDasharray="5 4"
                             />
-                            {dist >= 105 && (
+                            {showPill && (
                               <>
                                 <rect
                                   x={midX - pillW / 2}

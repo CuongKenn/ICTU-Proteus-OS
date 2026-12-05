@@ -543,7 +543,7 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
       className={clsx(
         isInline
           ? "w-full h-full flex flex-col flex-1"
-          : "fixed bottom-5 right-5 z-[90] flex flex-col items-end gap-2.5"
+          : "fixed bottom-4 right-4 z-[90] flex flex-col items-end gap-2.5"
       )}
       role={isInline ? "region" : "complementary"}
       aria-label="Proteus AI Chat"
@@ -780,7 +780,7 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
           title={isExpanded ? "Thu nhỏ" : "Mở Proteus AI (Ctrl+K)"}
           onClick={isExpanded ? minimizeWidget : openWidget}
           className={clsx(
-            "w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all duration-150 shadow-elevated border",
+            "w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-all duration-150 shadow-elevated border",
             isExpanded
               ? "bg-paper-white border-line-hi text-muted hover:text-ink"
               : "text-white border-transparent hover:brightness-110"
