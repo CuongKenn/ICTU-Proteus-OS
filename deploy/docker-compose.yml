@@ -269,7 +269,7 @@ services:
     networks:
       - proteus-net
     environment:
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-qwen3:8b}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-qwen2.5:7b}
     command:
       - sh
       - -c
@@ -552,7 +552,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://localhost:3000","http://${DOMAIN:-proteus.local}"]}
       LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-qwen3:8b}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-qwen2.5:7b}
       METABASE_SECRET_KEY: ${METABASE_SECRET_KEY}
       METABASE_SITE_URL: ${PUBLIC_SCHEME:-http}://analytics.${DOMAIN}${PUBLIC_URL_SUFFIX}
       METABASE_INTERNAL_URL: http://metabase:3000

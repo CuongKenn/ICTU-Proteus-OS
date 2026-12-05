@@ -154,3 +154,69 @@ async def test_local_llm_provider_astream_surfaces_ollama_error_detail():
     assert "LLM HTTP 500" in str(exc_info.value)
     assert "model requires more system memory" in str(exc_info.value)
 
+
+@pytest.mark.asyncio
+async def test_qwen3_disables_thinking_in_json_and_stream_without_mutating_input():
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+    client_ctx, client = _mock_async_client(
+        post_return=resp,
+        stream_lines=['data: {"choices": [{"delta": {"content": "ok"}}]}', "data: [DONE]"],
+    )
+
+    messages = [
+        {"role": "system", "content": "System prompt"},
+        {"role": "user", "content": "Tao don"},
+    ]
+    provider = LocalLLMProvider("http://ollama:11434/v1", "qwen3:4b")
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        await provider.ainvoke_json(messages)
+        chunks = [c async for c in provider.astream(messages)]
+
+    assert messages[0]["content"] == "System prompt"
+    post_payload = client.post.call_args.kwargs["json"]
+    assert post_payload["think"] is False
+    assert post_payload["chat_template_kwargs"] == {"enable_thinking": False}
+    assert post_payload["messages"][0]["content"].endswith("/no_think")
+
+    assert chunks == ["ok"]
+    stream_payload = client.stream.call_args.kwargs["json"]
+    assert stream_payload["think"] is False
+    assert stream_payload["chat_template_kwargs"] == {"enable_thinking": False}
+    assert stream_payload["messages"][0]["content"].endswith("/no_think")
+
+
+@pytest.mark.asyncio
+async def test_non_qwen3_does_not_inject_think_flags():
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {"choices": [{"message": {"content": "hello"}}]}
+    client_ctx, client = _mock_async_client(post_return=resp)
+
+    provider = LocalLLMProvider("http://ollama:11434/v1", "llama3.2:3b")
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        await provider.ainvoke([{"role": "user", "content": "hi"}])
+
+    payload = client.post.call_args.kwargs["json"]
+    assert "think" not in payload
+    assert "chat_template_kwargs" not in payload
+    assert payload["messages"] == [{"role": "user", "content": "hi"}]
+
+
+@pytest.mark.asyncio
+async def test_post_chat_falls_back_to_reasoning_when_content_empty():
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {
+        "choices": [{"message": {"content": "", "reasoning": '{"action": "core.chat.reply"}'}}]
+    }
+    client_ctx, _ = _mock_async_client(post_return=resp)
+
+    provider = LocalLLMProvider("http://ollama:11434/v1", "qwen3:4b")
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        out = await provider.ainvoke_json([{"role": "user", "content": "hi"}])
+
+    assert out.content == '{"action": "core.chat.reply"}'
+
+

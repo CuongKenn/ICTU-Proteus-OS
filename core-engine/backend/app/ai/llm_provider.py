@@ -45,6 +45,40 @@ def _extract_http_error_detail(
     return f"LLM HTTP {status_label}"
 
 
+def _is_qwen3_model(model_name: str) -> bool:
+    """True nếu model thuộc họ Qwen3 (mặc định bật thinking mode trên Ollama >= 0.9)."""
+    return "qwen3" in (model_name or "").lower()
+
+
+def _prepare_messages(
+    messages: list[dict[str, str]], model_name: str
+) -> list[dict[str, str]]:
+    """Chèn `/no_think` cho model Qwen3 để tránh suy luận dài làm rỗng `content`."""
+    if not _is_qwen3_model(model_name):
+        return messages
+    copied = [dict(m) for m in messages]
+    if any(
+        "/no_think" in (m.get("content") or "") or "/think" in (m.get("content") or "")
+        for m in copied
+    ):
+        return copied
+    for m in copied:
+        if m.get("role") == "system":
+            base = (m.get("content") or "").rstrip()
+            m["content"] = f"{base}\n/no_think" if base else "/no_think"
+            return copied
+    copied.insert(0, {"role": "system", "content": "/no_think"})
+    return copied
+
+
+def _extract_message_content(message: dict) -> str:
+    """Lấy `content`, fallback sang `reasoning`/`reasoning_content` nếu Ollama trả `content` rỗng."""
+    content = message.get("content") or ""
+    if content.strip():
+        return content
+    return message.get("reasoning") or message.get("reasoning_content") or ""
+
+
 class LLMResponse:
     """Mock LangChain response object"""
 
@@ -119,6 +153,26 @@ class LocalLLMProvider(AbstractLLMPort):
                 return await self._post_chat(messages, extra={})
             raise
 
+    def _build_payload(
+        self,
+        messages: list[dict[str, str]],
+        stream: bool = False,
+        extra: dict | None = None,
+    ) -> dict:
+        payload: dict = {
+            "model": self.model_name,
+            "messages": _prepare_messages(messages, self.model_name),
+            "temperature": 0.0,
+        }
+        if stream:
+            payload["stream"] = True
+        if _is_qwen3_model(self.model_name):
+            payload["think"] = False
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        if extra:
+            payload.update(extra)
+        return payload
+
     async def astream(self, messages: list[dict[str, str]]):
         """Stream tokens SSE OpenAI-compatible (delta content từng chunk).
 
@@ -129,12 +183,7 @@ class LocalLLMProvider(AbstractLLMPort):
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
-        payload = {
-            "model": self.model_name,
-            "messages": messages,
-            "temperature": 0.0,
-            "stream": True,
-        }
+        payload = self._build_payload(messages, stream=True)
         async with httpx.AsyncClient(timeout=120.0) as client:
             async with client.stream(
                 "POST", url, headers=headers, json=payload
@@ -181,12 +230,7 @@ class LocalLLMProvider(AbstractLLMPort):
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
-        payload = {
-            "model": self.model_name,
-            "messages": messages,
-            "temperature": 0.0,
-            **extra,
-        }
+        payload = self._build_payload(messages, stream=False, extra=extra)
 
         logger.info(
             f"Sending request to Local LLM at {url} with model {self.model_name}"
@@ -197,7 +241,7 @@ class LocalLLMProvider(AbstractLLMPort):
                 response = await client.post(url, headers=headers, json=payload)
                 response.raise_for_status()
                 data = response.json()
-                content = data["choices"][0]["message"]["content"]
+                content = _extract_message_content(data["choices"][0]["message"])
                 return LLMResponse(content=content)
             except httpx.HTTPStatusError as e:
                 raw_text = e.response.text if e.response is not None else ""
