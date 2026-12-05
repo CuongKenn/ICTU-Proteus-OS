@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { STATUS_LABEL, formatVND, type AssetItem } from '../types';
 import type { DisposalRequest, MaintenanceLog } from '../types';
 import { useStore, errText } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, StatCard, td, th, TableWrap } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, StatCard, td, th, TableWrap } from '../components/ui';
 import { reasonText } from '../lib/useStore';
 
 export function Dashboard() {
@@ -47,7 +47,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const totalValue = items
     .filter((i) => i.status !== 'DISPOSED')
@@ -107,16 +107,20 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {upcoming.map((m) => {
-                const item = items.find((i) => i.id === m.asset_id);
-                return (
-                  <tr key={m.id}>
-                    <td style={td}>{item?.code ?? '—'}</td>
-                    <td style={td}>{m.next_due || '—'}</td>
-                    <td style={td}>{m.type}</td>
-                  </tr>
-                );
-              })}
+              {upcoming.length === 0 ? (
+                <EmptyRow colSpan={3} text="Chưa có lịch bảo trì sắp tới." />
+              ) : (
+                upcoming.map((m) => {
+                  const item = items.find((i) => i.id === m.asset_id);
+                  return (
+                    <tr key={m.id}>
+                      <td style={td}>{item?.code ?? '—'}</td>
+                      <td style={td}>{m.next_due || '—'}</td>
+                      <td style={td}>{m.type}</td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </TableWrap>
           <p className="mfe-note">

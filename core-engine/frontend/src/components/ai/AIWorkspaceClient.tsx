@@ -186,12 +186,12 @@ export const AIWorkspaceClient: React.FC = () => {
               className="w-full btn-accent justify-center text-xs py-2"
             >
               <Plus className="w-4 h-4" />
-              + Phiên hội thoại mới
+              Phiên hội thoại mới
             </button>
           </div>
 
           {/* Sessions List */}
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <div className="flex-1 overflow-y-auto p-2 pb-4 space-y-1">
             {isLoadingSessions && sessions.length === 0 ? (
               <div className="space-y-2 p-2">
                 {[0, 1, 2].map((idx) => (

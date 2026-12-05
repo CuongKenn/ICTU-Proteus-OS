@@ -11,6 +11,7 @@ import { NotificationPanel } from "@/components/NotificationPanel";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { LanguageToggle } from "@/components/i18n/LanguageToggle";
 import { useNotificationStore } from "@/store/notificationStore";
+import { getPluginDisplayName } from "@/lib/pluginMeta";
 
 interface TopbarProps {
   onOpenMobileMenu?: () => void;
@@ -36,6 +37,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
 
   const pageTitle = (() => {
     if (pathname.startsWith("/launchpad")) return "Dashboard";
+    if (pathname.startsWith("/digital-twin")) return "Bản sao số (Digital Twin)";
     if (pathname.startsWith("/ai")) return "Proteus AI";
     if (pathname.startsWith("/marketplace")) return "Marketplace";
     if (pathname.startsWith("/settings")) return "Settings";
@@ -43,7 +45,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
     if (pathname.startsWith("/wiki")) return "Outline Wiki";
     if (pathname.startsWith("/plugins/")) {
       const slug = pathname.replace("/plugins/", "").split("/")[0];
-      return slug ? slug.replace(/-/g, " ") : "Plugin";
+      return slug ? getPluginDisplayName(slug) : "Plugin";
     }
     return "Workspace";
   })();
@@ -70,7 +72,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm min-w-0">
           <span className="text-dim font-medium hidden sm:inline">Proteus OS</span>
           <ChevronRight className="w-3.5 h-3.5 text-ghost hidden sm:inline shrink-0" />
-          <span className="font-semibold text-ink truncate capitalize">{pageTitle}</span>
+          <span className="font-semibold text-ink truncate">{pageTitle}</span>
         </nav>
       </div>
 

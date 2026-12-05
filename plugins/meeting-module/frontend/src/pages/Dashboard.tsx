@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { fmtTime, type ActionItem, type Booking, type MeetingRoom } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, StatCard, TableWrap, td, th } from '../components/ui';
 
 export function Dashboard() {
   const { mode, store, reason, message } = useStore();
@@ -42,7 +42,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const today = new Date().toISOString().slice(0, 10);
   const upcoming = [...bookings]
@@ -77,16 +77,19 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {upcoming.map((b) => (
-                <tr key={b.id}>
-                  <td style={td}>{b.title}</td>
-                  <td style={td}>{roomName(b.room_id)}</td>
-                  <td style={td}>{fmtTime(b.start_time)}</td>
-                </tr>
-              ))}
+              {upcoming.length === 0 ? (
+                <EmptyRow colSpan={3} text="Chưa có lịch họp sắp tới." />
+              ) : (
+                upcoming.map((b) => (
+                  <tr key={b.id}>
+                    <td style={td}>{b.title}</td>
+                    <td style={td}>{roomName(b.room_id)}</td>
+                    <td style={td}>{fmtTime(b.start_time)}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
-          {upcoming.length === 0 && <p className="mfe-empty">Chưa có lịch họp sắp tới.</p>}
           <p className="mfe-note">
             Lịch họp tự động gửi thư mời và thông báo nhắc lịch trước giờ bắt đầu.
           </p>
@@ -103,16 +106,19 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {overdue.slice(0, 5).map((a) => (
-                <tr key={a.id}>
-                  <td style={td}>{a.task_desc}</td>
-                  <td style={td}>{a.owner_id}</td>
-                  <td style={{ ...td, color: C.red, fontWeight: 500 }}>{a.due_date}</td>
-                </tr>
-              ))}
+              {overdue.length === 0 ? (
+                <EmptyRow colSpan={3} text="Không có đầu việc quá hạn." />
+              ) : (
+                overdue.slice(0, 5).map((a) => (
+                  <tr key={a.id}>
+                    <td style={td}>{a.task_desc}</td>
+                    <td style={td}>{a.owner_id}</td>
+                    <td style={{ ...td, color: C.red, fontWeight: 500 }}>{a.due_date}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
-          {overdue.length === 0 && <p className="mfe-empty">Không có đầu việc quá hạn.</p>}
           <p className="mfe-note">
             Hệ thống tự động nhắc nhở định kỳ đối với các đầu việc sau cuộc họp sắp đến hạn.
           </p>

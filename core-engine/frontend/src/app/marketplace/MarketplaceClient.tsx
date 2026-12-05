@@ -220,7 +220,7 @@ export const MarketplaceClient: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 pb-16 w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 md:pt-8">
+    <div className="flex flex-col gap-6 pb-24 w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 md:pt-8">
       {/* Header Panel */}
       <div className="card p-6 md:p-7">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-line">

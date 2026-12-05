@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/ProgressBar";
+import { getPluginVisual } from "@/lib/pluginMeta";
 
 export type PluginStatus =
   | "available"
@@ -84,6 +85,8 @@ export const PluginCard: React.FC<PluginCardProps> = ({
     setImgError(false);
   }, [plugin.iconUrl]);
 
+  const visual = getPluginVisual(plugin.codeName, plugin.category, "w-5 h-5");
+
   const renderUninstallButton = () => {
     if (!onUninstall) return null;
     return (
@@ -128,7 +131,7 @@ export const PluginCard: React.FC<PluginCardProps> = ({
   return (
     <div
       className={clsx(
-        "card-interactive p-5 flex flex-col gap-3.5",
+        "card-interactive h-full p-5 flex flex-col gap-3.5",
         isDisabled && "opacity-65 grayscale-[35%]"
       )}
     >
@@ -148,12 +151,10 @@ export const PluginCard: React.FC<PluginCardProps> = ({
           ) : (
             <div
               className="w-full h-full flex items-center justify-center rounded-[9px] select-none"
-              style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+              style={{ background: visual.surfaceBg, color: visual.accentColor }}
               aria-hidden="true"
             >
-              <span className="text-[15px] font-bold font-heading tracking-tight uppercase">
-                {(plugin.name || plugin.codeName || "P").trim().charAt(0)}
-              </span>
+              {visual.icon}
             </div>
           )}
         </div>

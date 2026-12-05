@@ -179,3 +179,29 @@ export const td: React.CSSProperties = {
   borderBottom: '1px solid var(--mfe-line-soft)',
   verticalAlign: 'middle',
 };
+
+export function EmptyRow(props: { colSpan: number; text: string }) {
+  return (
+    <tr className="mfe-empty-row">
+      <td colSpan={props.colSpan} className="mfe-empty-cell">
+        {props.text}
+      </td>
+    </tr>
+  );
+}
+
+export function LoadingSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Đang tải dữ liệu">
+      <div className="mfe-kpi-grid">
+        {[0, 1, 2, 3].map((idx) => (
+          <div key={idx} className="mfe-skeleton" style={{ height: 108 }} />
+        ))}
+      </div>
+      <div className="mfe-panel-grid">
+        <div className="mfe-skeleton" style={{ height: 220 }} />
+        <div className="mfe-skeleton" style={{ height: 220 }} />
+      </div>
+    </div>
+  );
+}
