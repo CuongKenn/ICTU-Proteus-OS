@@ -102,11 +102,20 @@ export function LaunchpadClient() {
   return (
     <div className="relative">
       <div className="p-6 md:p-8 pb-24 max-w-[1200px] mx-auto space-y-8">
-        {/* Executive Workspace Header */}
-        <div className="card p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div>
-            <div className="inline-flex items-center gap-2 text-xs font-medium text-muted mb-2">
-              <Calendar className="w-3.5 h-3.5 text-dim" />
+        {/* Executive Obsidian Hero Banner */}
+        <div className="relative overflow-hidden rounded-2xl bg-[#0F172A] text-white p-6 md:p-8 border border-slate-800 shadow-elevated flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, #94A3B8 1px, transparent 1px), linear-gradient(to bottom, #94A3B8 1px, transparent 1px)",
+              backgroundSize: "32px 32px",
+            }}
+            aria-hidden="true"
+          />
+          <div className="relative z-10">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-slate-200 mb-3">
+              <Calendar className="w-3.5 h-3.5 text-blue-400" />
               <span>
                 {new Date().toLocaleDateString("vi-VN", {
                   weekday: "long",
@@ -116,27 +125,28 @@ export function LaunchpadClient() {
                 })}
               </span>
             </div>
-            <h1 className="text-2xl font-heading font-bold tracking-tight text-ink">
+            <h1 className="text-2xl md:text-[28px] font-heading font-bold tracking-tight text-white">
               {getGreeting()}, {session?.user?.name || "bạn"}
             </h1>
-            <p className="text-sm text-muted mt-1">
-              Truy cập nhanh các công cụ cộng tác, điều hành và phân hệ nghiệp vụ trong tổ chức.
+            <p className="text-sm text-slate-300 mt-1.5 max-w-xl leading-relaxed">
+              Trung tâm điều hành hợp nhất — hiện đang vận hành{" "}
+              <span className="font-semibold text-white tabular-nums">{activePluginCount}</span> phân hệ nghiệp vụ cùng trợ lý Glass-box AI.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="relative z-10 flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => router.push("/ai")}
-              className="btn-ghost"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-colors cursor-pointer"
             >
-              <Bot className="w-4 h-4 text-accent" />
+              <Bot className="w-4 h-4 text-blue-400" />
               Proteus AI
             </button>
             <button
               type="button"
               onClick={() => router.push("/marketplace")}
-              className="btn-accent"
+              className="btn-accent py-2.5 px-4"
             >
               <Store className="w-4 h-4" />
               Marketplace

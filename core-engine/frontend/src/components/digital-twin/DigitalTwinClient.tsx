@@ -1171,8 +1171,9 @@ export const DigitalTwinClient: React.FC = () => {
                         const from = pinPosById.get(selectedEntity.entity_id);
                         const to = pinPosById.get(lnk.target_id);
                         if (!from || !to) return null;
+                        const dist = Math.hypot(to.x - from.x, to.y - from.y);
                         const midX = (from.x + to.x) / 2;
-                        const midY = (from.y + to.y) / 2 - 14;
+                        const midY = (from.y + to.y) / 2 - (dist > 140 ? 18 : 12);
                         const pillW = Math.max(72, lnk.predicate.length * 5.8 + 16);
                         return (
                           <g key={`arc-${lnk.predicate}-${lnk.target_id}`}>
@@ -1180,29 +1181,33 @@ export const DigitalTwinClient: React.FC = () => {
                               d={`M ${from.x} ${from.y} Q ${midX} ${midY} ${to.x} ${to.y}`}
                               fill="none"
                               stroke="var(--accent)"
-                              strokeWidth="1.9"
+                              strokeWidth="2"
                               strokeDasharray="5 4"
                             />
-                            <rect
-                              x={midX - pillW / 2}
-                              y={midY - 9}
-                              width={pillW}
-                              height="16"
-                              rx="4"
-                              fill="var(--paper-raised)"
-                              stroke="var(--accent)"
-                              strokeWidth="0.8"
-                            />
-                            <text
-                              x={midX}
-                              y={midY + 2}
-                              textAnchor="middle"
-                              fill="var(--accent)"
-                              fontSize="8.8"
-                              fontFamily="monospace"
-                            >
-                              {lnk.predicate}
-                            </text>
+                            {dist >= 105 && (
+                              <>
+                                <rect
+                                  x={midX - pillW / 2}
+                                  y={midY - 9}
+                                  width={pillW}
+                                  height="16"
+                                  rx="4"
+                                  fill="var(--paper-raised)"
+                                  stroke="var(--accent)"
+                                  strokeWidth="0.8"
+                                />
+                                <text
+                                  x={midX}
+                                  y={midY + 2}
+                                  textAnchor="middle"
+                                  fill="var(--accent)"
+                                  fontSize="8.8"
+                                  fontFamily="monospace"
+                                >
+                                  {lnk.predicate}
+                                </text>
+                              </>
+                            )}
                           </g>
                         );
                       })}

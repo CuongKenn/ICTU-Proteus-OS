@@ -19,6 +19,8 @@ import {
   PanelLeftOpen,
   X,
 } from "lucide-react";
+import { usePlugins } from "@/hooks/usePlugins";
+import { getPluginDisplayName, getPluginVisual } from "@/lib/pluginMeta";
 
 interface NavGroup {
   title: string;
@@ -60,32 +62,56 @@ interface SidebarProps {
   onCloseMobile?: () => void;
 }
 
+function ProteusMark() {
+  return (
+    <svg
+      width="30"
+      height="30"
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="shrink-0"
+      aria-hidden="true"
+    >
+      <rect width="32" height="32" rx="9" fill="#2563EB" />
+      <path
+        d="M9 10.5L16 6.5L23 10.5V18.5L16 22.5L9 18.5V10.5Z"
+        stroke="white"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <circle cx="16" cy="14.5" r="2.5" fill="white" />
+      <path d="M16 22.5V26" stroke="white" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const { plugins } = usePlugins();
+
+  const activePlugins = (plugins || []).filter(
+    (p) => String(p.status).toUpperCase() === "ACTIVE"
+  );
 
   const renderNavContent = (isCompact: boolean, closeOnNav: boolean) => (
     <>
       {/* Brand Lockup */}
-      <div className="h-14 flex items-center justify-between px-4 shrink-0 border-b border-line">
+      <div className="h-14 flex items-center justify-between px-4 shrink-0 border-b border-white/10">
         <Link
           href="/launchpad"
           onClick={closeOnNav ? onCloseMobile : undefined}
           className="flex items-center gap-2.5 overflow-hidden"
         >
-          <div
-            className="w-7 h-7 rounded-lg flex items-center justify-center font-heading font-bold text-white text-xs shrink-0 shadow-sm"
-            style={{ background: "var(--accent-solid)" }}
-          >
-            P
-          </div>
+          <ProteusMark />
           {!isCompact && (
             <div className="flex flex-col leading-none">
-              <span className="font-heading text-[15px] font-bold tracking-tight text-ink whitespace-nowrap">
-                Proteus <span className="text-accent">OS</span>
+              <span className="font-heading text-[15px] font-bold tracking-tight text-white whitespace-nowrap">
+                Proteus <span className="text-blue-400">OS</span>
               </span>
-              <span className="text-[11px] text-dim mt-0.5 whitespace-nowrap">
-                Enterprise Edition
+              <span className="text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">
+                Enterprise Workspace
               </span>
             </div>
           )}
@@ -94,7 +120,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           <button
             type="button"
             onClick={onCloseMobile}
-            className="icon-btn p-1.5 md:hidden"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 md:hidden cursor-pointer"
             aria-label="Đóng thanh điều hướng"
           >
             <X className="w-4 h-4" />
@@ -107,11 +133,11 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
         {NAV_GROUPS.map((group) => (
           <div key={group.title} className="space-y-1">
             {!isCompact ? (
-              <div className="px-2.5 pb-1 text-[11px] font-semibold text-dim tracking-wide">
+              <div className="px-2.5 pb-1 text-[11px] font-semibold text-slate-400/90 tracking-wide">
                 {group.title}
               </div>
             ) : (
-              <div className="mx-2 my-1 h-px bg-line" />
+              <div className="mx-2 my-1 h-px bg-white/10" />
             )}
             {group.items.map((item) => {
               const isActive =
@@ -122,8 +148,8 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                   href={item.href}
                   onClick={closeOnNav ? onCloseMobile : undefined}
                   className={clsx(
-                    "nav-item",
-                    isActive && "nav-item--active",
+                    "sidebar-nav-item",
+                    isActive && "sidebar-nav-item--active",
                     isCompact ? "justify-center px-2 py-2.5" : "px-2.5 py-2"
                   )}
                   title={isCompact ? item.label : undefined}
@@ -136,6 +162,47 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
             })}
           </div>
         ))}
+
+        {/* Dynamic Active Business Plugins */}
+        {activePlugins.length > 0 && (
+          <div className="space-y-1">
+            {!isCompact ? (
+              <div className="px-2.5 pb-1 flex items-center justify-between text-[11px] font-semibold text-slate-400/90 tracking-wide">
+                <span>Phân hệ đang chạy</span>
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/10 text-slate-300 tabular-nums">
+                  {activePlugins.length}
+                </span>
+              </div>
+            ) : (
+              <div className="mx-2 my-1 h-px bg-white/10" />
+            )}
+            {activePlugins.map((plugin) => {
+              const href = `/plugins/${plugin.code_name}`;
+              const isActive = pathname === href || pathname.startsWith(href + "/");
+              const label = plugin.display_name || getPluginDisplayName(plugin.code_name);
+              const visual = getPluginVisual(plugin.code_name, plugin.category, "w-[16px] h-[16px]");
+              return (
+                <Link
+                  key={plugin.id || plugin.code_name}
+                  href={href}
+                  onClick={closeOnNav ? onCloseMobile : undefined}
+                  className={clsx(
+                    "sidebar-nav-item",
+                    isActive && "sidebar-nav-item--active",
+                    isCompact ? "justify-center px-2 py-2.5" : "px-2.5 py-2"
+                  )}
+                  title={isCompact ? label : undefined}
+                  aria-current={isActive ? "page" : undefined}
+                >
+                  <span className="shrink-0" style={{ color: isActive ? "#FFFFFF" : visual.accentColor }}>
+                    {visual.icon}
+                  </span>
+                  {!isCompact && <span className="truncate">{label}</span>}
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </nav>
     </>
   );
@@ -145,19 +212,19 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
       {/* Desktop Sidebar */}
       <aside
         className={clsx(
-          "hidden md:flex flex-col h-full shrink-0 bg-paper-raised border-r border-line transition-[width] duration-200",
-          collapsed ? "w-[64px]" : "w-[236px]"
+          "hidden md:flex flex-col h-full shrink-0 sidebar-rail transition-[width] duration-200",
+          collapsed ? "w-[66px]" : "w-[244px]"
         )}
       >
         {renderNavContent(collapsed, false)}
 
         {/* Footer Collapse Control */}
-        <div className="p-2 border-t border-line shrink-0">
+        <div className="p-2.5 border-t border-white/10 shrink-0">
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
             className={clsx(
-              "icon-btn w-full h-9 text-xs font-medium gap-2",
+              "w-full h-9 rounded-xl text-xs font-medium flex items-center gap-2 text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer",
               collapsed ? "justify-center px-0" : "justify-start px-2.5"
             )}
             aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
@@ -178,10 +245,10 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/40 backdrop-blur-[2px] animate-fade-in"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] animate-fade-in"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 flex flex-col w-[264px] max-w-[82vw] h-full bg-paper-raised border-r border-line shadow-modal animate-fade-in">
+          <aside className="relative z-10 flex flex-col w-[268px] max-w-[82vw] h-full sidebar-rail shadow-modal animate-fade-in">
             {renderNavContent(false, true)}
           </aside>
         </div>

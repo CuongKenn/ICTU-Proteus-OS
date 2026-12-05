@@ -154,7 +154,7 @@ export function SLAComplianceCard({ isAdmin = false }: SLAComplianceCardProps) {
         </div>
       </div>
 
-      <div className="card p-4 space-y-3">
+      <div className="card p-4 space-y-1.5">
         {data.by_plugin.map((item) => {
           const total = Math.max(item.total, 1);
           const okPct = Math.round(((item.on_track + item.resolved) / total) * 100);
@@ -162,7 +162,7 @@ export function SLAComplianceCard({ isAdmin = false }: SLAComplianceCardProps) {
           const breachPct = Math.max(0, 100 - okPct - warnPct);
 
           return (
-            <div key={item.plugin_code} className="space-y-1">
+            <div key={item.plugin_code} className="space-y-1.5 p-2 rounded-xl hover:bg-paper-subtle/60 transition-colors">
               <div className="flex items-center justify-between text-xs gap-2">
                 <button
                   type="button"
@@ -182,7 +182,7 @@ export function SLAComplianceCard({ isAdmin = false }: SLAComplianceCardProps) {
                   </span>
                 </div>
               </div>
-              <div className="h-2 w-full rounded-full bg-paper-subtle overflow-hidden flex">
+              <div className="h-2.5 w-full rounded-full bg-paper-subtle overflow-hidden flex">
                 {item.total === 0 ? (
                   <div
                     className="h-full transition-all"

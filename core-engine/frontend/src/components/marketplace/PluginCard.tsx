@@ -131,13 +131,13 @@ export const PluginCard: React.FC<PluginCardProps> = ({
   return (
     <div
       className={clsx(
-        "card-interactive h-full p-5 flex flex-col gap-3.5",
+        "card-interactive h-full p-5 sm:p-6 flex flex-col gap-3.5",
         isDisabled && "opacity-65 grayscale-[35%]"
       )}
     >
       {/* Header */}
       <div className="flex items-start gap-3.5">
-        <div className="plugin-icon">
+        <div className="plugin-icon w-12 h-12 rounded-xl">
           {plugin.iconUrl && !imgError ? (
             <Image
               src={plugin.iconUrl}
