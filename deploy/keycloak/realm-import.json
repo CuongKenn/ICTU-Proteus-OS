@@ -1,5 +1,6 @@
 {
   "realm": "proteus",
+  "displayName": "Proteus OS",
   "loginTheme": "proteus",
   "enabled": true,
   "accessTokenLifespan": 300,
