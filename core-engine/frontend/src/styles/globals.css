@@ -17,6 +17,11 @@
 @layer base {
   /* ===== LIGHT MODE (Default — Daylight Enterprise Workspace) ===== */
   :root {
+    /* === Typography Variables === */
+    --font-inter:     'Inter';
+    --font-jakarta:   'Plus Jakarta Sans';
+    --font-jetbrains: 'JetBrains Mono';
+
     /* === Surfaces === */
     --paper:        #F8FAFC;
     --paper-raised: #FFFFFF;
