@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 import type { Lead, Opportunity, Ticket } from '../types';
 import { formatVND } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, StatCard } from '../components/ui';
+import { DataSourceBar, InlineError, LoadingSkeleton, StatCard } from '../components/ui';
 
 const OPEN_STAGES = ['PROSPECTING', 'QUALIFICATION', 'PROPOSAL', 'NEGOTIATION'];
 
@@ -45,7 +45,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const open = opps.filter((o) => OPEN_STAGES.includes(o.stage));
   const weighted = open.reduce((s, o) => s + (o.value * o.probability_pct) / 100, 0);

@@ -179,4 +179,45 @@ describe("useDigitalTwinLive (#881)", () => {
     });
     expect(mockGet).toHaveBeenCalledTimes(2);
   });
+
+  it("maps backend relationship shape { name, object, target, target_type } accurately", async () => {
+    (api.get as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: {
+        tenant_id: "11111111-1111-4111-8111-111111111111",
+        source: "entity_state",
+        total: 1,
+        entities: [
+          {
+            entity_id: "urn:ngsi-ld:Ticket:11111111-1111-4111-8111-111111111111:tkt-1",
+            type: "Ticket",
+            tenant_id: "11111111-1111-4111-8111-111111111111",
+            coordinates: [105.8077, 21.5847],
+            relationships: [
+              {
+                name: "affectsAsset",
+                object: "urn:ngsi-ld:Asset:11111111-1111-4111-8111-111111111111:asset-gpu-01",
+                target: "urn:ngsi-ld:Asset:11111111-1111-4111-8111-111111111111:asset-gpu-01",
+                target_type: "Asset",
+              },
+            ],
+            payload: {},
+          },
+        ],
+      },
+    });
+
+    const { result } = renderHook(() => useDigitalTwinLive());
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(result.current.entities[0].relationships).toEqual([
+      {
+        predicate: "affectsAsset",
+        target_id: "urn:ngsi-ld:Asset:11111111-1111-4111-8111-111111111111:asset-gpu-01",
+        target_type: "Asset",
+        target_label: "asset-gpu-01",
+      },
+    ]);
+  });
 });

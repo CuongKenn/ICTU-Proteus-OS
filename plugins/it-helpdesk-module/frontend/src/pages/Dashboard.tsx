@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import type { ItTicket, KnowledgeArticle } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
 
 export function Dashboard() {
   const { mode, store, reason, message } = useStore();
@@ -36,7 +36,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const open = tickets.filter((t) => !['RESOLVED', 'CLOSED'].includes(t.status));
   const breached = open.filter((t) => t.sla_deadline && new Date(t.sla_deadline).getTime() < Date.now());
@@ -76,18 +76,22 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {newest.map((t) => (
-                <tr key={t.id}>
-                  <td style={td}>
-                    <b>{t.title}</b>
-                    <div style={{ color: C.muted, fontSize: '.78rem' }}>{t.requester_name}</div>
-                  </td>
-                  <td style={td}>
-                    <SimpleBadge text={t.priority} color={pColor(t.priority)} />
-                  </td>
-                  <td style={td}>{t.status}</td>
-                </tr>
-              ))}
+              {newest.length === 0 ? (
+                <EmptyRow colSpan={3} text="Chưa có yêu cầu hỗ trợ nào." />
+              ) : (
+                newest.map((t) => (
+                  <tr key={t.id}>
+                    <td style={td}>
+                      <b>{t.title}</b>
+                      <div style={{ color: C.muted, fontSize: '.78rem' }}>{t.requester_name}</div>
+                    </td>
+                    <td style={td}>
+                      <SimpleBadge text={t.priority} color={pColor(t.priority)} />
+                    </td>
+                    <td style={td}>{t.status}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
         </div>
@@ -102,12 +106,16 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {topKb.map((k) => (
-                <tr key={k.id}>
-                  <td style={td}>{k.title}</td>
-                  <td style={td}>{k.view_count}</td>
-                </tr>
-              ))}
+              {topKb.length === 0 ? (
+                <EmptyRow colSpan={2} text="Chưa có bài viết hướng dẫn nào." />
+              ) : (
+                topKb.map((k) => (
+                  <tr key={k.id}>
+                    <td style={td}>{k.title}</td>
+                    <td style={td}>{k.view_count}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
           <p className="mfe-note">

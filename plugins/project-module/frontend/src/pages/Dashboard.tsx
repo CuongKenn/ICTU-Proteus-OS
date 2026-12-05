@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { PROJECT_STATUS_LABEL, formatVND, type Milestone, type Project, type ProjectTask } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, StatCard, TableWrap, td, th } from '../components/ui';
 
 export function Dashboard() {
   const { mode, store, reason, message } = useStore();
@@ -42,7 +42,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const active = projects.filter((p) => p.status === 'ACTIVE').length;
   const doneTasks = tasks.filter((t) => t.status === 'DONE').length;
@@ -100,16 +100,20 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {upcomingMilestones.map((m) => (
-                <tr key={m.id}>
-                  <td style={td}>{projName(m.project_id)}</td>
-                  <td style={td}>
-                    {m.name}
-                    <div style={{ color: C.muted, fontSize: '.78rem' }}>Hạn: {m.due_date}</div>
-                  </td>
-                  <td style={td}>{m.completion_pct}%</td>
-                </tr>
-              ))}
+              {upcomingMilestones.length === 0 ? (
+                <EmptyRow colSpan={3} text="Chưa có cột mốc dự án sắp tới." />
+              ) : (
+                upcomingMilestones.map((m) => (
+                  <tr key={m.id}>
+                    <td style={td}>{projName(m.project_id)}</td>
+                    <td style={td}>
+                      {m.name}
+                      <div style={{ color: C.muted, fontSize: '.78rem' }}>Hạn: {m.due_date}</div>
+                    </td>
+                    <td style={td}>{m.completion_pct}%</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
           <p className="mfe-note">

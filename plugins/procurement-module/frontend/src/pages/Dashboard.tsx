@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { REQUEST_STATUS_LABEL, formatVND, type Contract, type PurchaseOrder, type PurchaseRequest, type Vendor } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { Badge, C, DataSourceBar, InlineError, StatCard, TableWrap, td, th } from '../components/ui';
+import { Badge, C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, StatCard, TableWrap, td, th } from '../components/ui';
 
 export function Dashboard() {
   const { mode, store, reason, message } = useStore();
@@ -45,7 +45,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const pendingReq = requests.filter((r) => r.status === 'submitted');
   const pendingPO = pos.filter((p) => p.status === 'pending');
@@ -80,19 +80,22 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {pendingReq.slice(0, 5).map((r) => (
-                <tr key={r.id}>
-                  <td style={td}>
-                    <b>{r.item_name}</b>
-                    <div style={{ color: C.muted, fontSize: '.78rem' }}>{r.requester_name}</div>
-                  </td>
-                  <td style={td}>{formatVND(r.estimated_cost)}</td>
-                  <td style={td}><Badge text={REQUEST_STATUS_LABEL[r.status]} status={r.status} /></td>
-                </tr>
-              ))}
+              {pendingReq.length === 0 ? (
+                <EmptyRow colSpan={3} text="Không có đề xuất chờ duyệt." />
+              ) : (
+                pendingReq.slice(0, 5).map((r) => (
+                  <tr key={r.id}>
+                    <td style={td}>
+                      <b>{r.item_name}</b>
+                      <div style={{ color: C.muted, fontSize: '.78rem' }}>{r.requester_name}</div>
+                    </td>
+                    <td style={td}>{formatVND(r.estimated_cost)}</td>
+                    <td style={td}><Badge text={REQUEST_STATUS_LABEL[r.status]} status={r.status} /></td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
-          {pendingReq.length === 0 && <p className="mfe-empty">Không có đề xuất chờ duyệt.</p>}
         </div>
 
         <div className="mfe-panel">
@@ -106,16 +109,19 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {expiring.map((c) => (
-                <tr key={c.id}>
-                  <td style={td}>{vendorName(c.vendor_id)}</td>
-                  <td style={td}>{c.end_date}</td>
-                  <td style={td}>{formatVND(c.value)}</td>
-                </tr>
-              ))}
+              {expiring.length === 0 ? (
+                <EmptyRow colSpan={3} text="Không có hợp đồng nào sắp hết hạn." />
+              ) : (
+                expiring.map((c) => (
+                  <tr key={c.id}>
+                    <td style={td}>{vendorName(c.vendor_id)}</td>
+                    <td style={td}>{c.end_date}</td>
+                    <td style={td}>{formatVND(c.value)}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
-          {expiring.length === 0 && <p className="mfe-empty">Không có hợp đồng nào sắp hết hạn.</p>}
           <p className="mfe-note">
             Cảnh báo gia hạn hợp đồng được rà soát và gửi định kỳ vào thứ Hai hàng tuần.
           </p>

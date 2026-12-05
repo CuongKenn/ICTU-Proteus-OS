@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { LEAVE_STATUS_COLOR, LEAVE_STATUS_LABEL, formatVND, isPendingLeave, type Employee, type LeaveRequest, type PayrollRecord } from '../types';
 import type { Department } from '../types';
 import { useStore, errText } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
 import { reasonText } from '../lib/useStore';
 
 export function Dashboard() {
@@ -47,7 +47,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const active = employees.filter((e) => e.status === 'active').length;
   const pending = leaves.filter((l) => isPendingLeave(l.status)).length;
@@ -107,15 +107,19 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {recent.map((l) => (
-                <tr key={l.id}>
-                  <td style={td}>{nameOf(l.employee_id)}</td>
-                  <td style={td}>{l.start_date} → {l.end_date} ({l.duration_days} ngày)</td>
-                  <td style={td}>
-                    <SimpleBadge text={LEAVE_STATUS_LABEL[l.status]} color={LEAVE_STATUS_COLOR[l.status]} />
-                  </td>
-                </tr>
-              ))}
+              {recent.length === 0 ? (
+                <EmptyRow colSpan={3} text="Chưa có đơn nghỉ phép gần đây." />
+              ) : (
+                recent.map((l) => (
+                  <tr key={l.id}>
+                    <td style={td}>{nameOf(l.employee_id)}</td>
+                    <td style={td}>{l.start_date} → {l.end_date} ({l.duration_days} ngày)</td>
+                    <td style={td}>
+                      <SimpleBadge text={LEAVE_STATUS_LABEL[l.status]} color={LEAVE_STATUS_COLOR[l.status]} />
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
           <p className="mfe-note">

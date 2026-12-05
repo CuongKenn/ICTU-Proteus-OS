@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
 import { useLang } from "@/components/i18n/LanguageContext";
 import { SLAComplianceCard } from "@/components/sla/SLAComplianceCard";
+import { getPluginVisual } from "@/lib/pluginMeta";
 
 const N8N_URL = process.env.NEXT_PUBLIC_N8N_URL || "http://workflow.proteus.local";
 
@@ -100,7 +101,7 @@ export function LaunchpadClient() {
 
   return (
     <div className="relative">
-      <div className="p-6 md:p-8 max-w-[1200px] mx-auto space-y-8">
+      <div className="p-6 md:p-8 pb-24 max-w-[1200px] mx-auto space-y-8">
         {/* Executive Workspace Header */}
         <div className="card p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div>
@@ -116,8 +117,7 @@ export function LaunchpadClient() {
               </span>
             </div>
             <h1 className="text-2xl font-heading font-bold tracking-tight text-ink">
-              {getGreeting()},{" "}
-              <span className="text-accent">{session?.user?.name || "bạn"}</span>
+              {getGreeting()}, {session?.user?.name || "bạn"}
             </h1>
             <p className="text-sm text-muted mt-1">
               Truy cập nhanh các công cụ cộng tác, điều hành và phân hệ nghiệp vụ trong tổ chức.
@@ -229,16 +229,19 @@ export function LaunchpadClient() {
             </div>
           ) : visiblePlugins.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {visiblePlugins.map((plugin) => (
-                <AppIcon
-                  key={plugin.id}
-                  appName={plugin.display_name}
-                  subtitle={plugin.category || plugin.code_name}
-                  icon={<Blocks className="w-5 h-5 text-accent" strokeWidth={1.75} />}
-                  onClick={() => handleOpenPlugin(plugin.code_name)}
-                  isActive={plugin.status === "ACTIVE"}
-                />
-              ))}
+              {visiblePlugins.map((plugin) => {
+                const visual = getPluginVisual(plugin.code_name, plugin.category);
+                return (
+                  <AppIcon
+                    key={plugin.id}
+                    appName={plugin.display_name}
+                    subtitle={plugin.category || plugin.code_name}
+                    icon={<span style={{ color: visual.accentColor }}>{visual.icon}</span>}
+                    onClick={() => handleOpenPlugin(plugin.code_name)}
+                    isActive={plugin.status === "ACTIVE"}
+                  />
+                );
+              })}
             </div>
           ) : (
             <div className="card p-10 text-center items-center border-dashed">

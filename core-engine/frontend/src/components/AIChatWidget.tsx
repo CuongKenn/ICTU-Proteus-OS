@@ -20,7 +20,9 @@ import {
   Terminal,
   ShieldCheck,
   ShieldAlert,
-  Sparkles,
+  BookOpen,
+  BarChart3,
+  FileCheck2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import {
@@ -137,7 +139,7 @@ const Z3VerificationBadge: React.FC<{
       >
         <div className="flex items-center gap-1.5 font-bold tracking-tight">
           <ShieldAlert className="w-4 h-4 shrink-0" />
-          <span>⛔ POKA-YOKE Z3 BLOCKED (UNSAT)</span>
+          <span>POKA-YOKE Z3 BLOCKED (UNSAT)</span>
         </div>
         {z3.violated_constraint && (
           <div className="mt-1.5 px-2 py-1.5 rounded bg-paper-white/90 border border-rose-500/25 font-mono text-[11px] text-ink break-words">
@@ -175,7 +177,7 @@ const Z3VerificationBadge: React.FC<{
           }}
         >
           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-          <span>{`🛡️ Z3 Formal Proof: SAT${solveTimeSuffix}`}</span>
+          <span>{`Z3 Formal Proof: SAT${solveTimeSuffix}`}</span>
         </span>
 
         {isDualApproval && (
@@ -650,8 +652,8 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
                 <Bot className="w-5 h-5" />
               </div>
               <p className="text-sm font-semibold text-ink">Trợ lý Điều hành Proteus AI</p>
-              <p className="text-xs text-muted mt-1 max-w-[300px] leading-relaxed">
-                Mọi yêu cầu đều được kiểm chứng qua 4 lớp: NL → DX-DSL · RBAC/RLS · Z3 SMT Proof · Dry-Run/HITL.
+              <p className="text-xs text-muted mt-1 max-w-[340px] leading-relaxed">
+                Kiểm chứng 4 lớp qua NL → DX-DSL, phân quyền RBAC/RLS, bộ giải Z3 SMT và duyệt HITL.
               </p>
 
               {/* 4 Prompt Starters (1-chạm) */}
@@ -661,22 +663,32 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
                   isInline ? "grid-cols-1 sm:grid-cols-2 max-w-2xl" : "grid-cols-1"
                 )}
               >
-                {PROMPT_STARTERS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleStarterClick(item.prompt)}
-                    className="group flex flex-col gap-1 p-2.5 rounded-xl bg-paper-white hover:bg-paper-subtle border border-line hover:border-accent/40 transition-all text-left cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-accent uppercase tracking-wider">
-                      <Sparkles className="w-3 h-3 shrink-0" />
-                      {item.tag}
-                    </span>
-                    <span className="text-xs font-medium text-ink group-hover:text-accent transition-colors leading-snug">
-                      {item.label}
-                    </span>
-                  </button>
-                ))}
+                {PROMPT_STARTERS.map((item, idx) => {
+                  const StarterIcon =
+                    idx === 0
+                      ? BookOpen
+                      : idx === 1
+                      ? BarChart3
+                      : idx === 2
+                      ? FileCheck2
+                      : ShieldCheck;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleStarterClick(item.prompt)}
+                      className="group flex flex-col gap-1 p-3 rounded-xl bg-paper-white hover:bg-paper-subtle border border-line hover:border-accent/40 transition-all text-left cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-accent">
+                        <StarterIcon className="w-3.5 h-3.5 shrink-0" />
+                        {item.tag}
+                      </span>
+                      <span className="text-xs font-medium text-ink group-hover:text-accent transition-colors leading-snug">
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -768,10 +780,10 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
           title={isExpanded ? "Thu nhỏ" : "Mở Proteus AI (Ctrl+K)"}
           onClick={isExpanded ? minimizeWidget : openWidget}
           className={clsx(
-            "w-12 h-12 rounded-xl flex items-center justify-center cursor-pointer transition-all duration-150 shadow-elevated",
+            "w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all duration-150 shadow-elevated border",
             isExpanded
-              ? "bg-paper-white border border-line-hi text-muted hover:text-ink"
-              : "text-white hover:brightness-110"
+              ? "bg-paper-white border-line-hi text-muted hover:text-ink"
+              : "text-white border-transparent hover:brightness-110"
           )}
           style={!isExpanded ? { background: "var(--accent-solid)" } : undefined}
         >

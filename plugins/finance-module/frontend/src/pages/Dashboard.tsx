@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { INVOICE_STATUS_LABEL, formatVND, type ExpenseRequest, type FinanceInvoice, type FinanceTransaction } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
 
 export function Dashboard() {
   const { mode, store, reason, message } = useStore();
@@ -42,7 +42,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const totalIn = txns.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + t.amount, 0);
   const totalOut = txns.filter((t) => t.type === 'DEBIT').reduce((s, t) => s + t.amount, 0);
@@ -78,15 +78,19 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {recent.map((t) => (
-                <tr key={t.id}>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}>{t.transaction_date}</td>
-                  <td style={td}>{t.description || t.category}</td>
-                  <td style={{ ...td, color: t.type === 'CREDIT' ? C.green : C.red, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    {t.type === 'CREDIT' ? '+' : '−'}{formatVND(t.amount)}
-                  </td>
-                </tr>
-              ))}
+              {recent.length === 0 ? (
+                <EmptyRow colSpan={3} text="Chưa có giao dịch tài chính nào." />
+              ) : (
+                recent.map((t) => (
+                  <tr key={t.id}>
+                    <td style={{ ...td, whiteSpace: 'nowrap' }}>{t.transaction_date}</td>
+                    <td style={td}>{t.description || t.category}</td>
+                    <td style={{ ...td, color: t.type === 'CREDIT' ? C.green : C.red, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {t.type === 'CREDIT' ? '+' : '−'}{formatVND(t.amount)}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
         </div>
@@ -102,21 +106,25 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {upcomingInvoices.map((i) => (
-                <tr key={i.id}>
-                  <td style={td}>
-                    <b style={{ color: C.text }}>{i.invoice_number}</b>
-                    <div style={{ color: C.muted, fontSize: '.78rem' }}>{i.vendor_name}</div>
-                  </td>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}>{i.due_date}</td>
-                  <td style={td}>
-                    <SimpleBadge
-                      text={INVOICE_STATUS_LABEL[i.status] ?? i.status}
-                      color={i.status === 'OVERDUE' ? C.red : i.status === 'PAID' ? C.green : C.amber}
-                    />
-                  </td>
-                </tr>
-              ))}
+              {upcomingInvoices.length === 0 ? (
+                <EmptyRow colSpan={3} text="Không có hóa đơn chờ thanh toán." />
+              ) : (
+                upcomingInvoices.map((i) => (
+                  <tr key={i.id}>
+                    <td style={td}>
+                      <b style={{ color: C.text }}>{i.invoice_number}</b>
+                      <div style={{ color: C.muted, fontSize: '.78rem' }}>{i.vendor_name}</div>
+                    </td>
+                    <td style={{ ...td, whiteSpace: 'nowrap' }}>{i.due_date}</td>
+                    <td style={td}>
+                      <SimpleBadge
+                        text={INVOICE_STATUS_LABEL[i.status] ?? i.status}
+                        color={i.status === 'OVERDUE' ? C.red : i.status === 'PAID' ? C.green : C.amber}
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
           <p className="mfe-note">

@@ -71,8 +71,9 @@ const EMPTY_GEO_BOUNDS = {
 
 const SVG_WIDTH = 920;
 const SVG_HEIGHT = 520;
-const SVG_PAD_X = 72;
-const SVG_PAD_Y = 54;
+const SVG_PAD_LEFT = 96;
+const SVG_PAD_RIGHT = 48;
+const SVG_PAD_Y = 56;
 
 function getEntityDisplayName(entity: DigitalTwinEntity): string {
   const p = entity.payload ?? {};
@@ -422,14 +423,14 @@ export const DigitalTwinClient: React.FC = () => {
 
     const lonSpan = Math.max(geoBounds.maxLon - geoBounds.minLon, 0.0001);
     const latSpan = Math.max(geoBounds.maxLat - geoBounds.minLat, 0.0001);
-    const usableW = SVG_WIDTH - SVG_PAD_X * 2;
+    const usableW = SVG_WIDTH - SVG_PAD_LEFT - SVG_PAD_RIGHT;
     const usableH = SVG_HEIGHT - SVG_PAD_Y * 2;
 
     const bucketCount = new Map<string, number>();
 
-    return spatial.map((entity) => {
+    const rawPins = spatial.map((entity) => {
       const [lon, lat] = entity.coordinates;
-      const baseX = SVG_PAD_X + ((lon - geoBounds.minLon) / lonSpan) * usableW;
+      const baseX = SVG_PAD_LEFT + ((lon - geoBounds.minLon) / lonSpan) * usableW;
       const baseY =
         SVG_HEIGHT -
         SVG_PAD_Y -
@@ -444,10 +445,40 @@ export const DigitalTwinClient: React.FC = () => {
       const x = baseX + Math.cos(angle) * radius;
       const y = baseY + Math.sin(angle) * radius;
 
+      const label = getEntityDisplayName(entity);
+      const shortLabel = label.length > 22 ? `${label.slice(0, 21)}…` : label;
+      const pillW = shortLabel.length * 6.1 + 18;
+
+      return { entity, x, y, shortLabel, pillW };
+    });
+
+    // Collision resolution cho nhãn tên thực thể trên bản đồ 2D
+    const placedBoxes: Array<{ l: number; r: number; t: number; b: number }> = [];
+    const overlaps = (box: { l: number; r: number; t: number; b: number }) =>
+      placedBoxes.some(
+        (p) => box.l < p.r + 4 && box.r + 4 > p.l && box.t < p.b + 2 && box.b + 2 > p.t
+      );
+
+    return rawPins.map((pin) => {
+      const topBox = {
+        l: pin.x - pin.pillW / 2,
+        r: pin.x + pin.pillW / 2,
+        t: pin.y - 33,
+        b: pin.y - 15,
+      };
+      const bottomBox = {
+        l: pin.x - pin.pillW / 2,
+        r: pin.x + pin.pillW / 2,
+        t: pin.y + 13,
+        b: pin.y + 31,
+      };
+      const useBottom = overlaps(topBox) && !overlaps(bottomBox);
+      placedBoxes.push(useBottom ? bottomBox : topBox);
       return {
-        entity,
-        x,
-        y,
+        entity: pin.entity,
+        x: pin.x,
+        y: pin.y,
+        labelOffsetY: useBottom ? 28 : -17,
       };
     });
   }, [filteredEntities, geoBounds]);
@@ -588,11 +619,12 @@ export const DigitalTwinClient: React.FC = () => {
   // Lưới kinh độ / vĩ độ WGS84 trên bản đồ SVG
   const lonTicks = useMemo(() => {
     const steps = 4;
+    const usableW = SVG_WIDTH - SVG_PAD_LEFT - SVG_PAD_RIGHT;
     return Array.from({ length: steps + 1 }, (_, i) => {
       const ratio = i / steps;
       const val =
         geoBounds.minLon + (geoBounds.maxLon - geoBounds.minLon) * ratio;
-      const x = SVG_PAD_X + (SVG_WIDTH - SVG_PAD_X * 2) * ratio;
+      const x = SVG_PAD_LEFT + usableW * ratio;
       return { x, label: `${val.toFixed(4)}°E` };
     });
   }, [geoBounds]);
@@ -610,7 +642,7 @@ export const DigitalTwinClient: React.FC = () => {
   }, [geoBounds]);
 
   return (
-    <div className="p-4 md:p-6 space-y-4 max-w-[1600px] mx-auto animate-fade-in">
+    <div className="p-4 md:p-6 pb-24 space-y-4 max-w-[1600px] mx-auto animate-fade-in">
       {/* ═══════════════════════════════════════════════════════════
           1. THANH PIPELINE TRẠNG THÁI THỜI GIAN THỰC & ĐIỀU KHIỂN
          ═══════════════════════════════════════════════════════════ */}
@@ -753,9 +785,9 @@ export const DigitalTwinClient: React.FC = () => {
         </div>
 
         {/* Filter Chips + Search + View Switcher */}
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-1">
+        <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 pt-1">
           {/* Quick Entity Type KPI Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {filterTabs.map((tab) => {
               const count = typeCounts[tab.key] ?? 0;
               const active = typeFilter === tab.key;
@@ -790,8 +822,8 @@ export const DigitalTwinClient: React.FC = () => {
           </div>
 
           {/* Search Input + Map/Grid Mode Switch */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <div className="relative min-w-[240px] sm:w-[280px]">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <div className="relative flex-1 sm:flex-none min-w-[200px] sm:w-[230px]">
               <Search className="w-4 h-4 text-dim absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -1047,9 +1079,9 @@ export const DigitalTwinClient: React.FC = () => {
                   >
                     {/* Architectural Sub-grid */}
                     <rect
-                      x={SVG_PAD_X - 24}
+                      x={SVG_PAD_LEFT - 14}
                       y={SVG_PAD_Y - 20}
-                      width={SVG_WIDTH - (SVG_PAD_X - 24) * 2}
+                      width={SVG_WIDTH - SVG_PAD_LEFT - SVG_PAD_RIGHT + 28}
                       height={SVG_HEIGHT - (SVG_PAD_Y - 20) * 2}
                       rx="14"
                       fill="url(#dt-minor-grid)"
@@ -1088,16 +1120,16 @@ export const DigitalTwinClient: React.FC = () => {
                         {latTicks.map((t) => (
                           <g key={`lat-${t.label}`}>
                             <line
-                              x1={SVG_PAD_X - 24}
+                              x1={SVG_PAD_LEFT - 14}
                               y1={t.y}
-                              x2={SVG_WIDTH - SVG_PAD_X + 24}
+                              x2={SVG_WIDTH - SVG_PAD_RIGHT + 14}
                               y2={t.y}
                               stroke="var(--line-hi)"
                               strokeWidth="0.85"
                               strokeDasharray="4 4"
                             />
                             <text
-                              x={SVG_PAD_X - 30}
+                              x={SVG_PAD_LEFT - 20}
                               y={t.y + 3}
                               textAnchor="end"
                               fill="var(--dim)"
@@ -1111,6 +1143,27 @@ export const DigitalTwinClient: React.FC = () => {
                       </>
                     )}
 
+                    {/* Ambient Context Graph Edges across visible pins */}
+                    {projectedPins.map(({ entity, x: fx, y: fy }) =>
+                      entity.relationships.map((rel) => {
+                        const target = pinPosById.get(rel.target_id);
+                        if (!target) return null;
+                        const mx = (fx + target.x) / 2;
+                        const my = (fy + target.y) / 2 - 10;
+                        return (
+                          <path
+                            key={`bg-edge-${entity.entity_id}-${rel.predicate}-${rel.target_id}`}
+                            d={`M ${fx} ${fy} Q ${mx} ${my} ${target.x} ${target.y}`}
+                            fill="none"
+                            stroke="var(--line-hi)"
+                            strokeOpacity="0.6"
+                            strokeWidth="1.15"
+                            strokeDasharray="3 3"
+                          />
+                        );
+                      })
+                    )}
+
                     {/* Active Relationship Graph Arcs on Spatial Map */}
                     {selectedEntity &&
                       pinPosById.has(selectedEntity.entity_id) &&
@@ -1120,19 +1173,20 @@ export const DigitalTwinClient: React.FC = () => {
                         if (!from || !to) return null;
                         const midX = (from.x + to.x) / 2;
                         const midY = (from.y + to.y) / 2 - 14;
+                        const pillW = Math.max(72, lnk.predicate.length * 5.8 + 16);
                         return (
                           <g key={`arc-${lnk.predicate}-${lnk.target_id}`}>
                             <path
                               d={`M ${from.x} ${from.y} Q ${midX} ${midY} ${to.x} ${to.y}`}
                               fill="none"
                               stroke="var(--accent)"
-                              strokeWidth="1.8"
+                              strokeWidth="1.9"
                               strokeDasharray="5 4"
                             />
                             <rect
-                              x={midX - 38}
+                              x={midX - pillW / 2}
                               y={midY - 9}
-                              width="76"
+                              width={pillW}
                               height="16"
                               rx="4"
                               fill="var(--paper-raised)"
@@ -1154,7 +1208,7 @@ export const DigitalTwinClient: React.FC = () => {
                       })}
 
                     {/* Projected NGSI-LD Spatial Entity Pins */}
-                    {projectedPins.map(({ entity, x, y }) => {
+                    {projectedPins.map(({ entity, x, y, labelOffsetY }) => {
                       const st = getStatusConfig(entity.status_indicator);
                       const isSelected =
                         selectedEntity?.entity_id === entity.entity_id;
@@ -1223,7 +1277,7 @@ export const DigitalTwinClient: React.FC = () => {
                           <circle r="4.2" fill={st.colorVar} />
 
                           {/* Crisp Callout Pill */}
-                          <g transform="translate(0, -17)">
+                          <g transform={`translate(0, ${labelOffsetY})`}>
                             <rect
                               x={-(shortLabel.length * 3.1 + 10)}
                               y="-15"

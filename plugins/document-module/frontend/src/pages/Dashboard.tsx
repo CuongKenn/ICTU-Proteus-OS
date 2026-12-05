@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { INCOMING_LABEL, type ApprovalItem, type IncomingDoc, type OutgoingDoc } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, InlineError, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, StatCard, TableWrap, td, th } from '../components/ui';
 
 export function Dashboard() {
   const { mode, store, reason, message } = useStore();
@@ -42,7 +42,7 @@ export function Dashboard() {
     };
   }, [store]);
 
-  if (!store || loading) return <p style={{ color: C.muted }}>Đang tải...</p>;
+  if (!store || loading) return <LoadingSkeleton />;
 
   const pendingApproval = approvals.filter((a) => a.status === 'pending').length;
   const byStatus = incoming.reduce<Record<string, number>>((acc, d) => {
@@ -99,13 +99,17 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {waiting.map((d) => (
-                <tr key={d.id}>
-                  <td style={td}>{d.so_van_ban}</td>
-                  <td style={td}>{d.ngay_nhan}</td>
-                  <td style={td}>{d.assignee_id ?? '—'}</td>
-                </tr>
-              ))}
+              {waiting.length === 0 ? (
+                <EmptyRow colSpan={3} text="Không có văn bản đến nào chờ xử lý." />
+              ) : (
+                waiting.map((d) => (
+                  <tr key={d.id}>
+                    <td style={td}>{d.so_van_ban}</td>
+                    <td style={td}>{d.ngay_nhan}</td>
+                    <td style={td}>{d.assignee_id ?? '—'}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </TableWrap>
           <p className="mfe-note">

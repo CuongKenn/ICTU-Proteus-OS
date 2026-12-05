@@ -175,18 +175,26 @@ function extractRelationships(
   explicit: unknown,
   payload: Record<string, unknown>
 ): TwinRelationship[] {
-  if (Array.isArray(explicit)) {
-    return explicit
-      .filter((r) => r && typeof r === "object" && (r as any).target_id)
+  if (Array.isArray(explicit) && explicit.length > 0) {
+    const mapped = explicit
+      .filter(
+        (r): r is Record<string, unknown> =>
+          Boolean(r && typeof r === "object") &&
+          Boolean((r as any).target_id || (r as any).target || (r as any).object)
+      )
       .map((r: any) => {
-        const parsed = parseUrnLabel(String(r.target_id));
+        const targetId = String(r.target_id || r.target || r.object);
+        const parsed = parseUrnLabel(targetId);
         return {
-          predicate: String(r.predicate || "relatedTo"),
-          target_id: String(r.target_id),
+          predicate: String(r.predicate || r.name || "relatedTo"),
+          target_id: targetId,
           target_type: String(r.target_type || parsed.type),
           target_label: String(r.target_label || parsed.shortId),
         };
       });
+    if (mapped.length > 0) {
+      return mapped;
+    }
   }
 
   const derived: TwinRelationship[] = [];
