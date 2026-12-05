@@ -259,6 +259,18 @@ async def get_plugin_upgrade_use_case(
     )
 
 
+def _is_pending_invited_user(db_user: object) -> bool:
+    """True chỉ khi user là lời mời đang chờ kích hoạt lần đăng nhập đầu
+    (is_active=False, last_login_at=None, chưa bị soft-delete).
+    Fail-closed nếu đối tượng không có thuộc tính last_login_at=None.
+    """
+    if db_user is None or getattr(db_user, "is_active", True):
+        return False
+    if getattr(db_user, "deleted_at", None) is not None:
+        return False
+    return hasattr(db_user, "last_login_at") and db_user.last_login_at is None
+
+
 async def get_current_tenant_context(
     credentials: HTTPAuthorizationCredentials = Security(bearer_scheme),
     keycloak_adapter: KeycloakAdapter = Depends(get_keycloak_adapter),
@@ -318,7 +330,9 @@ async def get_current_tenant_context(
             await set_session_tenant(db, "__system__")
             user_repo = SQLAlchemyUserRepository(session=db)
             db_user = await user_repo.get_by_keycloak_id(keycloak_uuid)
-            if not db_user or not db_user.is_active:
+            if not db_user or (
+                not db_user.is_active and not _is_pending_invited_user(db_user)
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Tài khoản đã bị vô hiệu hóa hoặc không tồn tại.",
@@ -371,7 +385,11 @@ async def get_current_tenant_context(
         db_user = await user_repo.get_by_keycloak_id(user_id)
         if db_user is None:
             db_user = await user_repo.get(user_id)
-        if db_user is not None and not db_user.is_active:
+        if (
+            db_user is not None
+            and not db_user.is_active
+            and not _is_pending_invited_user(db_user)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Tài khoản đã bị vô hiệu hóa.",

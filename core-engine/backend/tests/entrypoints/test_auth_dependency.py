@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from jose import JWTError
 
+from app.core.domain.entities import UserEntity
 from app.entrypoints.dependencies import get_current_tenant_context
 
 
@@ -174,3 +176,132 @@ async def test_get_current_tenant_context_missing_sub(mock_keycloak, valid_crede
         )
     assert exc_info.value.status_code == 401
     assert "sub" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_get_current_tenant_context_allows_pending_invited_user_first_login(
+    mock_keycloak, valid_credentials
+):
+    """Nhân viên mới mời (is_active=False, last_login_at=None) được qua để /auth/me kích hoạt."""
+    tenant_id = uuid.uuid4()
+    user_sub = uuid.uuid4()
+    mock_keycloak.verify_and_decode_token = AsyncMock(
+        return_value={
+            "tenant_id": str(tenant_id),
+            "sub": str(user_sub),
+            "realm_access": {"roles": ["user"]},
+            "email": "invited@example.com",
+            "name": "Invited Staff",
+        }
+    )
+    pending_user = UserEntity(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        keycloak_id=user_sub,
+        email="invited@example.com",
+        full_name="Invited Staff",
+        roles=["user"],
+        is_active=False,
+        last_login_at=None,
+    )
+
+    with (
+        patch("app.infrastructure.database.set_session_tenant", new=AsyncMock()),
+        patch(
+            "app.entrypoints.dependencies.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(return_value=pending_user),
+        ),
+    ):
+        ctx = await get_current_tenant_context(
+            valid_credentials,
+            keycloak_adapter=mock_keycloak,
+            db=AsyncMock(),
+        )
+
+    assert ctx.tenant_id == tenant_id
+    assert ctx.user_id == user_sub
+
+
+@pytest.mark.asyncio
+async def test_get_current_tenant_context_fallback_allows_pending_invited_user(
+    mock_keycloak, valid_credentials
+):
+    """Token thiếu tenant_id vẫn fallback được cho user mới mời (is_active=False, last_login_at=None)."""
+    tenant_id = uuid.uuid4()
+    user_sub = uuid.uuid4()
+    mock_keycloak.verify_and_decode_token = AsyncMock(
+        return_value={
+            "sub": str(user_sub),
+            "realm_access": {"roles": ["user"]},
+            "email": "invited-fallback@example.com",
+        }
+    )
+    pending_user = UserEntity(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        keycloak_id=user_sub,
+        email="invited-fallback@example.com",
+        full_name="Invited Fallback",
+        roles=["user"],
+        is_active=False,
+        last_login_at=None,
+    )
+
+    with (
+        patch("app.infrastructure.database.set_session_tenant", new=AsyncMock()),
+        patch(
+            "app.entrypoints.dependencies.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(return_value=pending_user),
+        ),
+    ):
+        ctx = await get_current_tenant_context(
+            valid_credentials,
+            keycloak_adapter=mock_keycloak,
+            db=AsyncMock(),
+        )
+
+    assert ctx.tenant_id == tenant_id
+    assert ctx.user_id == user_sub
+
+
+@pytest.mark.asyncio
+async def test_get_current_tenant_context_blocks_deactivated_user_with_last_login(
+    mock_keycloak, valid_credentials
+):
+    """User đã từng đăng nhập nhưng bị vô hiệu hóa (is_active=False, last_login_at!=None) vẫn bị chặn 401."""
+    tenant_id = uuid.uuid4()
+    user_sub = uuid.uuid4()
+    mock_keycloak.verify_and_decode_token = AsyncMock(
+        return_value={
+            "tenant_id": str(tenant_id),
+            "sub": str(user_sub),
+            "realm_access": {"roles": ["user"]},
+            "email": "offboarded@example.com",
+        }
+    )
+    deactivated_user = UserEntity(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        keycloak_id=user_sub,
+        email="offboarded@example.com",
+        full_name="Offboarded Staff",
+        roles=["user"],
+        is_active=False,
+        last_login_at=datetime.now(UTC),
+    )
+
+    with (
+        patch("app.infrastructure.database.set_session_tenant", new=AsyncMock()),
+        patch(
+            "app.entrypoints.dependencies.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(return_value=deactivated_user),
+        ),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await get_current_tenant_context(
+                valid_credentials,
+                keycloak_adapter=mock_keycloak,
+                db=AsyncMock(),
+            )
+    assert exc_info.value.status_code == 401
+    assert "vô hiệu hóa" in exc_info.value.detail
