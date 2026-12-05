@@ -1,140 +1,604 @@
 /* Copyright (c) 2026 CuongKenn & ICTU Team
    SPDX-License-Identifier: AGPL-3.0-or-later */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
-/* Global Body Styling */
-body {
-    background-color: #05050a !important;
-    background-image: 
-        radial-gradient(circle at 15% 50%, rgba(59, 130, 246, 0.15) 0%, transparent 50%),
-        radial-gradient(circle at 85% 30%, rgba(147, 51, 234, 0.15) 0%, transparent 50%) !important;
-    color: white !important;
-    font-family: 'Inter', system-ui, sans-serif !important;
+:root {
+    --proteus-obsidian: #0B1120;
+    --proteus-surface: #FFFFFF;
+    --proteus-canvas: #FAF9F6;
+    --proteus-ink: #0F172A;
+    --proteus-slate: #334155;
+    --proteus-muted: #64748B;
+    --proteus-line: #D6D3CB;
+    --proteus-line-soft: #ECEAE4;
+    --proteus-cobalt: #2563EB;
+    --proteus-cobalt-hover: #1D4ED8;
+    --proteus-cobalt-active: #1E40AF;
+    --proteus-danger: #DC2626;
 }
 
-.pf-v5-c-login {
+/* ============================================================================
+   Page Canvas & Architectural Obsidian Backdrop
+   Targets Keycloak 26 `parent=keycloak` (PatternFly v3/v4 DOM)
+   ============================================================================ */
+html.login-pf {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 100% !important;
+    width: 100% !important;
+    background-color: var(--proteus-obsidian) !important;
+    background-image: none !important;
+}
+
+html.login-pf body,
+.login-pf body {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 100vh !important;
+    width: 100% !important;
+    overflow-x: hidden !important;
+    background-color: var(--proteus-obsidian) !important;
+    background-image:
+        radial-gradient(70% 52% at 50% 0%, rgba(37, 99, 235, 0.18) 0%, rgba(37, 99, 235, 0) 72%),
+        linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px) !important;
+    background-size: 100% 100%, 36px 36px, 36px 36px !important;
+    background-position: 0 0, -1px -1px, -1px -1px !important;
+    background-attachment: fixed !important;
+    color: var(--proteus-ink) !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+.login-pf-page {
+    min-height: 100vh !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 36px 20px !important;
+    margin: 0 !important;
     background: transparent !important;
-    font-family: 'Inter', system-ui, sans-serif !important;
+    box-sizing: border-box !important;
 }
 
-/* Typography */
-h1, h2, h3, .pf-v5-c-title {
-    color: white !important;
-    font-family: 'Inter', system-ui, sans-serif !important;
+/* Trust Footer below Card */
+.login-pf-page::after {
+    content: "Protected by Proteus Identity \2022  OAuth 2.0 / OIDC PKCE";
+    display: block;
+    margin-top: 22px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: #64748B;
+    text-align: center;
+    letter-spacing: 0.01em;
 }
 
-/* The Main Card */
-.pf-v5-c-login__main {
-    background: rgba(255, 255, 255, 0.03) !important;
-    backdrop-filter: blur(20px) !important;
-    -webkit-backdrop-filter: blur(20px) !important;
-    border: 1px solid rgba(255, 255, 255, 0.05) !important;
-    border-radius: 24px !important;
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4) !important;
-    padding: 2rem !important;
+/* ============================================================================
+   Brand Header Lockup (replaces bare lowercase "proteus")
+   ============================================================================ */
+#kc-header,
+.login-pf-page-header {
+    width: 100% !important;
+    max-width: 432px !important;
+    margin: 0 auto 24px auto !important;
+    padding: 0 !important;
+    text-align: center !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 8px !important;
+    background: transparent !important;
+    border: none !important;
 }
 
-/* Header inside card */
-.pf-v5-c-login__main-header {
-    border-bottom: 1px solid rgba(255,255,255,0.1) !important;
-    padding-bottom: 1.5rem !important;
-    margin-bottom: 1.5rem !important;
+#kc-header-wrapper {
+    font-size: 0 !important;
+    line-height: 0 !important;
+    color: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 12px !important;
+    text-transform: none !important;
+    letter-spacing: normal !important;
 }
-.pf-v5-c-login__main-header .pf-v5-c-title {
+
+#kc-header-wrapper::before {
+    content: "";
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    box-shadow: 0 8px 22px -4px rgba(37, 99, 235, 0.55);
+    background-image: url("data:image/svg+xml,%3Csvg width='32' height='32' viewBox='0 0 32 32' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='9' fill='%232563EB'/%3E%3Cpath d='M9 10.5L16 6.5L23 10.5V18.5L16 22.5L9 18.5V10.5Z' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='14.5' r='2.5' fill='white'/%3E%3Cpath d='M16 22.5V26' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: contain;
+}
+
+#kc-header-wrapper::after {
+    content: "Proteus OS";
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 1.5rem;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    color: #F8FAFC;
+}
+
+#kc-header::after {
+    content: "ENTERPRISE SINGLE SIGN-ON";
+    font-family: 'Inter', sans-serif;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: #94A3B8;
+    text-transform: uppercase;
+}
+
+/* ============================================================================
+   Main Elevated Card
+   ============================================================================ */
+.card-pf {
+    position: relative !important;
+    overflow: hidden !important;
+    width: 100% !important;
+    max-width: 432px !important;
+    margin: 0 auto !important;
+    padding: 36px 36px 32px !important;
+    background: var(--proteus-surface) !important;
+    border: none !important;
+    border-radius: 16px !important;
+    box-shadow:
+        inset 0 3px 0 0 var(--proteus-cobalt),
+        0 28px 64px -16px rgba(2, 6, 23, 0.72),
+        0 0 0 1px rgba(255, 255, 255, 0.12) !important;
+    box-sizing: border-box !important;
+    color: var(--proteus-ink) !important;
+}
+
+.login-pf-header {
+    margin: 0 0 22px 0 !important;
+    padding: 0 0 18px 0 !important;
+    border-bottom: 1px solid var(--proteus-line-soft) !important;
+    text-align: left !important;
+}
+
+#kc-page-title {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-size: 1.375rem !important;
     font-weight: 700 !important;
-    font-size: 1.5rem !important;
+    line-height: 1.25 !important;
+    letter-spacing: -0.02em !important;
+    color: var(--proteus-ink) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    text-align: left !important;
 }
 
-/* Form labels */
-.pf-v5-c-form__label-text {
-    color: rgba(255, 255, 255, 0.7) !important;
-    font-weight: 500 !important;
-    font-size: 0.9rem !important;
+#kc-content,
+#kc-content-wrapper,
+#kc-form,
+#kc-form-wrapper {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
 }
 
-/* Inputs */
-.pf-v5-c-form-control {
-    background-color: rgba(255, 255, 255, 0.05) !important;
-    border: 1px solid rgba(255, 255, 255, 0.1) !important;
-    border-radius: 12px !important;
-    color: white !important;
-    padding: 1rem !important;
-    font-size: 1rem !important;
-    height: auto !important;
+/* ============================================================================
+   Form Fields & Labels
+   ============================================================================ */
+.form-group {
+    margin: 0 0 18px 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
 }
 
-/* Remove PF bottom border pseudo elements */
-.pf-v5-c-form-control::after,
-.pf-v5-c-form-control::before {
+label.pf-c-form__label,
+.pf-c-form__label-text,
+.control-label,
+.card-pf label {
+    display: block !important;
+    font-family: 'Inter', sans-serif !important;
+    font-size: 0.8125rem !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
+    color: var(--proteus-slate) !important;
+    margin: 0 0 7px 0 !important;
+    padding: 0 !important;
+    text-align: left !important;
+    background: transparent !important;
+    border: none !important;
+}
+
+input.pf-c-form-control,
+.pf-c-form-control,
+input.form-control {
+    --pf-c-form-control--BorderBottomColor: var(--proteus-line);
+    --pf-c-form-control--focus--BorderBottomColor: var(--proteus-cobalt);
+    display: block !important;
+    width: 100% !important;
+    height: 44px !important;
+    padding: 0 14px !important;
+    font-family: 'Inter', sans-serif !important;
+    font-size: 0.9375rem !important;
+    font-weight: 400 !important;
+    line-height: 1.4 !important;
+    color: var(--proteus-ink) !important;
+    background-color: var(--proteus-canvas) !important;
+    background-image: none !important;
+    border: 1px solid var(--proteus-line) !important;
+    border-bottom: 1px solid var(--proteus-line) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+    box-sizing: border-box !important;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease !important;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.pf-c-form-control::before,
+.pf-c-form-control::after {
     display: none !important;
+    border: none !important;
 }
 
-.pf-v5-c-form-control:hover {
-    border-color: rgba(255, 255, 255, 0.2) !important;
-    background-color: rgba(255, 255, 255, 0.08) !important;
+input.pf-c-form-control:hover,
+.pf-c-form-control:hover,
+input.form-control:hover {
+    border-color: #94A3B8 !important;
+    background-color: #FFFFFF !important;
 }
 
-.pf-v5-c-form-control:focus, .pf-v5-c-form-control:focus-within {
-    border-color: #3b82f6 !important;
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3) !important;
-    background-color: rgba(0, 0, 0, 0.2) !important;
+input.pf-c-form-control:focus,
+.pf-c-form-control:focus,
+input.form-control:focus {
+    border-color: var(--proteus-cobalt) !important;
+    border-bottom-color: var(--proteus-cobalt) !important;
+    background-color: #FFFFFF !important;
+    box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.16) !important;
     outline: none !important;
 }
 
-/* Primary Button */
-.pf-v5-c-button.pf-m-primary {
-    background: linear-gradient(135deg, #3b82f6, #9333ea) !important;
-    border-radius: 12px !important;
+.pf-c-form-control[aria-invalid="true"] {
+    border-color: var(--proteus-danger) !important;
+    background-color: #FFFBFB !important;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14) !important;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--proteus-ink) !important;
+    -webkit-box-shadow: 0 0 0 100px var(--proteus-canvas) inset !important;
+    transition: background-color 5000s ease-in-out 0s;
+}
+
+/* ============================================================================
+   Password Input Group & Visibility Toggle
+   ============================================================================ */
+.pf-c-input-group {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+    width: 100% !important;
+    background: transparent !important;
     border: none !important;
-    font-weight: 600 !important;
-    font-size: 1rem !important;
-    padding: 1rem !important;
-    color: white !important;
-    box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3) !important;
-    transition: all 0.2s ease-in-out !important;
+    box-shadow: none !important;
 }
 
-.pf-v5-c-button.pf-m-primary:hover {
-    transform: translateY(-2px) !important;
-    box-shadow: 0 8px 25px rgba(59, 130, 246, 0.5) !important;
-    background: linear-gradient(135deg, #4f8ff7, #a14bf0) !important;
-}
-.pf-v5-c-button.pf-m-primary::after {
-    display: none !important; /* PF button pseudo border */
+.pf-c-input-group .pf-c-form-control {
+    padding-right: 46px !important;
+    border-radius: 10px !important;
+    width: 100% !important;
 }
 
-/* Checkbox */
-.pf-v5-c-check__input {
-    accent-color: #9333ea !important;
-    width: 1.25rem !important;
-    height: 1.25rem !important;
-    border-radius: 4px !important;
-    border: 1px solid rgba(255, 255, 255, 0.2) !important;
-    background-color: rgba(255, 255, 255, 0.05) !important;
+.pf-c-input-group .pf-c-button.pf-m-control {
+    position: absolute !important;
+    right: 5px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 7px !important;
+    background: transparent !important;
+    color: var(--proteus-muted) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    transition: background-color 150ms ease, color 150ms ease !important;
+    z-index: 2;
 }
 
-/* Links */
-.pf-v5-c-login a, .pf-v5-c-form__helper-text a {
-    color: #93c5fd !important;
+.pf-c-input-group .pf-c-button.pf-m-control::after,
+.pf-c-input-group .pf-c-button.pf-m-control::before {
+    display: none !important;
+    border: none !important;
+}
+
+.pf-c-input-group .pf-c-button.pf-m-control:hover,
+.pf-c-input-group .pf-c-button.pf-m-control:focus-visible {
+    background-color: #F1F5F9 !important;
+    color: var(--proteus-ink) !important;
+    outline: none !important;
+}
+
+.pf-c-input-group .pf-c-button.pf-m-control i {
+    font-size: 0.9375rem;
+    line-height: 1;
+}
+
+/* ============================================================================
+   Settings Row, Checkboxes & Links
+   ============================================================================ */
+.login-pf-settings {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    margin: 0 0 20px 0 !important;
+    font-size: 0.8125rem !important;
+    color: #475569 !important;
+}
+
+.login-pf-settings:not(:has(input, a, label)) {
+    display: none !important;
+}
+
+.checkbox {
+    margin: 0 !important;
+}
+
+.checkbox label {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    font-size: 0.8125rem !important;
     font-weight: 500 !important;
-    text-decoration: none !important;
-    transition: color 0.2s !important;
+    color: var(--proteus-slate) !important;
+    margin: 0 !important;
+    cursor: pointer;
 }
 
-.pf-v5-c-login a:hover, .pf-v5-c-form__helper-text a:hover {
-    color: #bfdbfe !important;
+input[type="checkbox"] {
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+    accent-color: var(--proteus-cobalt) !important;
+    border-radius: 4px !important;
+    cursor: pointer;
+}
+
+.card-pf a {
+    color: var(--proteus-cobalt) !important;
+    font-weight: 600 !important;
+    text-decoration: none !important;
+    transition: color 150ms ease !important;
+}
+
+.card-pf a:hover {
+    color: var(--proteus-cobalt-hover) !important;
     text-decoration: underline !important;
 }
 
-/* Alert / Error Messages */
-.pf-v5-c-alert {
-    background: rgba(239, 68, 68, 0.1) !important;
-    backdrop-filter: blur(10px) !important;
-    color: #fca5a5 !important;
-    border: 1px solid rgba(239, 68, 68, 0.2) !important;
-    border-radius: 12px !important;
-    padding: 1rem !important;
+/* ============================================================================
+   Primary & Secondary Buttons
+   ============================================================================ */
+#kc-form-buttons {
+    margin: 22px 0 0 0 !important;
+    padding: 0 !important;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
 }
-.pf-v5-c-alert__title, .pf-v5-c-alert__icon {
-    color: #fca5a5 !important;
+
+#kc-login,
+.pf-c-button.pf-m-primary,
+.btn-primary {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 44px !important;
+    padding: 0 20px !important;
+    font-family: 'Inter', sans-serif !important;
+    font-size: 0.9375rem !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
+    color: #FFFFFF !important;
+    background: var(--proteus-cobalt) !important;
+    background-image: none !important;
+    border: 1px solid var(--proteus-cobalt) !important;
+    border-radius: 10px !important;
+    box-shadow:
+        0 1px 2px rgba(15, 23, 42, 0.08),
+        0 8px 20px -6px rgba(37, 99, 235, 0.5) !important;
+    cursor: pointer !important;
+    transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease !important;
+    box-sizing: border-box !important;
+}
+
+#kc-login::after,
+.pf-c-button.pf-m-primary::after {
+    display: none !important;
+}
+
+#kc-login:hover,
+.pf-c-button.pf-m-primary:hover,
+.btn-primary:hover {
+    background: var(--proteus-cobalt-hover) !important;
+    border-color: var(--proteus-cobalt-hover) !important;
+    transform: translateY(-1px);
+    box-shadow:
+        0 2px 4px rgba(15, 23, 42, 0.1),
+        0 12px 24px -6px rgba(37, 99, 235, 0.58) !important;
+}
+
+#kc-login:active,
+.pf-c-button.pf-m-primary:active,
+.btn-primary:active {
+    background: var(--proteus-cobalt-active) !important;
+    border-color: var(--proteus-cobalt-active) !important;
+    transform: translateY(0);
+}
+
+#kc-login:focus-visible,
+.pf-c-button.pf-m-primary:focus-visible,
+.btn-primary:focus-visible {
+    outline: none !important;
+    box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.32) !important;
+}
+
+#kc-login:disabled,
+.pf-c-button.pf-m-primary:disabled,
+.btn-primary:disabled {
+    opacity: 0.65 !important;
+    cursor: not-allowed !important;
+    transform: none !important;
+}
+
+.pf-c-button.pf-m-secondary,
+.btn-default {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 42px !important;
+    padding: 0 18px !important;
+    font-family: 'Inter', sans-serif !important;
+    font-size: 0.875rem !important;
+    font-weight: 600 !important;
+    color: var(--proteus-slate) !important;
+    background: var(--proteus-canvas) !important;
+    border: 1px solid var(--proteus-line) !important;
+    border-radius: 10px !important;
+    cursor: pointer !important;
+    transition: background-color 150ms ease, border-color 150ms ease !important;
+}
+
+.pf-c-button.pf-m-secondary::after {
+    display: none !important;
+}
+
+.pf-c-button.pf-m-secondary:hover,
+.btn-default:hover {
+    background: #F1F5F9 !important;
+    border-color: #94A3B8 !important;
+    color: var(--proteus-ink) !important;
+}
+
+/* ============================================================================
+   Alerts, Validation & Footer Info
+   ============================================================================ */
+.alert,
+.pf-c-alert {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+    padding: 12px 14px !important;
+    margin: 0 0 18px 0 !important;
+    border-radius: 10px !important;
+    font-size: 0.84rem !important;
+    line-height: 1.45 !important;
+    font-weight: 500 !important;
+    box-shadow: none !important;
+}
+
+.alert-error,
+.pf-c-alert.pf-m-danger {
+    background: #FEF2F2 !important;
+    border: 1px solid #FECACA !important;
+    color: #991B1B !important;
+}
+
+.alert-warning,
+.pf-c-alert.pf-m-warning {
+    background: #FFFBEB !important;
+    border: 1px solid #FDE68A !important;
+    color: #92400E !important;
+}
+
+.alert-success,
+.pf-c-alert.pf-m-success {
+    background: #ECFDF5 !important;
+    border: 1px solid #A7F3D0 !important;
+    color: #065F46 !important;
+}
+
+.alert-info,
+.pf-c-alert.pf-m-info {
+    background: #EFF6FF !important;
+    border: 1px solid #BFDBFE !important;
+    color: #1E40AF !important;
+}
+
+.pf-c-alert__icon {
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.kc-feedback-text,
+.pf-c-alert__title {
+    margin: 0 !important;
+    font-size: 0.84rem !important;
+    font-weight: 500 !important;
+    color: inherit !important;
+}
+
+#input-error,
+.pf-c-input-helper-text,
+.pf-m-error {
+    display: block !important;
+    margin-top: 6px !important;
+    font-size: 0.8rem !important;
+    font-weight: 500 !important;
+    color: var(--proteus-danger) !important;
+}
+
+#kc-info {
+    margin: 22px 0 0 0 !important;
+    padding: 18px 0 0 0 !important;
+    border-top: 1px solid var(--proteus-line-soft) !important;
+}
+
+#kc-info-wrapper {
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: center !important;
+    font-size: 0.84rem !important;
+    color: var(--proteus-muted) !important;
+}
+
+/* ============================================================================
+   Responsive Mobile Refinement
+   ============================================================================ */
+@media (max-width: 480px) {
+    .login-pf-page {
+        padding: 24px 14px !important;
+    }
+
+    .card-pf {
+        padding: 26px 22px 24px !important;
+        border-radius: 14px !important;
+    }
+
+    #kc-header {
+        margin-bottom: 20px !important;
+    }
 }

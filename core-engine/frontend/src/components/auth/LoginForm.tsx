@@ -13,6 +13,30 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { LanguageToggle } from "@/components/i18n/LanguageToggle";
 import Link from "next/link";
 
+function ProteusMark() {
+  return (
+    <svg
+      width="30"
+      height="30"
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="shrink-0"
+      aria-hidden="true"
+    >
+      <rect width="32" height="32" rx="9" fill="#2563EB" />
+      <path
+        d="M9 10.5L16 6.5L23 10.5V18.5L16 22.5L9 18.5V10.5Z"
+        stroke="white"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <circle cx="16" cy="14.5" r="2.5" fill="white" />
+      <path d="M16 22.5V26" stroke="white" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export const LoginForm: React.FC = () => {
   const searchParams = useSearchParams();
   const error = searchParams.get("error");
@@ -44,19 +68,29 @@ export const LoginForm: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-paper text-ink">
+    <div className="min-h-screen flex flex-col bg-paper text-ink relative overflow-hidden">
+      {/* Subtle architectural blueprint grid backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.08)_1px,transparent_1px)] bg-[size:36px_36px]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(60%_70%_at_50%_0%,rgba(37,99,235,0.09),transparent)]"
+      />
+
       {/* Header */}
-      <header className="h-16 flex items-center justify-between px-6 border-b border-line bg-paper-raised">
+      <header className="relative z-10 h-16 flex items-center justify-between px-6 border-b border-line bg-paper-raised/90 backdrop-blur-sm">
         <Link href="/" className="flex items-center gap-2.5">
-          <div
-            className="w-7 h-7 rounded-lg flex items-center justify-center font-heading font-bold text-white text-xs"
-            style={{ background: "var(--accent-solid)" }}
-          >
-            P
+          <ProteusMark />
+          <div className="flex flex-col leading-none">
+            <span className="font-heading text-base font-bold tracking-tight text-ink">
+              Proteus <span className="text-accent">OS</span>
+            </span>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-dim mt-0.5">
+              Enterprise Portal
+            </span>
           </div>
-          <span className="font-heading text-base font-bold tracking-tight text-ink">
-            Proteus <span className="text-accent">OS</span>
-          </span>
         </Link>
         <div className="flex items-center gap-2">
           <LanguageToggle />
@@ -65,15 +99,21 @@ export const LoginForm: React.FC = () => {
       </header>
 
       {/* Centered Enterprise SSO Card */}
-      <main className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-[420px]">
-          <div className="card p-8 sm:p-9">
-            <div className="mb-7">
-              <div
-                className="w-10 h-10 rounded-lg flex items-center justify-center mb-5 border border-line"
-                style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
-              >
-                <Lock className="w-5 h-5" />
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-[432px]">
+          <div className="card p-8 sm:p-9 border-t-[3px] border-t-accent shadow-[var(--shadow-elevated)]">
+            <div className="mb-7 pb-5 border-b border-line">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center border border-line"
+                  style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                >
+                  <Lock className="w-5 h-5" />
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider border border-line bg-paper-subtle text-muted">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  OIDC PKCE • SSO
+                </span>
               </div>
               <h1 className="text-2xl font-heading font-bold tracking-tight text-ink">
                 {t("auth.welcome")}
@@ -103,7 +143,7 @@ export const LoginForm: React.FC = () => {
                 type="button"
                 onClick={handleLogin}
                 disabled={isLoading}
-                className="btn-accent btn-lg w-full justify-between group"
+                className="btn-accent btn-lg w-full h-11 justify-between group"
               >
                 <span className="flex items-center gap-2.5">
                   <ShieldCheck className="w-4 h-4" />
@@ -123,11 +163,15 @@ export const LoginForm: React.FC = () => {
 
             <div className="mt-7 pt-5 border-t border-line text-center text-sm text-muted">
               Chưa có không gian tổ chức?{" "}
-              <Link href="/signup" className="font-medium text-accent hover:underline">
+              <Link href="/signup" className="font-semibold text-accent hover:underline">
                 {t("nav.signup")}
               </Link>
             </div>
           </div>
+
+          <p className="mt-5 text-center text-xs text-dim tracking-wide">
+            Protected by Proteus Identity • OAuth 2.0 / OIDC PKCE
+          </p>
         </div>
       </main>
     </div>
