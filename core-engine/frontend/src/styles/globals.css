@@ -15,7 +15,7 @@
    ═══════════════════════════════════════════════════════════ */
 
 @layer base {
-  /* ===== LIGHT MODE (Default — Daylight Enterprise Workspace) ===== */
+  /* ===== LIGHT MODE (Default — Warm Alabaster Workspace) ===== */
   :root {
     /* === Typography Variables === */
     --font-inter:     'Inter';
@@ -23,29 +23,29 @@
     --font-jetbrains: 'JetBrains Mono';
 
     /* === Surfaces === */
-    --paper:        #F8FAFC;
+    --paper:        #F4F3EF;
     --paper-raised: #FFFFFF;
-    --paper-subtle: #F1F5F9;
+    --paper-subtle: #ECEAE4;
     --paper-white:  #FFFFFF;
 
     /* === Ink / Typography === */
-    --ink:      #0F172A;
-    --ink-soft: #334155;
-    --muted:    #475569;
-    --dim:      #64748B;
-    --ghost:    #94A3B8;
+    --ink:      #111827;
+    --ink-soft: #374151;
+    --muted:    #52525B;
+    --dim:      #71717A;
+    --ghost:    #9CA3AF;
 
-    /* === Brand Accent — Corporate Cobalt Blue (WCAG AA 5.85:1 on white) === */
-    --accent:       #0369A1;
-    --accent-solid: #0369A1;
-    --accent-hover: #075985;
-    --accent-soft:  rgba(3, 105, 161, 0.08);
-    --accent-glow:  rgba(3, 105, 161, 0.18);
+    /* === Brand Accent — Executive Cobalt === */
+    --accent:       #2563EB;
+    --accent-solid: #2563EB;
+    --accent-hover: #1D4ED8;
+    --accent-soft:  rgba(37, 99, 235, 0.09);
+    --accent-glow:  rgba(37, 99, 235, 0.22);
 
     /* === Hairline Borders === */
-    --line:       #E2E8F0;
-    --line-hi:    #CBD5E1;
-    --line-focus: rgba(3, 105, 161, 0.45);
+    --line:       #E4E2DA;
+    --line-hi:    #D1CEC3;
+    --line-focus: rgba(37, 99, 235, 0.45);
 
     /* === Dark Plate (Code / Provisioning Console) === */
     --plate:        #0F172A;
@@ -53,40 +53,40 @@
     --plate-border: #334155;
 
     /* === Semantic Status === */
-    --cyan:    #0369A1;
-    --emerald: #047857;
-    --amber:   #B45309;
-    --rose:    #BE123C;
-    --violet:  #5B21B6;
+    --cyan:    #0284C7;
+    --emerald: #059669;
+    --amber:   #D97706;
+    --rose:    #E11D48;
+    --violet:  #6D28D9;
 
     /* === Semantic Fills === */
-    --cyan-fill:    rgba(3, 105, 161, 0.09);
-    --emerald-fill: rgba(4, 120, 87, 0.09);
-    --amber-fill:   rgba(180, 83, 9, 0.09);
-    --rose-fill:    rgba(190, 18, 60, 0.08);
-    --violet-fill:  rgba(91, 33, 182, 0.08);
+    --cyan-fill:    rgba(2, 132, 199, 0.09);
+    --emerald-fill: rgba(5, 150, 105, 0.09);
+    --amber-fill:   rgba(217, 119, 6, 0.09);
+    --rose-fill:    rgba(225, 29, 72, 0.08);
+    --violet-fill:  rgba(109, 40, 217, 0.08);
 
     /* === RGB Channels (for Tailwind alpha modifiers /10, /20, /50...) === */
-    --paper-rgb:        248 250 252;
+    --paper-rgb:        244 243 239;
     --paper-raised-rgb: 255 255 255;
-    --paper-subtle-rgb: 241 245 249;
+    --paper-subtle-rgb: 236 234 228;
     --paper-white-rgb:  255 255 255;
-    --ink-rgb:          15 23 42;
-    --ink-soft-rgb:     51 65 85;
-    --muted-rgb:        71 85 105;
-    --dim-rgb:          100 116 139;
-    --ghost-rgb:        148 163 184;
-    --accent-rgb:       3 105 161;
-    --accent-solid-rgb: 3 105 161;
-    --accent-hover-rgb: 7 89 133;
-    --line-rgb:         226 232 240;
-    --line-hi-rgb:      203 213 225;
-    --hover-rgb:        241 245 249;
-    --cyan-rgb:         3 105 161;
-    --emerald-rgb:      4 120 87;
-    --amber-rgb:        180 83 9;
-    --rose-rgb:         190 18 60;
-    --violet-rgb:       91 33 182;
+    --ink-rgb:          17 24 39;
+    --ink-soft-rgb:     55 65 81;
+    --muted-rgb:        82 82 91;
+    --dim-rgb:          113 113 122;
+    --ghost-rgb:        156 163 175;
+    --accent-rgb:       37 99 235;
+    --accent-solid-rgb: 37 99 235;
+    --accent-hover-rgb: 29 78 216;
+    --line-rgb:         228 226 218;
+    --line-hi-rgb:      209 206 195;
+    --hover-rgb:        236 234 228;
+    --cyan-rgb:         2 132 199;
+    --emerald-rgb:      5 150 105;
+    --amber-rgb:        217 119 6;
+    --rose-rgb:         225 29 72;
+    --violet-rgb:       109 40 217;
 
     /* === Layout Spacing === */
     --bento-gap:     16px;
@@ -96,54 +96,54 @@
     /* === Easing === */
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
-    /* === Restrained Elevation Shadows === */
-    --shadow-card:       0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 1px rgba(15, 23, 42, 0.02);
-    --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
-    --shadow-elevated:   0 10px 28px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
-    --shadow-modal:      0 24px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+    /* === Layered Architectural Shadows === */
+    --shadow-card:       0 1px 2px rgba(17, 24, 39, 0.04), 0 2px 6px rgba(17, 24, 39, 0.03);
+    --shadow-card-hover: 0 8px 20px rgba(17, 24, 39, 0.08), 0 2px 6px rgba(17, 24, 39, 0.04);
+    --shadow-elevated:   0 14px 34px rgba(15, 23, 42, 0.14), 0 4px 10px rgba(15, 23, 42, 0.06);
+    --shadow-modal:      0 24px 48px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.08);
   }
 
-  /* ===== DARK MODE (Executive Carbon Slate) ===== */
+  /* ===== DARK MODE (Deep Carbon Slate) ===== */
   html.dark {
-    --paper:        #0B1120;
+    --paper:        #090D16;
     --paper-raised: #0F172A;
     --paper-subtle: #1E293B;
-    --paper-white:  #131C31;
+    --paper-white:  #111827;
 
-    --ink:      #F1F5F9;
-    --ink-soft: #CBD5E1;
+    --ink:      #F8FAFC;
+    --ink-soft: #E2E8F0;
     --muted:    #94A3B8;
     --dim:      #64748B;
     --ghost:    #475569;
 
-    --accent:       #38BDF8;
-    --accent-solid: #0284C7;
-    --accent-hover: #0369A1;
-    --accent-soft:  rgba(56, 189, 248, 0.12);
-    --accent-glow:  rgba(56, 189, 248, 0.22);
+    --accent:       #60A5FA;
+    --accent-solid: #2563EB;
+    --accent-hover: #1D4ED8;
+    --accent-soft:  rgba(96, 165, 250, 0.14);
+    --accent-glow:  rgba(37, 99, 235, 0.32);
 
-    --line:       #1E293B;
+    --line:       #1F2937;
     --line-hi:    #334155;
-    --line-focus: rgba(56, 189, 248, 0.45);
+    --line-focus: rgba(96, 165, 250, 0.45);
 
-    --plate:        #060A14;
+    --plate:        #05080F;
     --plate-soft:   #0F172A;
-    --plate-border: #1E293B;
+    --plate-border: #1F2937;
 
     /* === RGB Channels (dark) === */
-    --paper-rgb:        11 17 32;
+    --paper-rgb:        9 13 22;
     --paper-raised-rgb: 15 23 42;
     --paper-subtle-rgb: 30 41 59;
-    --paper-white-rgb:  19 28 49;
-    --ink-rgb:          241 245 249;
-    --ink-soft-rgb:     203 213 225;
+    --paper-white-rgb:  17 24 39;
+    --ink-rgb:          248 250 252;
+    --ink-soft-rgb:     226 232 240;
     --muted-rgb:        148 163 184;
     --dim-rgb:          100 116 139;
     --ghost-rgb:        71 85 105;
-    --accent-rgb:       56 189 248;
-    --accent-solid-rgb: 2 132 199;
-    --accent-hover-rgb: 3 105 161;
-    --line-rgb:         30 41 59;
+    --accent-rgb:       96 165 250;
+    --accent-solid-rgb: 37 99 235;
+    --accent-hover-rgb: 29 78 216;
+    --line-rgb:         31 41 55;
     --line-hi-rgb:      51 65 85;
     --hover-rgb:        30 41 59;
 
@@ -154,16 +154,16 @@
     --rose:    #FB7185;  --rose-rgb:    251 113 133;
     --violet:  #A78BFA;  --violet-rgb:  167 139 250;
 
-    --cyan-fill:    rgba(56, 189, 248, 0.12);
-    --emerald-fill: rgba(52, 211, 153, 0.12);
-    --amber-fill:   rgba(251, 191, 36, 0.12);
-    --rose-fill:    rgba(251, 113, 133, 0.12);
-    --violet-fill:  rgba(167, 139, 250, 0.12);
+    --cyan-fill:    rgba(56, 189, 248, 0.14);
+    --emerald-fill: rgba(52, 211, 153, 0.14);
+    --amber-fill:   rgba(251, 191, 36, 0.14);
+    --rose-fill:    rgba(251, 113, 133, 0.14);
+    --violet-fill:  rgba(167, 139, 250, 0.14);
 
-    --shadow-card:       0 1px 2px rgba(0, 0, 0, 0.3);
-    --shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.4);
-    --shadow-elevated:   0 14px 32px rgba(0, 0, 0, 0.45);
-    --shadow-modal:      0 28px 60px rgba(0, 0, 0, 0.6);
+    --shadow-card:       0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+    --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-elevated:   0 16px 36px rgba(0, 0, 0, 0.55);
+    --shadow-modal:      0 28px 60px rgba(0, 0, 0, 0.65);
   }
 
   /* ===== BASE RESET ===== */
@@ -214,7 +214,7 @@
     flex-direction: column;
     background: var(--paper-white);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 16px;
     box-shadow: var(--shadow-card);
     transition: border-color 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
   }
@@ -226,33 +226,40 @@
     flex-direction: column;
     background: var(--paper-white);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 16px;
     box-shadow: var(--shadow-card);
     transition: border-color 0.18s var(--ease-out),
                 box-shadow 0.18s var(--ease-out),
+                transform 0.18s var(--ease-out),
                 background-color 0.18s var(--ease-out);
   }
   .card-interactive:hover {
     border-color: var(--line-hi);
     box-shadow: var(--shadow-card-hover);
+    transform: translateY(-1px);
   }
 
   /* ===== BUTTONS ===== */
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2;
-    padding: 0.5rem 1rem;
-    border-radius: 8px;
+    padding: 0.55rem 1.05rem;
+    border-radius: 10px;
     font-size: 0.8125rem;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.25;
     background: var(--ink);
     color: var(--paper-white);
     border: 1px solid transparent;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
   }
   .btn-primary:hover:not(:disabled) {
     background: #1E293B;
+  }
+  .btn-primary:active:not(:disabled),
+  .btn-accent:active:not(:disabled),
+  .btn-ghost:active:not(:disabled) {
+    transform: scale(0.985);
   }
   html.dark .btn-primary {
     background: #F1F5F9;
@@ -264,8 +271,8 @@
 
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2;
-    padding: 0.5rem 1rem;
-    border-radius: 8px;
+    padding: 0.55rem 1.05rem;
+    border-radius: 10px;
     font-size: 0.8125rem;
     font-weight: 500;
     line-height: 1.25;
@@ -273,7 +280,7 @@
     color: var(--ink-soft);
     border: 1px solid var(--line-hi);
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
   }
   .btn-ghost:hover:not(:disabled) {
     color: var(--ink);
@@ -283,20 +290,21 @@
 
   .btn-accent {
     @apply inline-flex items-center justify-center gap-2;
-    padding: 0.5rem 1rem;
-    border-radius: 8px;
+    padding: 0.55rem 1.05rem;
+    border-radius: 10px;
     font-size: 0.8125rem;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.25;
     background: var(--accent-solid);
     color: #FFFFFF;
     border: 1px solid transparent;
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25);
     cursor: pointer;
-    transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
   }
   .btn-accent:hover:not(:disabled) {
     background: var(--accent-hover);
-    box-shadow: 0 2px 8px var(--accent-glow);
+    box-shadow: 0 4px 12px var(--accent-glow);
   }
 
   .btn-lg {
@@ -510,6 +518,34 @@
   .nav-item--active:hover {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+
+  /* ===== OBSIDIAN COMMAND RAIL (Sidebar Dark Anchor) ===== */
+  .sidebar-rail {
+    background: #0F172A;
+    color: #CBD5E1;
+    border-right: 1px solid rgba(148, 163, 184, 0.12);
+  }
+  .sidebar-nav-item {
+    @apply flex items-center gap-2.5 rounded-xl text-[13.5px] transition-all duration-150 relative;
+    color: #94A3B8;
+    font-weight: 500;
+    border: 1px solid transparent;
+  }
+  .sidebar-nav-item:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #F8FAFC;
+  }
+  .sidebar-nav-item--active {
+    background: rgba(37, 99, 235, 0.18);
+    color: #FFFFFF;
+    font-weight: 600;
+    border-color: rgba(96, 165, 250, 0.25);
+    box-shadow: inset 3px 0 0 #3B82F6;
+  }
+  .sidebar-nav-item--active:hover {
+    background: rgba(37, 99, 235, 0.24);
+    color: #FFFFFF;
   }
 
   .icon-btn {

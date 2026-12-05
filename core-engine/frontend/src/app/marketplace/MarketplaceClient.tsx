@@ -234,12 +234,11 @@ export const MarketplaceClient: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             {!isLoading && (
-              <div className="flex items-center gap-3 text-xs text-muted tabular-nums">
-                <span>
+              <div className="flex items-center gap-2 text-xs tabular-nums">
+                <span className="px-2.5 py-1 rounded-lg bg-paper-subtle border border-line text-muted">
                   <strong className="text-ink font-semibold">{installedPlugins.length}</strong> đã cài
                 </span>
-                <span className="text-ghost">/</span>
-                <span>
+                <span className="px-2.5 py-1 rounded-lg bg-paper-subtle border border-line text-muted">
                   <strong className="text-ink font-semibold">{allPlugins.length}</strong> tổng phân hệ
                 </span>
               </div>

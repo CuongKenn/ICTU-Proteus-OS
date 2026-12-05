@@ -12,6 +12,7 @@ import {
   type PluginProcessResponse,
   type ProcessEntitySpec,
 } from "@/lib/pokaYoke";
+import { getPluginDisplayName } from "@/lib/pluginMeta";
 
 interface PokaYokeGuideBarProps {
   pluginCode: string;
@@ -66,25 +67,25 @@ export const PokaYokeGuideBar: React.FC<PokaYokeGuideBarProps> = ({ pluginCode }
   return (
     <div
       data-testid="poka-yoke-guide-bar"
-      className="border-b border-line bg-panel px-4 py-2 text-xs text-ink"
+      className="border-b border-line bg-paper-white px-4 md:px-6 py-2.5 text-xs text-ink"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 rounded-md bg-success/10 px-2 py-0.5 font-medium text-success border border-success/25">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-0.5 font-semibold text-success border border-success/25">
             <ShieldCheck className="w-3.5 h-3.5" />
             Poka-Yoke Active
           </span>
           <span className="text-muted truncate">
             {spec.process.entities.length} quy trình kiểm soát trạng thái &amp;{" "}
-            {slaRules.length} cam kết SLA đang bảo vệ phân hệ{" "}
-            <strong className="font-mono text-ink">{spec.plugin}</strong>
+            {slaRules.length} cam kết SLA đang bảo vệ{" "}
+            <strong className="font-semibold text-ink">{getPluginDisplayName(spec.plugin)}</strong>
           </span>
         </div>
 
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
-          className="inline-flex items-center gap-1 rounded-md border border-line bg-paper px-2.5 py-1 font-medium text-ink hover:border-line-hi cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line-hi bg-paper-subtle/60 px-3 py-1 font-medium text-ink hover:bg-paper-subtle cursor-pointer transition-colors"
         >
           <span>{expanded ? "Thu gọn quy tắc" : "Xem quy tắc & trường bắt buộc (*)"}</span>
           {expanded ? (

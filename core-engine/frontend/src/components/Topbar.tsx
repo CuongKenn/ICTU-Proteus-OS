@@ -56,7 +56,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
     .toUpperCase();
 
   return (
-    <header className="h-14 flex items-center justify-between px-4 md:px-6 shrink-0 bg-paper-raised border-b border-line">
+    <header className="h-14 flex items-center justify-between px-4 md:px-6 shrink-0 bg-paper-white/90 backdrop-blur-md border-b border-line">
       {/* Left: Mobile drawer button + Clean Enterprise Breadcrumb */}
       <div className="flex items-center gap-2 min-w-0">
         {onOpenMobileMenu && (
