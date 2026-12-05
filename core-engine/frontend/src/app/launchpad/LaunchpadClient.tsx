@@ -117,7 +117,7 @@ export function LaunchpadClient() {
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-slate-200 mb-3">
               <Calendar className="w-3.5 h-3.5 text-blue-400" />
               <span>
-                {new Date().toLocaleDateString("vi-VN", {
+                {new Date().toLocaleDateString(lang === "en" ? "en-US" : "vi-VN", {
                   weekday: "long",
                   year: "numeric",
                   month: "long",
