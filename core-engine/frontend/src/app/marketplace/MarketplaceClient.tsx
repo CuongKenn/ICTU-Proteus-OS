@@ -22,8 +22,14 @@ const CATEGORIES = ["HR", "CRM", "Finance", "IT", "Operations", "Utilities", "An
 
 export const MarketplaceClient: React.FC = () => {
   useSession();
-  const { hasPermission } = useRBAC();
+  const { hasPermission, canAccessPlugin, canManagePlugin } = useRBAC();
   const canInstall = hasPermission("plugins:install");
+
+  const canManageForPlugin = (plugin: PluginData) =>
+    typeof canManagePlugin === "function" ? canManagePlugin(plugin) : canInstall;
+
+  const canOpenForPlugin = (plugin: PluginData) =>
+    typeof canAccessPlugin === "function" ? canAccessPlugin(plugin) : true;
 
   const {
     plugins: installedPlugins,
@@ -151,34 +157,30 @@ export const MarketplaceClient: React.FC = () => {
   const isLoading = isLoadingAvailable || isLoadingInstalled;
 
   const handleInstallClick = (id: string) => {
-    if (!canInstall) return;
     const found = allPlugins.find((p) => p.data.id === id);
-    if (found) {
-      setPreviewPlugin(found.data);
-      setPreviewCredSchema(found.credSchema);
-      setIsInstallPreviewOpen(true);
-    }
+    if (!found || !canManageForPlugin(found.data)) return;
+    setPreviewPlugin(found.data);
+    setPreviewCredSchema(found.credSchema);
+    setIsInstallPreviewOpen(true);
   };
 
   const handleConfirmInstall = async (credentials: CredentialInput[]) => {
-    if (previewPlugin && canInstall) {
+    if (previewPlugin && canManageForPlugin(previewPlugin)) {
       setIsInstallPreviewOpen(false);
       await installPlugin(previewPlugin.id || "", credentials);
     }
   };
 
   const handleUninstallClick = (id: string) => {
-    if (!canInstall) return;
     const plugin = allPlugins.find((p) => p.data.id === id)?.data;
-    if (plugin) {
-      setUninstallPluginData({ id: plugin.id || "", name: plugin.codeName || plugin.name });
-      setIsUninstallConfirmOpen(true);
-    }
+    if (!plugin || !canManageForPlugin(plugin)) return;
+    setUninstallPluginData({ id: plugin.id || "", name: plugin.codeName || plugin.name });
+    setIsUninstallConfirmOpen(true);
   };
 
   const handleOpenClick = (id: string) => {
     const plugin = allPlugins.find((p) => p.data.id === id)?.data;
-    if (plugin) {
+    if (plugin && canOpenForPlugin(plugin)) {
       window.location.href = `/plugins/${plugin.codeName || plugin.id}`;
     }
   };
@@ -188,6 +190,8 @@ export const MarketplaceClient: React.FC = () => {
   };
 
   const handleEnableClick = async (id: string) => {
+    const plugin = allPlugins.find((p) => p.data.id === id)?.data;
+    if (!plugin || !canManageForPlugin(plugin)) return;
     try {
       await enable(id);
       refetchInstalled();
@@ -197,6 +201,8 @@ export const MarketplaceClient: React.FC = () => {
   };
 
   const handleUpdateClick = async (id: string) => {
+    const plugin = allPlugins.find((p) => p.data.id === id)?.data;
+    if (!plugin || !canManageForPlugin(plugin)) return;
     try {
       await upgrade(id);
       refetchInstalled();
@@ -346,7 +352,8 @@ export const MarketplaceClient: React.FC = () => {
                   plugin={data}
                   status={currentStatus as PluginStatus}
                   installProgress={installingId === data.id ? installProgress : 0}
-                  canInstall={canInstall}
+                  canInstall={canManageForPlugin(data)}
+                  canOpen={canOpenForPlugin(data)}
                   onInstall={handleInstallClick}
                   onUninstall={handleUninstallClick}
                   onOpen={handleOpenClick}

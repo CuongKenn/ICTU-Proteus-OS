@@ -17,6 +17,29 @@ const ADMIN_ROLES = new Set([
   'SYSTEM_ADMIN',
 ]);
 
+export interface PluginAccessTarget {
+  code_name?: string;
+  codeName?: string;
+  roles?: string[];
+  requiredRoles?: string[];
+}
+
+export function pluginPermissionPrefixes(codeName: string): string[] {
+  const stem = (codeName || '').replace(/-module$/, '');
+  const parts = stem.split('-').filter(Boolean);
+  const candidates: string[] = [];
+  if (parts.length > 0) candidates.push(parts[0]);
+  if (parts.length >= 2) {
+    candidates.push(`${parts[0]}_${parts[1]}`);
+    candidates.push(`${parts[0]}-${parts[1]}`);
+  }
+  if (stem) {
+    candidates.push(stem.replace(/-/g, '_'));
+    candidates.push(stem);
+  }
+  return Array.from(new Set(candidates.filter(Boolean)));
+}
+
 /**
  * Hook custom để kiểm tra Role và Permission (RBAC) trên Frontend.
  */
@@ -155,11 +178,49 @@ export const useRBAC = () => {
     [permissions]
   );
 
+  const isAdmin = Boolean(
+    user?.roles?.some((r) => ADMIN_ROLES.has(r) || ADMIN_ROLES.has(r.toLowerCase())) ||
+      permissions.includes('*') ||
+      permissions.includes('*:*') ||
+      permissions.includes('*.*')
+  );
+
+  const canAccessPlugin = useCallback(
+    (plugin: PluginAccessTarget) => {
+      if (isAdmin) return true;
+      const userRolesLower = new Set(
+        (user?.roles || []).map((r) => String(r).trim().toLowerCase()).filter(Boolean)
+      );
+      const reqRoles = plugin.roles || plugin.requiredRoles || [];
+      if (reqRoles.some((r) => userRolesLower.has(String(r).trim().toLowerCase()))) {
+        return true;
+      }
+      const code = plugin.code_name || plugin.codeName || '';
+      const prefixes = pluginPermissionPrefixes(code);
+      if (prefixes.length === 0) return false;
+      return permissions.some((perm) =>
+        prefixes.some((pfx) => perm.startsWith(`${pfx}:`) || perm.startsWith(`${pfx}.`))
+      );
+    },
+    [isAdmin, user, permissions]
+  );
+
+  const canManagePlugin = useCallback(
+    (plugin: PluginAccessTarget) => {
+      if (isAdmin) return true;
+      return hasPermission('plugins:install') && canAccessPlugin(plugin);
+    },
+    [isAdmin, hasPermission, canAccessPlugin]
+  );
+
   return {
     roles: user?.roles || [],
     permissions,
+    isAdmin,
     hasRole,
     hasPermission,
+    canAccessPlugin,
+    canManagePlugin,
     isLoading,
   };
 };

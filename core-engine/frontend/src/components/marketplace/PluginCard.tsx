@@ -56,6 +56,7 @@ export interface PluginCardProps {
   status: PluginStatus;
   installProgress?: number;
   canInstall?: boolean;
+  canOpen?: boolean;
   onInstall?: (id: string) => void;
   onUpdate?: (id: string) => void;
   onOpen?: (id: string) => void;
@@ -71,6 +72,7 @@ export const PluginCard: React.FC<PluginCardProps> = ({
   status,
   installProgress = 0,
   canInstall = false,
+  canOpen = true,
   onInstall,
   onUpdate,
   onOpen,
@@ -225,6 +227,7 @@ export const PluginCard: React.FC<PluginCardProps> = ({
             <Button
               onClick={() => canInstall && onInstall?.(plugin.id)}
               disabled={!canInstall}
+              title={!canInstall ? "Bạn không có vai trò/quyền cài đặt phân hệ này" : undefined}
               className="flex-1"
             >
               {!canInstall ? <Lock className="w-4 h-4" /> : <Download className="w-4 h-4" />}
@@ -274,8 +277,13 @@ export const PluginCard: React.FC<PluginCardProps> = ({
         {status === "active" && (
           <div className="flex items-center justify-between w-full gap-2">
             <div className="flex items-center gap-2">
-              <Button variant="ghost" onClick={() => onOpen?.(plugin.id)}>
-                <ExternalLink className="w-3.5 h-3.5" />
+              <Button
+                variant="ghost"
+                onClick={() => canOpen && onOpen?.(plugin.id)}
+                disabled={!canOpen}
+                title={!canOpen ? "Bạn chưa có vai trò truy cập phân hệ này" : undefined}
+              >
+                {!canOpen ? <Lock className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
                 Mở
               </Button>
               {isStudioPlugin && canInstall && plugin.codeName && onEditStudio && (
@@ -297,18 +305,26 @@ export const PluginCard: React.FC<PluginCardProps> = ({
 
         {status === "update_available" && (
           <Button
-            onClick={() => onUpdate?.(plugin.id)}
+            onClick={() => canInstall && onUpdate?.(plugin.id)}
+            disabled={!canInstall}
+            title={!canInstall ? "Bạn không có vai trò/quyền cập nhật phân hệ này" : undefined}
             className="btn-accent w-full"
             style={{ background: "var(--amber)" }}
           >
-            <ArrowUpCircle className="w-4 h-4" /> Cập nhật
+            {!canInstall ? <Lock className="w-4 h-4" /> : <ArrowUpCircle className="w-4 h-4" />} Cập nhật
           </Button>
         )}
 
         {status === "failed" && (
           <div className="flex items-center justify-between w-full gap-2">
             <div className="flex items-center gap-2">
-              <Button variant="danger" onClick={() => onRetry?.(plugin.id)}>
+              <Button
+                variant="danger"
+                onClick={() => canInstall && onRetry?.(plugin.id)}
+                disabled={!canInstall}
+                title={!canInstall ? "Bạn không có vai trò/quyền thử lại phân hệ này" : undefined}
+              >
+                {!canInstall && <Lock className="w-3.5 h-3.5" />}
                 Thử lại
               </Button>
               {renderUninstallButton()}
@@ -320,7 +336,13 @@ export const PluginCard: React.FC<PluginCardProps> = ({
         {status === "disabled" && (
           <div className="flex items-center justify-between w-full gap-2">
             <div className="flex items-center gap-2">
-              <Button variant="ghost" onClick={() => onEnable?.(plugin.id)}>
+              <Button
+                variant="ghost"
+                onClick={() => canInstall && onEnable?.(plugin.id)}
+                disabled={!canInstall}
+                title={!canInstall ? "Bạn không có vai trò/quyền bật phân hệ này" : undefined}
+              >
+                {!canInstall && <Lock className="w-3.5 h-3.5" />}
                 Bật
               </Button>
               {renderUninstallButton()}

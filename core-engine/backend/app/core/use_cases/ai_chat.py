@@ -144,6 +144,16 @@ def _append_sources(text: str, citations: list[dict[str, Any]]) -> str:
     return f"{text}\n\nNguồn:\n" + "\n".join(lines)
 
 
+def _format_failed_reply(last: dict[str, Any], outcomes_count: int) -> str:
+    """Định dạng thông báo lỗi gọn, thân thiện khi step thất bại hoặc bị từ chối quyền."""
+    msg = str(last.get("message") or "").strip()
+    if msg.startswith(("Bạn chưa có quyền", "Bạn hiện chỉ có quyền")):
+        return f"🔒 {msg}"
+    if outcomes_count <= 1 or msg.startswith("Phân hệ "):
+        return f"⚠️ {msg}" if msg else "⚠️ Không thể thực hiện yêu cầu lúc này."
+    return f"⚠️ Không thể hoàn tất bước {last.get('index', 1)}: {msg}"
+
+
 def _format_step_data(step_result: Any) -> str | None:
     """Render gọn dữ liệu của 1 step read để UI hiển thị.
 
@@ -1004,10 +1014,7 @@ class AIChatUseCase:
             )
             overall = AICommandStatus.PENDING_APPROVAL
         else:
-            summary = (
-                f"❌ Dừng ở bước {last['index']} "
-                f"(`{last['action']}`): {last['message']}"
-            )
+            summary = _format_failed_reply(last, len(outcomes))
             overall = AICommandStatus.FAILED
         result: dict[str, Any] = {"plan_total": total_hint, "steps": outcomes}
         if thoughts:
@@ -1070,10 +1077,7 @@ class AIChatUseCase:
             )
             overall = AICommandStatus.PENDING_APPROVAL
         else:
-            summary = (
-                f"❌ Dừng ở bước {last['index']}/{total} "
-                f"(`{last['action']}`): {last['message']}\n" + "\n".join(lines)
-            )
+            summary = _format_failed_reply(last, len(outcomes))
             overall = AICommandStatus.FAILED
         return overall, summary, {"plan_total": total, "steps": outcomes}
 

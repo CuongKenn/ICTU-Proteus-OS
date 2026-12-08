@@ -150,3 +150,67 @@ async def test_endpoint_queues_install_with_task_id_when_not_installed(override_
     kwargs = bg.call_args.kwargs
     assert str(kwargs["install_task_id"]) == body["task_id"]
     assert kwargs["plugin_id"] == PLUGIN_ID
+
+
+@pytest.mark.asyncio
+async def test_non_admin_with_plugins_install_cannot_install_unrelated_plugin():
+    """User không mang role/quyền của plugin mục tiêu bị chặn 403 dù có plugins:install."""
+    user_id = uuid.uuid4()
+
+    async def _non_admin_ctx():
+        return TenantContext(
+            tenant_id=TENANT_ID,
+            user_id=user_id,
+            roles=["training_internal_manager"],
+        )
+
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = [
+        "plugins:install",
+        "training_internal:*:write",
+    ]
+
+    repo = _endpoint_repo(None)
+    repo.get_by_id.return_value = PluginEntity(
+        id=PLUGIN_ID,
+        code_name="hr-module",
+        display_name="HR Core",
+        version="1.0.0",
+        roles=["hr_manager", "hr_viewer"],
+    )
+
+    app.dependency_overrides[get_current_tenant_context] = _non_admin_ctx
+    app.dependency_overrides[get_role_repo] = lambda: role_repo
+    app.dependency_overrides[get_plugin_repo_write] = lambda: repo
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                f"/api/v1/plugins/{PLUGIN_ID}/install",
+                json={},
+                headers={"Authorization": "Bearer fake"},
+            )
+        assert resp.status_code == 403
+        assert "HR Core" in resp.json()["detail"]
+        repo.upsert_installation.assert_not_called()
+
+        # Khi user có role/quyền khớp với hr-module thì được phép cài (202)
+        role_repo.get_user_permissions.return_value = [
+            "plugins:install",
+            "hr:employees:write",
+        ]
+        with patch(
+            "app.entrypoints.routers.plugins._run_install_plugin_background",
+            new=AsyncMock(),
+        ):
+            async with AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
+                resp_ok = await client.post(
+                    f"/api/v1/plugins/{PLUGIN_ID}/install",
+                    json={},
+                    headers={"Authorization": "Bearer fake"},
+                )
+        assert resp_ok.status_code == 202
+    finally:
+        app.dependency_overrides.clear()

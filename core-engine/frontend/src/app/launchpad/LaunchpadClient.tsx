@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
+import { useRBAC } from "@/hooks/useRBAC";
 import { useLang } from "@/components/i18n/LanguageContext";
 import { SLAComplianceCard } from "@/components/sla/SLAComplianceCard";
 import { getPluginVisual } from "@/lib/pluginMeta";
@@ -29,8 +30,10 @@ const N8N_URL = process.env.NEXT_PUBLIC_N8N_URL || "http://workflow.proteus.loca
 
 export function LaunchpadClient() {
   const { data: session } = useSession();
-  const hasRole = useAuthStore((state) => state.hasRole);
+  const { hasRole } = useAuthStore();
+  const { isAdmin: rbacAdmin, canAccessPlugin } = useRBAC();
   const isAdmin =
+    Boolean(rbacAdmin) ||
     hasRole("tenant_admin") ||
     hasRole("superadmin") ||
     hasRole("system_admin") ||
@@ -93,8 +96,8 @@ export function LaunchpadClient() {
 
   const visiblePlugins = plugins.filter((p) => {
     if (isAdmin) return true;
-    if (!p.roles || p.roles.length === 0) return true;
-    return p.roles.some((r) => hasRole(r));
+    if (typeof canAccessPlugin === "function") return canAccessPlugin(p);
+    return Boolean(p.roles && p.roles.length > 0 && p.roles.some((r) => hasRole(r)));
   });
 
   const activePluginCount = visiblePlugins.filter((p) => p.status === "ACTIVE").length;

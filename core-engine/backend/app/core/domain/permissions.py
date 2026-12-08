@@ -67,3 +67,20 @@ def filter_plugin_permissions(
         ):
             matched.append(perm_str)
     return matched
+
+
+def can_access_plugin(
+    roles: list[str] | tuple[str, ...],
+    permissions: list[str],
+    plugin_code: str,
+    plugin_roles: list[str] | tuple[str, ...] | None = None,
+) -> bool:
+    """Kiểm tra user có vai trò/quyền gắn với plugin cụ thể hay không (fail-closed)."""
+    if has_admin_role(roles) or has_wildcard_permission(permissions):
+        return True
+    user_roles_lower = {str(r).strip().lower() for r in (roles or ()) if r}
+    for req_role in plugin_roles or ():
+        clean = str(req_role).strip().lower()
+        if clean and clean in user_roles_lower:
+            return True
+    return bool(filter_plugin_permissions(permissions, plugin_code))
