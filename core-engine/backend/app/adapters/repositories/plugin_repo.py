@@ -529,6 +529,7 @@ class SQLAlchemyPluginRepository(AbstractPluginRepository):
                 "long_description = EXCLUDED.long_description, "
                 "credentials_schema = EXCLUDED.credentials_schema, "
                 "homepage_url = EXCLUDED.homepage_url, "
+                "deleted_at = NULL, "
                 "updated_at = NOW()"
             ),
             {
@@ -549,6 +550,31 @@ class SQLAlchemyPluginRepository(AbstractPluginRepository):
                 "homepage_url": homepage_url,
             },
         )
+
+    async def count_active_installations(self, plugin_id: uuid.UUID) -> int:
+        """Đếm số tenant đang cài đặt hoặc đang cài/gỡ plugin này."""
+        result = await self._session.execute(
+            text(
+                "SELECT COUNT(*) FROM tenant_plugins "
+                "WHERE plugin_id = :plugin_id "
+                "AND status IN ('ACTIVE', 'INSTALLING', 'UPGRADING', 'UNINSTALLING')"
+            ),
+            {"plugin_id": plugin_id},
+        )
+        return int(result.scalar() or 0)
+
+    async def soft_delete_by_code_name(self, code_name: str) -> bool:
+        """Xóa mềm plugin không chính thức khỏi bảng plugins."""
+        result = await self._session.execute(
+            text(
+                "UPDATE plugins SET deleted_at = NOW(), updated_at = NOW() "
+                "WHERE code_name = :code_name "
+                "AND is_official = FALSE "
+                "AND deleted_at IS NULL"
+            ),
+            {"code_name": code_name},
+        )
+        return (result.rowcount or 0) > 0
 
     @staticmethod
     def _to_entity(row: dict[str, Any]) -> PluginEntity:

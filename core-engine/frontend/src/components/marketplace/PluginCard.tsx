@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Lock,
   ExternalLink,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -61,6 +62,8 @@ export interface PluginCardProps {
   onRetry?: (id: string) => void;
   onEnable?: (id: string) => void;
   onUninstall?: (id: string) => void;
+  onEditStudio?: (codeName: string) => void;
+  onDeleteStudio?: (plugin: PluginData) => void;
 }
 
 export const PluginCard: React.FC<PluginCardProps> = ({
@@ -74,12 +77,18 @@ export const PluginCard: React.FC<PluginCardProps> = ({
   onRetry,
   onEnable,
   onUninstall,
+  onEditStudio,
+  onDeleteStudio,
 }) => {
   const isDisabled = status === "disabled";
   const category = plugin.category || "Utilities";
   const developer = plugin.author || plugin.developer || "Proteus Core";
   const tags = plugin.tags ?? [];
   const [imgError, setImgError] = useState(false);
+  const isStudioPlugin =
+    !plugin.isOfficial &&
+    Boolean(plugin.codeName) &&
+    (tags.includes("ai-synthesized") || developer === "Proteus AI Studio");
 
   useEffect(() => {
     setImgError(false);
@@ -212,14 +221,38 @@ export const PluginCard: React.FC<PluginCardProps> = ({
       {/* Footer Actions */}
       <div className="mt-auto pt-3.5 border-t border-line flex items-center justify-between min-h-[2.5rem] gap-2">
         {status === "available" && (
-          <Button
-            onClick={() => canInstall && onInstall?.(plugin.id)}
-            disabled={!canInstall}
-            className="w-full"
-          >
-            {!canInstall ? <Lock className="w-4 h-4" /> : <Download className="w-4 h-4" />}
-            Nhận
-          </Button>
+          <div className="flex items-center w-full gap-2">
+            <Button
+              onClick={() => canInstall && onInstall?.(plugin.id)}
+              disabled={!canInstall}
+              className="flex-1"
+            >
+              {!canInstall ? <Lock className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+              Nhận
+            </Button>
+            {isStudioPlugin && canInstall && plugin.codeName && onEditStudio && (
+              <Button
+                variant="ghost"
+                onClick={() => onEditStudio(plugin.codeName as string)}
+                className="!px-2.5"
+                title="Chỉnh sửa trong AI Studio"
+                aria-label={`Chỉnh sửa ${plugin.name} trong AI Studio`}
+              >
+                <Pencil className="w-4 h-4" />
+              </Button>
+            )}
+            {isStudioPlugin && canInstall && onDeleteStudio && (
+              <Button
+                variant="ghost"
+                onClick={() => onDeleteStudio(plugin)}
+                className="!px-2.5 hover:!text-error hover:!border-error/40"
+                title="Xóa khỏi Marketplace"
+                aria-label={`Xóa ${plugin.name} khỏi Marketplace`}
+              >
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
         )}
 
         {(status === "installing" || status === "uninstalling" || status === "upgrading") && (
@@ -245,6 +278,17 @@ export const PluginCard: React.FC<PluginCardProps> = ({
                 <ExternalLink className="w-3.5 h-3.5" />
                 Mở
               </Button>
+              {isStudioPlugin && canInstall && plugin.codeName && onEditStudio && (
+                <Button
+                  variant="ghost"
+                  onClick={() => onEditStudio(plugin.codeName as string)}
+                  className="!px-2.5"
+                  title="Chỉnh sửa giao diện trong Studio"
+                  aria-label={`Chỉnh sửa ${plugin.name} trong Studio`}
+                >
+                  <Pencil className="w-4 h-4" />
+                </Button>
+              )}
               {renderUninstallButton()}
             </div>
             {statusBadge()}

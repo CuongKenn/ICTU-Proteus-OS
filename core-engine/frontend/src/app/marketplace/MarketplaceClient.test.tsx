@@ -18,6 +18,7 @@ vi.mock("@/hooks/useRBAC");
 describe("MarketplaceClient", () => {
   const mockInstallPlugin = vi.fn();
   const mockUninstallPlugin = vi.fn();
+  const mockDeleteStudioPlugin = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -59,6 +60,7 @@ describe("MarketplaceClient", () => {
       installStatus: null,
       installPlugin: mockInstallPlugin,
       uninstallPlugin: mockUninstallPlugin,
+      deleteStudioPlugin: mockDeleteStudioPlugin,
       closeProgress: vi.fn(),
     });
 
@@ -181,5 +183,85 @@ describe("MarketplaceClient", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(screen.getByText(/quan_items/)).toBeInTheDocument();
     expect(screen.getByText(/items-sync/)).toBeInTheDocument();
+  });
+
+  it("allows picking an enterprise preset and 1-click Publish & Install Now", async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "published",
+        code_name: "dao-tao-noi-bo-module",
+        display_name: "Đào tạo Nội bộ",
+        plugin_id: "studio-uuid-999",
+        workflows_count: 6,
+        message: "Published OK",
+      }),
+    });
+    global.fetch = fetchSpy;
+
+    render(<MarketplaceClient />);
+    fireEvent.click(screen.getByText("AI Plugin Studio"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Đào tạo Nội bộ" }));
+    expect(screen.getByDisplayValue("Đào tạo Nội bộ")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(/Chế độ sinh mẫu Offline tức thì/i));
+    fireEvent.click(screen.getByRole("button", { name: /Tổng hợp Blueprint Plugin/i }));
+
+    const reviewCheckbox = await screen.findByLabelText(/Xác nhận kiểm duyệt/i);
+    fireEvent.click(reviewCheckbox);
+
+    fireEvent.click(screen.getByRole("button", { name: /Xuất bản & Cài đặt ngay/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/proxy/v1/plugins/studio/publish",
+        expect.objectContaining({ method: "POST" })
+      );
+      expect(mockInstallPlugin).toHaveBeenCalledWith("studio-uuid-999", []);
+    });
+  });
+
+  it("opens confirm dialog and deletes uninstalled Studio plugin", async () => {
+    (useMarketplace as any).mockReturnValue({
+      plugins: [
+        {
+          id: "studio-1",
+          code_name: "kho-test-module",
+          display_name: "Kho Vật Tư Studio",
+          description: "Custom studio plugin",
+          version: "1.0.0",
+          author: "Proteus AI Studio",
+          is_official: false,
+          download_count: 0,
+          category: "Operations",
+          tags: ["kho", "ai-synthesized"],
+          credentials_schema: [],
+        },
+      ],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      installingId: null,
+      installProgress: 0,
+      installSteps: [],
+      installStatus: null,
+      installPlugin: mockInstallPlugin,
+      uninstallPlugin: mockUninstallPlugin,
+      deleteStudioPlugin: mockDeleteStudioPlugin,
+      closeProgress: vi.fn(),
+    });
+    mockDeleteStudioPlugin.mockResolvedValue({ message: "Deleted" });
+
+    render(<MarketplaceClient />);
+    fireEvent.click(screen.getByLabelText("Xóa Kho Vật Tư Studio khỏi Marketplace"));
+
+    expect(screen.getByText("Xóa phân hệ tùy chỉnh khỏi Marketplace")).toBeInTheDocument();
+    const confirmDeleteBtn = screen.getByRole("button", { name: "Xóa khỏi Marketplace" });
+    fireEvent.click(confirmDeleteBtn);
+
+    await waitFor(() => {
+      expect(mockDeleteStudioPlugin).toHaveBeenCalledWith("kho-test-module");
+    });
   });
 });

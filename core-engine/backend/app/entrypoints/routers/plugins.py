@@ -1331,11 +1331,13 @@ async def studio_synthesize_plugin(
             "code_name": plugin_name,
             "display_name": str(blueprint.get("display_name") or plugin_name),
             "description": str(blueprint.get("description") or ""),
+            "category": str(blueprint.get("category") or "Operations"),
             "status": "pending_review",
             "source_mode": str(blueprint.get("source_mode") or "backend_ai"),
             "manifest_yaml": str(blueprint.get("manifest_yaml") or ""),
             "seed_sql": str(blueprint.get("seed_sql") or ""),
             "ui_schema": blueprint.get("ui_schema") or {},
+            "seed_rows": blueprint.get("seed_rows") or {},
             "workflows_preview": blueprint.get("workflows_preview") or [],
         }
     except ValueError as e:
@@ -1396,6 +1398,83 @@ async def publish_studio_plugin_endpoint(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Không thể xuất bản plugin lên Marketplace.",
+        ) from None
+
+
+@router.get(
+    "/studio/{code_name}/draft",
+    status_code=status.HTTP_200_OK,
+    summary="Tải cấu trúc Studio Plugin hiện có để chỉnh sửa lại",
+)
+async def get_studio_plugin_draft_endpoint(
+    code_name: str,
+    ctx: TenantContext = Depends(require_permission("plugins.install")),
+) -> dict[str, Any]:
+    """Đọc manifest, seed_sql và ui_schema của Studio runtime plugin để sửa trên UI Designer."""
+    from app.ai.studio_blueprint import load_studio_plugin_draft
+
+    _ = ctx
+    try:
+        return load_studio_plugin_draft(code_name)
+    except FileNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
+    except (ValueError, ManifestParserError) as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        ) from e
+    except Exception:
+        logger.exception("Failed to load Studio draft for %s", code_name)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Không thể tải cấu hình Studio của phân hệ.",
+        ) from None
+
+
+@router.delete(
+    "/studio/{code_name}",
+    status_code=status.HTTP_200_OK,
+    summary="Xóa Studio Plugin chưa cài đặt khỏi Marketplace",
+)
+async def delete_studio_plugin_endpoint(
+    code_name: str,
+    ctx: TenantContext = Depends(require_permission("plugins.install")),
+) -> dict[str, Any]:
+    """Xóa sạch plugin tùy chỉnh do AI Studio tạo khỏi RUNTIME_PLUGINS_DIR và Marketplace."""
+    from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
+    from app.ai.studio_blueprint import StudioPluginInUseError, delete_studio_plugin
+    from app.infrastructure.database import AsyncSessionLocal
+
+    _ = ctx
+    try:
+        async with AsyncSessionLocal() as session:
+            repo = SQLAlchemyPluginRepository(session=session)
+            result = await delete_studio_plugin(code_name=code_name, plugin_repo=repo)
+            await session.commit()
+        return result
+    except StudioPluginInUseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e),
+        ) from e
+    except FileNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        ) from e
+    except Exception:
+        logger.exception("Studio plugin delete failed for %s", code_name)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Không thể xóa phân hệ khỏi Marketplace.",
         ) from None
 
 

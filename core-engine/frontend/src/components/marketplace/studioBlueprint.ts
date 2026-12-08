@@ -65,12 +65,106 @@ export interface SynthesizedBlueprint {
   codeName: string;
   displayName: string;
   description: string;
+  category?: string;
   statusMessage: string;
   sourceMode: "backend_ai" | "offline_instant";
   manifestYaml: string;
   seedSql: string;
+  seedRows?: Record<string, Array<Record<string, unknown>>>;
   uiSchema: StudioUISchema;
   workflows: StudioWorkflowSummary[];
+}
+
+export const STUDIO_CATEGORIES = [
+  "Operations",
+  "HR",
+  "Finance",
+  "CRM",
+  "IT",
+  "Utilities",
+  "Analytics",
+] as const;
+
+export interface StudioStarterPreset {
+  id: string;
+  title: string;
+  category: (typeof STUDIO_CATEGORIES)[number];
+  prompt: string;
+}
+
+export const STUDIO_ENTERPRISE_PRESETS: StudioStarterPreset[] = [
+  {
+    id: "training",
+    title: "Đào tạo Nội bộ",
+    category: "HR",
+    prompt:
+      "Quản lý khóa học nội bộ, danh sách đăng ký học viên theo phòng ban, điểm danh và cấp chứng nhận hoàn thành.",
+  },
+  {
+    id: "warehouse",
+    title: "Quản lý Kho Vật tư",
+    category: "Operations",
+    prompt:
+      "Quản lý danh mục vật tư tồn kho, phiếu nhập xuất kho, định mức tồn tối thiểu và cảnh báo bổ sung hàng.",
+  },
+  {
+    id: "expense",
+    title: "Công tác phí & Tạm ứng",
+    category: "Finance",
+    prompt:
+      "Theo dõi đề nghị tạm ứng công tác phí, chứng từ quyết toán chi phí, hạn mức duyệt và đồng bộ trạng thái chi trả.",
+  },
+  {
+    id: "maintenance",
+    title: "Bảo trì Thiết bị",
+    category: "Operations",
+    prompt:
+      "Lập lịch bảo trì định kỳ, tiếp nhận sự cố hỏng hóc thiết bị, phân công kỹ thuật viên và nhật ký nghiệm thu.",
+  },
+  {
+    id: "fleet",
+    title: "Điều phối Xe công tác",
+    category: "Operations",
+    prompt:
+      "Quản lý đội xe công ty, lịch đặt xe theo chuyến công tác, phân công tài xế và theo dõi nhiên liệu/bảo dưỡng.",
+  },
+  {
+    id: "contracts",
+    title: "Quản lý Hợp đồng",
+    category: "CRM",
+    prompt:
+      "Theo dõi hợp đồng khách hàng và nhà cung cấp, giá trị thanh toán theo đợt, ngày hết hạn và cảnh báo gia hạn.",
+  },
+];
+
+export function isProtectedPluginCode(codeName: string): boolean {
+  return PROTECTED_CODES.has(codeName.trim());
+}
+
+export function validateStudioBlueprint(bp: SynthesizedBlueprint): string[] {
+  const errors: string[] = [];
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(bp.codeName) || bp.codeName.length > 64) {
+    errors.push("Mã code_name phải dùng chữ thường kebab-case (VD: quan-ly-kho-module).");
+  }
+  if (isProtectedPluginCode(bp.codeName)) {
+    errors.push(`Mã '${bp.codeName}' trùng với phân hệ chính thức, không được ghi đè.`);
+  }
+  if (!bp.uiSchema.tabs.length) {
+    errors.push("Cần ít nhất 1 tab nghiệp vụ trong Giao diện.");
+  }
+  bp.uiSchema.tabs.forEach((tab, idx) => {
+    if (!tab.label.trim()) {
+      errors.push(`Tab #${idx + 1} chưa có tên hiển thị.`);
+    }
+    if (!tab.columns.some((c) => c.key === "name")) {
+      errors.push(`Tab "${tab.label || idx + 1}" bắt buộc có cột khóa 'name'.`);
+    }
+    const keys = tab.columns.map((c) => c.key.trim()).filter(Boolean);
+    if (new Set(keys).size !== keys.length) {
+      errors.push(`Tab "${tab.label || idx + 1}" có hai cột bị trùng mã SQL.`);
+    }
+  });
+  return errors;
 }
 
 const PROTECTED_CODES = new Set([
@@ -386,9 +480,11 @@ export function rebuildArtifactsFromUiSchema(
   codeName: string,
   uiSchema: StudioUISchema,
   seedRowsByTable?: Record<string, Array<Record<string, unknown>>>,
-  reviewed = false
+  reviewed = false,
+  category = "Operations"
 ): { manifestYaml: string; seedSql: string; workflows: StudioWorkflowSummary[] } {
   const displayName = uiSchema.display_name.trim() || "Phân hệ Tùy chỉnh";
+  const safeCategory = category.trim() || "Operations";
   const description =
     uiSchema.description.trim() ||
     `Phân hệ ${displayName} đồng bộ dữ liệu theo chuẩn Proteus OS.`;
@@ -402,11 +498,19 @@ export function rebuildArtifactsFromUiSchema(
     const existing = tableCols.get(tbl) ?? [];
     const seen = new Set(existing.map((c) => c.key));
     for (const col of tab.columns) {
-      const cleanKey = sanitizeSqlIdentifier(col.key, "field_col");
-      if (!seen.has(cleanKey)) {
-        seen.add(cleanKey);
-        existing.push({ ...col, key: cleanKey });
+      let cleanKey = sanitizeSqlIdentifier(col.key, "field_col");
+      if (seen.has(cleanKey)) {
+        if (cleanKey === "name" || cleanKey === "status") {
+          continue;
+        }
+        let suffix = 2;
+        while (seen.has(`${cleanKey}_${suffix}`)) {
+          suffix += 1;
+        }
+        cleanKey = sanitizeSqlIdentifier(`${cleanKey}_${suffix}`, `${cleanKey}_${suffix}`);
       }
+      seen.add(cleanKey);
+      existing.push({ ...col, key: cleanKey });
     }
     tableCols.set(tbl, existing);
   }
@@ -459,7 +563,7 @@ description: |
   ${description.replace(/\n/g, "\n  ")}
 author: "Proteus AI Studio"
 license: "AGPL-3.0-or-later"
-category: "Operations"
+category: "${safeCategory}"
 is_official: false
 synthesized: true
 reviewed: ${reviewed ? "true" : "false"}
@@ -815,7 +919,9 @@ export function buildDeterministicBlueprint(
   overrideCodeName?: string,
   customMessage?: string,
   sourceMode: "backend_ai" | "offline_instant" = "offline_instant",
-  overrideUiSchema?: StudioUISchema
+  overrideUiSchema?: StudioUISchema,
+  category = "Operations",
+  overrideSeedRows?: Record<string, Array<Record<string, unknown>>>
 ): SynthesizedBlueprint {
   const displayName = pluginTitle.trim() || "Quản lý Thiết bị Phòng Lab";
   const codeName = overrideCodeName || slugifyPluginCode(displayName);
@@ -825,23 +931,27 @@ export function buildDeterministicBlueprint(
 
   const preset = domainPreset(displayName, cleanDesc, codeName);
   const uiSchema = overrideUiSchema || preset.uiSchema;
+  const effectiveSeedRows = overrideSeedRows || preset.seedRows;
   const { manifestYaml, seedSql, workflows } = rebuildArtifactsFromUiSchema(
     codeName,
     uiSchema,
-    preset.seedRows,
-    false
+    effectiveSeedRows,
+    false,
+    category
   );
 
   return {
     codeName,
     displayName,
     description: cleanDesc,
+    category,
     statusMessage:
       customMessage ||
       `Đã tổng hợp Blueprint '${codeName}' (${uiSchema.tabs.length} tab & ${workflows.length} n8n workflows). Tinh chỉnh giao diện hoặc xác nhận kiểm duyệt (#689) để xuất bản.`,
     sourceMode,
     manifestYaml,
     seedSql,
+    seedRows: effectiveSeedRows,
     uiSchema,
     workflows,
   };

@@ -592,3 +592,170 @@ async def test_studio_write_bridge_persists_enrollment_and_workflow_uses_array_q
     )
     assert outcome == "approved"
     ai_repo.update_execution_result.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_synthesize_returns_seed_rows_and_ui_dedups_duplicate_columns():
+    from app.ai.studio_blueprint import validate_and_normalize_ui_schema
+
+    synthesizer = PluginSynthesizer(llm=None)
+    bp = await synthesizer.synthesize_blueprint(
+        "Tên phân hệ: Quản lý Đào tạo Nội bộ. Mô tả nghiệp vụ: Khóa học và học viên"
+    )
+    assert bp["category"] == "Operations"
+    assert isinstance(bp["seed_rows"], dict) and len(bp["seed_rows"]) > 0
+
+    norm = validate_and_normalize_ui_schema(
+        {
+            "tabs": [
+                {
+                    "id": "courses",
+                    "label": "Khóa học",
+                    "table": "dao_tao_courses",
+                    "columns": [
+                        {"key": "code", "label": "Mã lớp", "type": "text"},
+                        {"key": "code", "label": "Mã lớp 2", "type": "text"},
+                        {"key": "name", "label": "Tên khóa học", "type": "text"},
+                    ],
+                }
+            ]
+        },
+        code_name="dao-tao-module",
+        display_name="Đào tạo",
+        description="Mô tả",
+    )
+    col_keys = [c["key"] for c in norm["tabs"][0]["columns"]]
+    assert "code" in col_keys
+    assert "code_2" in col_keys
+    assert len(col_keys) == len(set(col_keys))
+
+
+@pytest.mark.asyncio
+async def test_publish_reconciles_workflows_and_prunes_stale_files(tmp_path):
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    bp = choose_domain_blueprint(
+        "Tên phân hệ: Quản lý Kho Vật Tư. Mô tả nghiệp vụ: Nhập xuất kho"
+    )
+    manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        ui_schema=bp["ui_schema"],
+        seed_rows=bp["seed_rows"],
+    )
+    # Simulate stale 1-segment workflow id & leftover file from an earlier edit
+    stale_yaml = manifest_yaml.replace("wf_quan_ly_", "wf_stale_")
+    wf_dir = runtime_dir / bp["code_name"] / "workflows"
+    wf_dir.mkdir(parents=True)
+    stale_wf_file = wf_dir / "obsolete_old.json"
+    stale_wf_file.write_text("{}", encoding="utf-8")
+
+    repo = AsyncMock()
+    repo.get_by_code_name.return_value = SimpleNamespace(id=uuid.uuid4())
+
+    result = await publish_studio_plugin(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        manifest_yaml=stale_yaml,
+        seed_sql=seed_sql,
+        ui_schema=bp["ui_schema"],
+        reviewed=True,
+        plugin_repo=repo,
+        parser=parser,
+    )
+    assert result["status"] == "published"
+    assert not stale_wf_file.exists()
+
+    parsed = parser.parse(bp["code_name"])
+    assert all(not wf.id.startswith("wf_stale_") for wf in parsed.workflows)
+    first_wf_file = runtime_dir / bp["code_name"] / parsed.workflows[0].file
+    wf_payload = json.loads(first_wf_file.read_text(encoding="utf-8"))
+    assert len(wf_payload.get("nodes", [])) >= 3
+
+
+@pytest.mark.asyncio
+async def test_studio_draft_load_and_delete_lifecycle(tmp_path):
+    from app.ai.studio_blueprint import (
+        StudioPluginInUseError,
+        delete_studio_plugin,
+        load_studio_plugin_draft,
+    )
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    (official_dir / "hr-module").mkdir()
+    (official_dir / "hr-module" / "manifest.yaml").write_text(
+        "name: hr-module\n", encoding="utf-8"
+    )
+
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    bp = choose_domain_blueprint(
+        "Tên phân hệ: Quản lý Hợp Đồng. Mô tả nghiệp vụ: Theo dõi hợp đồng khách hàng"
+    )
+    manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        ui_schema=bp["ui_schema"],
+        seed_rows=bp["seed_rows"],
+    )
+    repo = AsyncMock()
+    plugin_id = uuid.uuid4()
+    repo.get_by_code_name.return_value = SimpleNamespace(
+        id=plugin_id, is_official=False
+    )
+
+    await publish_studio_plugin(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        manifest_yaml=manifest_yaml,
+        seed_sql=seed_sql,
+        ui_schema=bp["ui_schema"],
+        reviewed=True,
+        plugin_repo=repo,
+        parser=parser,
+    )
+
+    draft = load_studio_plugin_draft(bp["code_name"], parser=parser)
+    assert draft["code_name"] == bp["code_name"]
+    assert draft["display_name"] == bp["display_name"]
+    assert len(draft["ui_schema"]["tabs"]) == len(bp["ui_schema"]["tabs"])
+
+    # Cannot delete official plugin
+    with pytest.raises(ValueError, match="chính thức"):
+        await delete_studio_plugin(
+            code_name="hr-module", plugin_repo=repo, parser=parser
+        )
+
+    # Cannot delete while actively installed
+    repo.count_active_installations = AsyncMock(return_value=1)
+    with pytest.raises(StudioPluginInUseError, match="đang được cài đặt"):
+        await delete_studio_plugin(
+            code_name=bp["code_name"], plugin_repo=repo, parser=parser
+        )
+    assert (runtime_dir / bp["code_name"]).exists()
+
+    # Delete succeeds once active installations = 0
+    repo.count_active_installations = AsyncMock(return_value=0)
+    repo.soft_delete_by_code_name = AsyncMock(return_value=True)
+    deleted = await delete_studio_plugin(
+        code_name=bp["code_name"], plugin_repo=repo, parser=parser
+    )
+    assert deleted["status"] == "deleted"
+    assert not (runtime_dir / bp["code_name"]).exists()
+    repo.soft_delete_by_code_name.assert_awaited_once_with(bp["code_name"])

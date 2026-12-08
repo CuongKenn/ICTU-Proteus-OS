@@ -194,11 +194,13 @@ class PluginSynthesizer:
                 "code_name": code_name,
                 "display_name": display_name,
                 "description": description,
+                "category": category,
                 "source_mode": source_mode,
                 "status": "pending_review",
                 "manifest_yaml": manifest_yaml,
                 "seed_sql": seed_sql,
                 "ui_schema": ui_schema,
+                "seed_rows": seed_rows or {},
                 "workflows_preview": workflows_preview,
                 "message": (
                     f"Đã tổng hợp phân hệ '{display_name}' ({code_name}) với "
