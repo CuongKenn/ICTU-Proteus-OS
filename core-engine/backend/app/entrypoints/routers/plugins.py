@@ -64,6 +64,8 @@ from app.entrypoints.schemas.plugin import (
     PluginDetailResponse,
     PluginListResponse,
     PluginResponse,
+    PluginStudioPublishRequest,
+    PluginStudioPublishResponse,
     PluginSynthesizeRequest,
     PluginUninstallRequest,
     RecordListResponse,
@@ -1102,6 +1104,58 @@ async def preview_plugin_record_guard(
 # ─────────────────────────────────────────────────────────────
 
 
+@router.get(
+    "/{code}/ui-schema",
+    status_code=status.HTTP_200_OK,
+    summary="Lấy đặc tả UI Động (KPI, Tab, Cột, Form) cho Dynamic MFE Renderer",
+)
+async def get_plugin_ui_schema(
+    code: str,
+    ctx: TenantContext = Depends(get_current_tenant_context),
+) -> dict[str, Any]:
+    """Trả `ui_schema.json` nếu plugin do AI Studio sinh, hoặc suy diễn từ manifest + DB schema."""
+    from sqlalchemy import text as sa_text
+
+    from app.ai.studio_blueprint import infer_ui_schema_from_plugin
+    from app.infrastructure.database import AsyncSessionLocal
+
+    parser = LocalManifestParser()
+    try:
+        manifest = parser.parse(code)
+    except ManifestParserError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
+
+    plugin_dir = parser.resolve_plugin_dir(code)
+    columns_by_table: dict[str, list[tuple[str, str]]] = {}
+    if manifest.database and manifest.database.tables:
+        schema_name = f"tenant_{ctx.tenant_id}".replace("-", "_")
+        try:
+            async with AsyncSessionLocal() as session:
+                res = await session.execute(
+                    sa_text(
+                        "SELECT table_name, column_name, data_type "
+                        "FROM information_schema.columns "
+                        "WHERE table_schema = :s AND table_name = ANY(:tables) "
+                        "ORDER BY ordinal_position"
+                    ),
+                    {"s": schema_name, "tables": list(manifest.database.tables)},
+                )
+                for tbl, col_name, dtype in res.all():
+                    columns_by_table.setdefault(tbl, []).append((col_name, dtype))
+        except Exception as exc:
+            logger.debug("Không đọc được metadata bảng cho ui-schema %s: %s", code, exc)
+
+    return infer_ui_schema_from_plugin(
+        code_name=code,
+        manifest=manifest,
+        plugin_dir=plugin_dir,
+        columns_by_table=columns_by_table,
+    )
+
+
 @router.post(
     "/reload",
     status_code=status.HTTP_200_OK,
@@ -1134,18 +1188,14 @@ async def reload_plugins(
 
     parser = LocalManifestParser()
     validator = ManifestValidator()
-    plugins_dir = parser.plugins_dir
+    plugin_entries = parser.iter_plugin_dirs()
     synced_count = 0
 
-    if plugins_dir.exists():
+    if plugin_entries:
         async with AsyncSessionLocal() as session:
             repo = SQLAlchemyPluginRepository(session=session)
-            for plugin_path in plugins_dir.iterdir():
-                if not plugin_path.is_dir():
-                    continue
+            for plugin_path, _is_runtime in plugin_entries:
                 manifest_file = plugin_path / "manifest.yaml"
-                if not manifest_file.exists():
-                    continue
                 try:
                     with open(manifest_file, encoding="utf-8") as mf:
                         validator.validate_yaml_string(mf.read())
@@ -1246,6 +1296,105 @@ async def synthesize_plugin(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Internal server error khi sinh Plugin.",
+        ) from None
+
+
+@router.post(
+    "/studio/synthesize",
+    status_code=status.HTTP_200_OK,
+    summary="AI Plugin Studio — Sinh Blueprint & UI Schema (an toàn khi /plugins:ro)",
+)
+@limiter.limit("20/hour")
+async def studio_synthesize_plugin(
+    request: Request,
+    body: PluginSynthesizeRequest,
+    ctx: TenantContext = Depends(require_permission("plugins.install")),
+    llm: AbstractLLMPort | None = Depends(get_llm_port),
+) -> dict[str, Any]:
+    """
+    Sinh trọn bộ Blueprint khai báo (manifest.yaml, seed_data.sql, ui_schema)
+    để người dùng thiết kế UI trực quan và Admin phê duyệt trước khi xuất bản.
+    """
+    from app.ai.plugin_synthesizer import PluginSynthesizer
+
+    _ = ctx
+    synthesizer = PluginSynthesizer(llm=llm)
+    try:
+        blueprint = await synthesizer.synthesize_blueprint(body.prompt)
+        plugin_name = str(blueprint.get("code_name") or "custom-module")
+        return {
+            "message": str(
+                blueprint.get("message")
+                or f"Đã sinh cấu trúc Plugin {plugin_name} thành công. Cần kiểm duyệt (#689) trước khi xuất bản."
+            ),
+            "plugin_code_name": plugin_name,
+            "code_name": plugin_name,
+            "display_name": str(blueprint.get("display_name") or plugin_name),
+            "description": str(blueprint.get("description") or ""),
+            "status": "pending_review",
+            "source_mode": str(blueprint.get("source_mode") or "backend_ai"),
+            "manifest_yaml": str(blueprint.get("manifest_yaml") or ""),
+            "seed_sql": str(blueprint.get("seed_sql") or ""),
+            "ui_schema": blueprint.get("ui_schema") or {},
+        }
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        ) from e
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Studio plugin synthesize failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal server error khi sinh Blueprint Plugin.",
+        ) from None
+
+
+@router.post(
+    "/studio/publish",
+    status_code=status.HTTP_201_CREATED,
+    response_model=PluginStudioPublishResponse,
+    summary="Phê duyệt & Xuất bản Plugin từ AI Plugin Studio lên Marketplace (Admin HITL #689)",
+)
+async def publish_studio_plugin_endpoint(
+    body: PluginStudioPublishRequest,
+    ctx: TenantContext = Depends(require_permission("plugins.install")),
+) -> PluginStudioPublishResponse:
+    """Kiểm định ManifestValidator + C4 SQL Sandbox, lưu vào RUNTIME_PLUGINS_DIR & upsert DB."""
+    from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
+    from app.ai.studio_blueprint import publish_studio_plugin
+    from app.core.domain.exceptions import DSLInvalidParametersError
+    from app.core.use_cases.plugin_install import PluginInstallError
+    from app.infrastructure.database import AsyncSessionLocal
+
+    _ = ctx
+    try:
+        async with AsyncSessionLocal() as session:
+            repo = SQLAlchemyPluginRepository(session=session)
+            result = await publish_studio_plugin(
+                code_name=body.code_name.strip(),
+                display_name=body.display_name.strip(),
+                description=body.description.strip(),
+                manifest_yaml=body.manifest_yaml,
+                seed_sql=body.seed_sql,
+                ui_schema=body.ui_schema,
+                reviewed=body.reviewed,
+                plugin_repo=repo,
+            )
+            await session.commit()
+        return PluginStudioPublishResponse(**result)
+    except (ValueError, PluginInstallError, DSLInvalidParametersError) as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        ) from e
+    except Exception:
+        logger.exception("Studio plugin publish failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Không thể xuất bản plugin lên Marketplace.",
         ) from None
 
 

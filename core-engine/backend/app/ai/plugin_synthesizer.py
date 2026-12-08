@@ -151,6 +151,186 @@ class PluginSynthesizer:
             return dict(self.last_result)
         return {"code_name": plugin_name, "manifest_yaml": "", "seed_sql": ""}
 
+    async def synthesize_blueprint(self, prompt: str) -> dict[str, Any]:
+        """
+        Sinh trọn bộ Blueprint khai báo (không ghi ổ đĩa, an toàn khi `/plugins:ro`):
+        - `code_name`, `display_name`, `description`, `source_mode`
+        - `ui_schema` (KPI + sub-tabs + columns + trạng thái cho Dynamic MFE)
+        - `manifest_yaml` & `seed_sql` đã kiểm định chuẩn C4 Sandbox.
+        """
+        from app.ai.studio_blueprint import (
+            build_manifest_and_sql_from_ui_schema,
+            choose_domain_blueprint,
+            sanitize_code_name,
+            validate_and_normalize_ui_schema,
+        )
+
+        fallback = choose_domain_blueprint(prompt)
+        if self.llm is None:
+            manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+                code_name=fallback["code_name"],
+                display_name=fallback["display_name"],
+                description=fallback["description"],
+                ui_schema=fallback["ui_schema"],
+                category=fallback["category"],
+                seed_rows=fallback.get("seed_rows"),
+                reviewed=False,
+            )
+            return {
+                "code_name": fallback["code_name"],
+                "display_name": fallback["display_name"],
+                "description": fallback["description"],
+                "source_mode": "deterministic_fallback",
+                "status": "pending_review",
+                "manifest_yaml": manifest_yaml,
+                "seed_sql": seed_sql,
+                "ui_schema": fallback["ui_schema"],
+                "message": (
+                    f"Đã tổng hợp Blueprint '{fallback['code_name']}' "
+                    f"({len(fallback['ui_schema']['tabs'])} tab chức năng). "
+                    "Hãy tinh chỉnh giao diện hoặc xác nhận kiểm duyệt (#689) để xuất bản."
+                ),
+            }
+
+        studio_system_prompt = """
+        Bạn là Proteus OS AI Plugin Architect.
+        Từ yêu cầu tiếng Việt, hãy thiết kế một phân hệ doanh nghiệp hoàn chỉnh giống phong cách HR/Asset/CRM của Proteus OS.
+        Trả về ĐÚNG MỘT JSON hợp lệ (không markdown ```) theo cấu trúc:
+        {
+          "code_name": "ten-phan-he-module",
+          "display_name": "Tên hiển thị tiếng Việt",
+          "description": "Mô tả ngắn 1 câu tiếng Việt",
+          "category": "Operations",
+          "ui_schema": {
+            "kpis": [
+              {"label": "Tổng hồ sơ", "table": "<prefix>_records", "agg": "count", "sub": "Toàn hệ thống"},
+              {"label": "Đang xử lý", "table": "<prefix>_records", "agg": "count_status", "status": "PENDING", "sub": "Chờ duyệt"}
+            ],
+            "tabs": [
+              {
+                "id": "records",
+                "label": "Danh mục chính",
+                "table": "<prefix>_records",
+                "singular": "Bản ghi",
+                "search_placeholder": "Tìm kiếm...",
+                "status_field": "status",
+                "statuses": [
+                  {"value": "ACTIVE", "label": "Hoạt động", "tone": "success"},
+                  {"value": "PENDING", "label": "Chờ xử lý", "tone": "warning"},
+                  {"value": "COMPLETED", "label": "Hoàn tất", "tone": "accent"}
+                ],
+                "columns": [
+                  {"key": "code", "label": "Mã", "type": "text", "required": true},
+                  {"key": "name", "label": "Tên gọi", "type": "text", "required": true},
+                  {"key": "record_date", "label": "Ngày", "type": "date", "required": false},
+                  {"key": "status", "label": "Trạng thái", "type": "select", "required": true}
+                ]
+              }
+            ]
+          },
+          "seed_rows": {
+            "<prefix>_records": [
+              {"code": "MA-01", "name": "Dữ liệu mẫu 1", "record_date": "2026-12-08", "status": "ACTIVE"},
+              {"code": "MA-02", "name": "Dữ liệu mẫu 2", "record_date": "2026-12-08", "status": "PENDING"}
+            ]
+          }
+        }
+        Quy tắc:
+        - Thiết kế 2 đến 3 tab nghiệp vụ sát thực tế, có cột `name` và `status` ở mỗi bảng.
+        - type cột chỉ dùng: text | number | date | select | textarea.
+        - Mỗi bảng sinh 2-3 dòng `seed_rows` tiếng Việt sát thực tế.
+        - Không dùng các tên cột nhạy cảm hoặc từ khóa SQL (`set`, `do`, `update`, `delete`, `lo_`).
+        """
+
+        try:
+            response = await self.llm.ainvoke(
+                [
+                    {"role": "system", "content": studio_system_prompt},
+                    {"role": "user", "content": prompt},
+                ]
+            )
+            content = str(response.content or "").strip()
+            content = re.sub(r"^```(?:json)?\s*", "", content)
+            content = re.sub(r"\s*```$", "", content).strip()
+            parsed = json.loads(content)
+            if not isinstance(parsed, dict):
+                raise ValueError("LLM response is not a JSON object")
+
+            display_name = str(
+                parsed.get("display_name") or fallback["display_name"]
+            ).strip()
+            description = str(
+                parsed.get("description") or fallback["description"]
+            ).strip()
+            code_name = sanitize_code_name(
+                str(parsed.get("code_name") or display_name),
+                fallback_title=display_name,
+            )
+            category = str(parsed.get("category") or "Operations").strip()
+            raw_ui = parsed.get("ui_schema")
+            if not isinstance(raw_ui, dict) or not raw_ui.get("tabs"):
+                raise ValueError("LLM missing ui_schema.tabs")
+
+            norm_ui = validate_and_normalize_ui_schema(
+                raw_ui,
+                code_name=code_name,
+                display_name=display_name,
+                description=description,
+            )
+            raw_seed_rows = parsed.get("seed_rows")
+            seed_rows = raw_seed_rows if isinstance(raw_seed_rows, dict) else None
+            manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+                code_name=code_name,
+                display_name=display_name,
+                description=description,
+                ui_schema=norm_ui,
+                category=category,
+                seed_rows=seed_rows,
+                reviewed=False,
+            )
+            return {
+                "code_name": code_name,
+                "display_name": display_name,
+                "description": description,
+                "source_mode": "backend_ai",
+                "status": "pending_review",
+                "manifest_yaml": manifest_yaml,
+                "seed_sql": seed_sql,
+                "ui_schema": norm_ui,
+                "message": (
+                    f"AI đã thiết kế xong phân hệ '{display_name}' ({code_name}) "
+                    f"với {len(norm_ui['tabs'])} tab nghiệp vụ. Vui lòng rà soát & phê duyệt (#689) để xuất bản."
+                ),
+            }
+        except Exception as exc:
+            logger.warning(
+                "LLM synthesize_blueprint fallback to domain preset: %s", exc
+            )
+            manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+                code_name=fallback["code_name"],
+                display_name=fallback["display_name"],
+                description=fallback["description"],
+                ui_schema=fallback["ui_schema"],
+                category=fallback["category"],
+                seed_rows=fallback.get("seed_rows"),
+                reviewed=False,
+            )
+            return {
+                "code_name": fallback["code_name"],
+                "display_name": fallback["display_name"],
+                "description": fallback["description"],
+                "source_mode": "deterministic_fallback",
+                "status": "pending_review",
+                "manifest_yaml": manifest_yaml,
+                "seed_sql": seed_sql,
+                "ui_schema": fallback["ui_schema"],
+                "message": (
+                    f"Đã tổng hợp Blueprint '{fallback['code_name']}' "
+                    f"({len(fallback['ui_schema']['tabs'])} tab chức năng). "
+                    "Hãy tinh chỉnh giao diện hoặc xác nhận kiểm duyệt (#689) để xuất bản."
+                ),
+            }
+
     def _validate_plugin_target(self, plugin_name: str) -> Path:
         if not SAFE_PLUGIN_NAME_PATTERN.match(plugin_name):
             raise ValueError(f"LLM trả về plugin_name không hợp lệ: {plugin_name}")

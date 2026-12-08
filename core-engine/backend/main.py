@@ -175,31 +175,31 @@ async def lifespan(app: FastAPI):
 
             parser = LocalManifestParser()
             validator = ManifestValidator()
-            plugins_dir = parser.plugins_dir
-            if not plugins_dir.exists():
-                logger.warning("Plugins directory %s not found.", plugins_dir)
+            plugin_entries = parser.iter_plugin_dirs()
+            if not plugin_entries:
+                logger.warning(
+                    "No plugin manifests found in %s or %s.",
+                    parser.plugins_dir,
+                    parser.runtime_plugins_dir,
+                )
                 return
 
             async with AsyncSessionLocal() as session:
                 plugin_repo = SQLAlchemyPluginRepository(session=session)
-                candidate_names = [p.name for p in plugins_dir.iterdir() if p.is_dir()]
-                allowed_names = set(
+                official_names = [
+                    p.name for p, is_runtime in plugin_entries if not is_runtime
+                ]
+                allowed_official = set(
                     filter_dx_lite_plugins(
-                        candidate_names,
+                        official_names,
                         settings.DX_LITE_MODE,
                         settings.DX_LITE_PLUGINS,
                     )
                 )
-                for plugin_path in plugins_dir.iterdir():
-                    if (
-                        not plugin_path.is_dir()
-                        or plugin_path.name.startswith(("_", "."))
-                        or plugin_path.name not in allowed_names
-                    ):
+                for plugin_path, is_runtime in plugin_entries:
+                    if not is_runtime and plugin_path.name not in allowed_official:
                         continue
                     manifest_file = plugin_path / "manifest.yaml"
-                    if not manifest_file.exists():
-                        continue
                     try:
                         with open(manifest_file, encoding="utf-8") as mf:
                             validator.validate_yaml_string(mf.read())

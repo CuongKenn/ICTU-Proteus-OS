@@ -28,7 +28,8 @@ COPY backend/ .
 
 # Hardening: chạy backend bằng user không phải root
 RUN useradd -m -u 10001 appuser && chown -R appuser:appuser /app \
-    && mkdir -p /var/cache/fastembed && chown appuser:appuser /var/cache/fastembed
+    && mkdir -p /var/cache/fastembed /runtime-plugins \
+    && chown appuser:appuser /var/cache/fastembed /runtime-plugins
 USER appuser
 
 EXPOSE 8000

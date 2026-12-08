@@ -4,6 +4,7 @@
 // MFE Gateway shell — Enterprise Swiss Slate theme (light/dark), synchronized with core-engine.
 // Supports seamless embed mode (?embed=1) hiding redundant topbar while preserving sub-tabs & postMessage theme sync.
 import React, { useCallback, useEffect, useState } from 'react';
+import { DynamicModuleApp } from './plugins/DynamicModuleApp';
 import { registry } from './plugins/registry';
 import {
   applyTheme,
@@ -258,7 +259,14 @@ const App = () => {
       )}
 
       {!route.pluginId && <Catalog navigate={navigate} />}
-      {route.pluginId && !entry && <NotFound pluginId={route.pluginId} navigate={navigate} />}
+      {route.pluginId && !entry && (
+        <DynamicModuleApp
+          codeName={route.pluginId}
+          subPath={route.subPath}
+          navigate={navigateSub}
+          onBack={() => navigate('/')}
+        />
+      )}
       {route.pluginId && entry && !entry.ready && (
         <ComingSoon code={entry.code} name={entry.displayName} desc={entry.description} navigate={navigate} />
       )}
@@ -371,17 +379,6 @@ function ComingSoon(props: {
           <IconArrowLeft /> Quay lại danh mục
         </button>
       </div>
-    </div>
-  );
-}
-
-function NotFound(props: { pluginId: string; navigate: (to: string) => void }) {
-  return (
-    <div style={{ padding: '4rem 1.25rem', textAlign: 'center', color: 'var(--mfe-text)' }}>
-      <h2 style={{ fontFamily: 'var(--mfe-font-heading)' }}>Không tìm thấy phân hệ: {props.pluginId}</h2>
-      <button type="button" onClick={() => props.navigate('/')} className="mfe-btn" style={{ marginTop: '0.75rem' }}>
-        <IconArrowLeft /> Về danh mục phân hệ
-      </button>
     </div>
   );
 }

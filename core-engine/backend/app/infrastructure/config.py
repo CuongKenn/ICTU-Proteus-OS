@@ -53,6 +53,7 @@ class Settings(BaseSettings):
 
     # Plugins Directory
     PLUGINS_DIR: str = "/plugins"  # Container path
+    RUNTIME_PLUGINS_DIR: str = "/runtime-plugins"  # Writable Admin HITL runtime plugins
     # Base URL public của Plugin Micro-Frontend gateway (dùng dựng external_url
     # cho plugin, tránh hardcode domain local trong manifest.yaml).
     PLUGINS_MFE_URL: str = "http://plugins.proteus.local"

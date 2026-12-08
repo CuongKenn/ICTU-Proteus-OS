@@ -1,0 +1,196 @@
+# Copyright (c) 2026 CuongKenn & ICTU Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+import json
+import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from app.adapters.external.local_manifest_parser import LocalManifestParser
+from app.ai.plugin_synthesizer import PluginSynthesizer
+from app.ai.studio_blueprint import (
+    build_manifest_and_sql_from_ui_schema,
+    choose_domain_blueprint,
+    infer_ui_schema_from_plugin,
+    publish_studio_plugin,
+)
+
+
+@pytest.mark.asyncio
+async def test_synthesize_blueprint_fallback_clinic():
+    synthesizer = PluginSynthesizer(llm=None)
+    bp = await synthesizer.synthesize_blueprint(
+        "Tên phân hệ: Quản lý Phòng Khám. Mô tả nghiệp vụ: Hồ sơ bệnh nhân và đơn thuốc"
+    )
+    assert bp["code_name"] == "quan-ly-phong-kham-module"
+    assert bp["source_mode"] == "deterministic_fallback"
+    assert bp["status"] == "pending_review"
+    assert len(bp["ui_schema"]["tabs"]) == 3
+    assert "CREATE TABLE IF NOT EXISTS" in bp["seed_sql"]
+    assert "workflows/sample_webhook.json" in bp["manifest_yaml"]
+
+
+@pytest.mark.asyncio
+async def test_synthesize_blueprint_with_llm():
+    llm = AsyncMock()
+    llm.ainvoke.return_value = SimpleNamespace(
+        content=json.dumps(
+            {
+                "code_name": "xe-bus-module",
+                "display_name": "Quản lý Tuyến Xe Buýt",
+                "description": "Theo dõi tuyến xe và lịch trình tài xế.",
+                "category": "Operations",
+                "ui_schema": {
+                    "kpis": [
+                        {
+                            "label": "Tổng tuyến xe",
+                            "table": "xe_bus_routes",
+                            "agg": "count",
+                        }
+                    ],
+                    "tabs": [
+                        {
+                            "id": "routes",
+                            "label": "Tuyến xe",
+                            "table": "xe_bus_routes",
+                            "singular": "Tuyến",
+                            "status_field": "status",
+                            "statuses": [
+                                {
+                                    "value": "ACTIVE",
+                                    "label": "Đang chạy",
+                                    "tone": "success",
+                                }
+                            ],
+                            "columns": [
+                                {
+                                    "key": "route_code",
+                                    "label": "Mã tuyến",
+                                    "type": "text",
+                                    "required": True,
+                                },
+                                {
+                                    "key": "name",
+                                    "label": "Tên tuyến",
+                                    "type": "text",
+                                    "required": True,
+                                },
+                                {
+                                    "key": "status",
+                                    "label": "Trạng thái",
+                                    "type": "select",
+                                    "required": True,
+                                },
+                            ],
+                        }
+                    ],
+                },
+                "seed_rows": {
+                    "xe_bus_routes": [
+                        {
+                            "route_code": "T01",
+                            "name": "Bến xe Thái Nguyên - ICTU",
+                            "status": "ACTIVE",
+                        }
+                    ]
+                },
+            }
+        )
+    )
+    synthesizer = PluginSynthesizer(llm=llm)
+    bp = await synthesizer.synthesize_blueprint("Tạo plugin quản lý tuyến xe buýt")
+    assert bp["source_mode"] == "backend_ai"
+    assert bp["code_name"] == "xe-bus-module"
+    assert "Bến xe Thái Nguyên - ICTU" in bp["seed_sql"]
+
+
+@pytest.mark.asyncio
+async def test_publish_studio_plugin_writes_runtime_and_blocks_unsafe(tmp_path):
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    (official_dir / "hr-module").mkdir()
+    (official_dir / "hr-module" / "manifest.yaml").write_text(
+        "name: hr-module\n", encoding="utf-8"
+    )
+
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    bp = choose_domain_blueprint(
+        "Tên phân hệ: Quản lý Thư viện Số. Mô tả nghiệp vụ: Quản lý sách và bạn đọc"
+    )
+    manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        ui_schema=bp["ui_schema"],
+        seed_rows=bp["seed_rows"],
+    )
+
+    repo = AsyncMock()
+    repo.get_by_code_name.return_value = SimpleNamespace(id=uuid.uuid4())
+
+    # 1. Thiếu Admin review -> chặn
+    with pytest.raises(ValueError, match="Human Review"):
+        await publish_studio_plugin(
+            code_name=bp["code_name"],
+            display_name=bp["display_name"],
+            description=bp["description"],
+            manifest_yaml=manifest_yaml,
+            seed_sql=seed_sql,
+            ui_schema=bp["ui_schema"],
+            reviewed=False,
+            plugin_repo=repo,
+            parser=parser,
+        )
+
+    # 2. Chạm plugin chính thức -> chặn
+    with pytest.raises(ValueError, match="chính thức"):
+        await publish_studio_plugin(
+            code_name="hr-module",
+            display_name="HR Fake",
+            description="x",
+            manifest_yaml=manifest_yaml,
+            seed_sql=seed_sql,
+            ui_schema=bp["ui_schema"],
+            reviewed=True,
+            plugin_repo=repo,
+            parser=parser,
+        )
+
+    # 3. Hợp lệ -> ghi file declarative vào runtime_dir và upsert DB
+    result = await publish_studio_plugin(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        manifest_yaml=manifest_yaml,
+        seed_sql=seed_sql,
+        ui_schema=bp["ui_schema"],
+        reviewed=True,
+        plugin_repo=repo,
+        parser=parser,
+    )
+    assert result["status"] == "published"
+    target = runtime_dir / bp["code_name"]
+    assert (target / "manifest.yaml").exists()
+    assert (target / "db" / "seed_data.sql").exists()
+    assert (target / "ui_schema.json").exists()
+    assert (target / "workflows" / "sample_webhook.json").exists()
+    assert not (target / "main.py").exists()
+    repo.upsert_from_manifest.assert_awaited_once()
+
+    # LocalManifestParser đọc lại được plugin mới từ runtime_dir
+    resolved = parser.resolve_plugin_dir(bp["code_name"])
+    assert resolved == target.resolve()
+    parsed = parser.parse(bp["code_name"])
+    assert parsed.display_name == bp["display_name"]
+
+    # infer_ui_schema_from_plugin đọc đúng ui_schema.json
+    inferred = infer_ui_schema_from_plugin(bp["code_name"], parsed, resolved)
+    assert inferred["source"] == "ui_schema.json"
+    assert len(inferred["tabs"]) == len(bp["ui_schema"]["tabs"])
