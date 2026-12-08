@@ -3,6 +3,8 @@
 #
 # Core Domain — Tenant Onboarding Use Case
 
+import inspect
+import json
 import logging
 import re
 import uuid
@@ -107,14 +109,32 @@ async def ensure_tenant_mattermost_team(
         bot_id = await mm_adapter.get_bot_user_id()
         if bot_id:
             await mm_adapter.add_user_to_team(team["id"], bot_id)
+            add_ch_fn = getattr(mm_adapter, "add_user_to_channel", None)
+            if callable(add_ch_fn):
+                maybe_res = add_ch_fn(alerts["id"], bot_id)
+                if inspect.isawaitable(maybe_res):
+                    await maybe_res
     except Exception as e:
-        logger.warning("Không đưa được bot vào team %s: %s", team["name"], e)
+        logger.warning("Không đưa được bot vào team/channel %s: %s", team["name"], e)
     config = {
         "team_id": team["id"],
         "team_name": team["name"],
         "alerts_channel_id": alerts["id"],
     }
     await tenant_repo.upsert_integration_config(tenant_id, "mattermost", config)
+    if not getattr(tenant, "notify_channel_id", None):
+        upd_fn = getattr(tenant_repo, "update", None)
+        if callable(upd_fn):
+            try:
+                maybe_upd = upd_fn(tenant_id, {"notify_channel_id": alerts["id"]})
+                if inspect.isawaitable(maybe_upd):
+                    await maybe_upd
+            except Exception as sync_err:
+                logger.warning(
+                    "Không đồng bộ được notify_channel_id cho tenant %s: %s",
+                    tenant_id,
+                    sync_err,
+                )
     if hasattr(tenant_repo, "commit"):
         await tenant_repo.commit()
     logger.info(
@@ -122,6 +142,70 @@ async def ensure_tenant_mattermost_team(
         extra={"tenant_id": str(tenant_id), "team": team["name"]},
     )
     return config
+
+
+async def resolve_tenant_mattermost_channel_id(
+    tenant_repo: AbstractTenantRepository | None,
+    tenant_id: Any,
+    *,
+    mm_adapter: Any = None,
+    fallback: str = "",
+) -> str:
+    """Tìm kênh Mattermost `Cảnh báo hệ thống` riêng của tenant theo thứ tự ưu tiên:
+    1. `tenants.notify_channel_id`
+    2. `tenant_integrations (provider="mattermost").config["alerts_channel_id"]`
+    3. Tự khởi tạo team/channel qua `ensure_tenant_mattermost_team` nếu bot token sẵn sàng
+    4. Fallback global (`MATTERMOST_SYSTEM_CHANNEL_ID`)
+    """
+    if not tenant_id or tenant_repo is None:
+        return fallback
+    try:
+        parsed_tid = (
+            tenant_id if isinstance(tenant_id, uuid.UUID) else uuid.UUID(str(tenant_id))
+        )
+    except (ValueError, TypeError, AttributeError):
+        return fallback
+
+    try:
+        tenant = await tenant_repo.get_by_id(parsed_tid)
+        notify_ch = getattr(tenant, "notify_channel_id", None) if tenant else None
+        if isinstance(notify_ch, str) and notify_ch.strip():
+            return notify_ch.strip()
+    except Exception as err:
+        logger.warning("Tra notify_channel_id của tenant thất bại: %s", err)
+
+    get_integ_fn = getattr(tenant_repo, "get_integration_by_provider", None)
+    if callable(get_integ_fn):
+        try:
+            integ = await get_integ_fn(parsed_tid, "mattermost")
+            raw_cfg = getattr(integ, "config", None) if integ is not None else None
+            if isinstance(raw_cfg, str) and raw_cfg.strip():
+                raw_cfg = json.loads(raw_cfg)
+            if isinstance(raw_cfg, dict):
+                for key in ("alerts_channel_id", "notify_channel_id", "channel_id"):
+                    val = raw_cfg.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+        except Exception as err:
+            logger.warning("Tra tenant_integrations.mattermost thất bại: %s", err)
+
+    token = getattr(mm_adapter, "token", None) if mm_adapter is not None else None
+    if isinstance(token, str) and token.strip():
+        try:
+            cfg = await ensure_tenant_mattermost_team(
+                tenant_repo, mm_adapter, parsed_tid
+            )
+            alerts_ch = cfg.get("alerts_channel_id") if isinstance(cfg, dict) else None
+            if isinstance(alerts_ch, str) and alerts_ch.strip():
+                return alerts_ch.strip()
+        except Exception as err:
+            logger.warning(
+                "Tự đồng bộ kênh Mattermost cho tenant %s thất bại: %s",
+                parsed_tid,
+                err,
+            )
+
+    return fallback
 
 
 async def get_tenant_alerts_channel_id(

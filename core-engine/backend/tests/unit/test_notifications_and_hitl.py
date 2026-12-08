@@ -1194,3 +1194,105 @@ async def test_ai_command_routes_mattermost_to_tenant_notify_channel_and_syncs_p
         "/api/v4/posts/p-1",
         json={"id": "p-1", "message": "done", "props": {}},
     )
+
+
+@pytest.mark.asyncio
+async def test_ai_command_routes_mattermost_to_tenant_integration_alerts_channel_id():
+    tenant_id = uuid.uuid4()
+    proposer_id = uuid.uuid4()
+    cmd_id = uuid.uuid4()
+
+    ctx = TenantContext(
+        tenant_id=tenant_id,
+        user_id=proposer_id,
+        roles=["training_internal_manager"],
+        full_name="Hà Lưu",
+        email="ha@ictu.edu.vn",
+    )
+
+    plugin_repo = AsyncMock()
+    plugin_repo.list_installed.return_value = ([], 0)
+    ai_command_repo = AsyncMock()
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["core:users:invite"]
+    tenant_repo = AsyncMock()
+    tenant_repo.get_by_id.return_value = SimpleNamespace(
+        id=tenant_id,
+        notify_channel_id=None,
+    )
+    tenant_repo.get_integration_by_provider.return_value = SimpleNamespace(
+        config={
+            "team_id": "t-qtech",
+            "team_name": "tenant-qtech-4",
+            "alerts_channel_id": "mm-qtech-canh-bao-ch",
+        }
+    )
+    mattermost_adapter = AsyncMock()
+    mattermost_adapter.send_interactive_message.return_value = "mm-post-integ-1"
+
+    uc = AICommandUseCase(
+        plugin_repo=plugin_repo,
+        ai_command_repo=ai_command_repo,
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=role_repo,
+        mattermost_adapter=mattermost_adapter,
+        n8n_adapter=AsyncMock(),
+        z3_adapter=SimpleNamespace(
+            verify_action=AsyncMock(return_value={"verified": True})
+        ),
+        notification_repo=AsyncMock(),
+        tenant_repo=tenant_repo,
+    )
+    uc.dry_run_engine = MagicMock()
+    uc.dry_run_engine.execute_dry_run = AsyncMock(return_value={"preview": "Mời user"})
+
+    cmd = AICommandDTO(
+        command_id=cmd_id,
+        dsl_version="1.0",
+        action="core.users.invite",
+        effect="write",
+        parameters={"email": "new@ictu.edu.vn"},
+        approval_message="Mời nhân sự",
+    )
+    st, _msg, _dry = await uc.execute(cmd, ctx)
+    assert st == AICommandStatus.PENDING_APPROVAL
+    send_kwargs = mattermost_adapter.send_interactive_message.call_args.kwargs
+    assert send_kwargs["channel_id"] == "mm-qtech-canh-bao-ch"
+
+
+@pytest.mark.asyncio
+async def test_resolve_tenant_mattermost_channel_id_self_heals_from_mattermost_when_missing():
+    from app.core.use_cases.tenant_onboarding import (
+        resolve_tenant_mattermost_channel_id,
+    )
+
+    tenant_id = uuid.uuid4()
+    tenant_repo = AsyncMock()
+    tenant_repo.get_by_id.return_value = SimpleNamespace(
+        id=tenant_id,
+        name="QTech",
+        slug="qtech-4",
+        notify_channel_id=None,
+    )
+    tenant_repo.get_integration_by_provider.return_value = None
+
+    mm_adapter = AsyncMock()
+    mm_adapter.token = "bot-tok"
+    mm_adapter.get_team_by_name.return_value = {
+        "id": "team-1",
+        "name": "tenant-qtech-4",
+    }
+    mm_adapter.create_channel.return_value = {"id": "mm-auto-healed-ch"}
+    mm_adapter.get_bot_user_id.return_value = "bot-uid-1"
+
+    resolved = await resolve_tenant_mattermost_channel_id(
+        tenant_repo, tenant_id, mm_adapter=mm_adapter, fallback=""
+    )
+    assert resolved == "mm-auto-healed-ch"
+    tenant_repo.upsert_integration_config.assert_awaited_once()
+    tenant_repo.update.assert_awaited_once_with(
+        tenant_id, {"notify_channel_id": "mm-auto-healed-ch"}
+    )
+    mm_adapter.add_user_to_channel.assert_awaited_once_with(
+        "mm-auto-healed-ch", "bot-uid-1"
+    )
