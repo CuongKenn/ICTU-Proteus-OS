@@ -119,6 +119,41 @@ export function isOwnApprovalRequest(
   return false;
 }
 
+export function isActionableApproval(
+  n: ServerNotification,
+  userId?: string | null,
+  userEmail?: string | null
+): boolean {
+  return (
+    n.action_status === "PENDING" &&
+    !isNotificationExpired(n) &&
+    !isOwnApprovalRequest(n, userId, userEmail)
+  );
+}
+
+export function isOwnPendingRequest(
+  n: ServerNotification,
+  userId?: string | null,
+  userEmail?: string | null
+): boolean {
+  return (
+    n.action_status === "PENDING" &&
+    !isNotificationExpired(n) &&
+    isOwnApprovalRequest(n, userId, userEmail)
+  );
+}
+
+export function isCountableUnread(
+  n: ServerNotification,
+  userId?: string | null,
+  userEmail?: string | null
+): boolean {
+  if (n.is_read) return false;
+  if (isNotificationExpired(n)) return false;
+  if (isOwnPendingRequest(n, userId, userEmail)) return false;
+  return true;
+}
+
 export function extractPayloadEntries(
   payload?: Record<string, unknown>
 ): Array<{ key: string; value: string }> {

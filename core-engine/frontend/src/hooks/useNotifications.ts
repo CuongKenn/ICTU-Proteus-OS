@@ -9,7 +9,11 @@ import {
   type ServerNotification,
 } from "@/store/notificationStore";
 
-export function useNotifications(enabled: boolean): void {
+export function useNotifications(
+  enabled: boolean,
+  currentUserId?: string | null,
+  currentUserEmail?: string | null
+): void {
   const fetchServerNotifications = useNotificationStore(
     (s) => s.fetchServerNotifications
   );
@@ -17,6 +21,11 @@ export function useNotifications(enabled: boolean): void {
     (s) => s.upsertServerNotification
   );
   const setStreamConnected = useNotificationStore((s) => s.setStreamConnected);
+  const setCurrentUser = useNotificationStore((s) => s.setCurrentUser);
+
+  useEffect(() => {
+    setCurrentUser(currentUserId ?? null, currentUserEmail ?? null);
+  }, [currentUserId, currentUserEmail, setCurrentUser]);
 
   useEffect(() => {
     if (!enabled) return;

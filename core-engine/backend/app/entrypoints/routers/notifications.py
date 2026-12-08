@@ -97,9 +97,17 @@ async def list_notifications(
         ctx.roles,
         **list_kwargs,
     )
-    unread_count = await repo.count_unread(ctx.tenant_id, ctx.user_id, ctx.roles)
+    count_kwargs: dict[str, Any] = {}
+    if (
+        getattr(ctx, "email", None)
+        and "user_email" in inspect.signature(repo.count_pending_actions).parameters
+    ):
+        count_kwargs["user_email"] = ctx.email
+    unread_count = await repo.count_unread(
+        ctx.tenant_id, ctx.user_id, ctx.roles, **count_kwargs
+    )
     pending_count = await repo.count_pending_actions(
-        ctx.tenant_id, ctx.user_id, ctx.roles
+        ctx.tenant_id, ctx.user_id, ctx.roles, **count_kwargs
     )
     return {
         "items": items,

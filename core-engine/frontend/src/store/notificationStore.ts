@@ -3,6 +3,11 @@
 
 import { create } from "zustand";
 import { extractErrorMessage } from "@/lib/api";
+import {
+  isActionableApproval,
+  isCountableUnread,
+  isOwnPendingRequest,
+} from "@/lib/notificationUtils";
 
 export type ToastType = "success" | "error" | "warning" | "info";
 
@@ -54,9 +59,12 @@ interface NotificationState {
   isLoadingServer: boolean;
   streamConnected: boolean;
   actingIds: Record<string, boolean>;
+  currentUserId: string | null;
+  currentUserEmail: string | null;
   unreadCount: number;
   pendingCount: number;
   lastResolvedCommand: ResolvedAICommandEvent | null;
+  setCurrentUser: (userId?: string | null, email?: string | null) => void;
   addToast: (type: ToastType, message: any, duration?: number, title?: string) => void;
   removeToast: (id: string) => void;
   markAllAsRead: () => void;
@@ -79,16 +87,22 @@ interface NotificationState {
 
 function computeTotalUnread(
   local: NotificationItem[],
-  server: ServerNotification[]
+  server: ServerNotification[],
+  userId?: string | null,
+  email?: string | null
 ): number {
   return (
     local.filter((n) => !n.isRead).length +
-    server.filter((n) => !n.is_read).length
+    server.filter((n) => isCountableUnread(n, userId, email)).length
   );
 }
 
-function computePendingCount(server: ServerNotification[]): number {
-  return server.filter((n) => n.action_status === "PENDING").length;
+function computePendingCount(
+  server: ServerNotification[],
+  userId?: string | null,
+  email?: string | null
+): number {
+  return server.filter((n) => isActionableApproval(n, userId, email)).length;
 }
 
 function extractResolvedEvent(
@@ -129,9 +143,35 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   isLoadingServer: false,
   streamConnected: false,
   actingIds: {},
+  currentUserId: null,
+  currentUserEmail: null,
   unreadCount: 0,
   pendingCount: 0,
   lastResolvedCommand: null,
+
+  setCurrentUser: (userId, email) =>
+    set((state) => {
+      const nextUid = userId ?? null;
+      const nextEmail = email ?? null;
+      if (state.currentUserId === nextUid && state.currentUserEmail === nextEmail) {
+        return state;
+      }
+      return {
+        currentUserId: nextUid,
+        currentUserEmail: nextEmail,
+        unreadCount: computeTotalUnread(
+          state.notifications,
+          state.serverNotifications,
+          nextUid,
+          nextEmail
+        ),
+        pendingCount: computePendingCount(
+          state.serverNotifications,
+          nextUid,
+          nextEmail
+        ),
+      };
+    }),
 
   addToast: (type, message, duration = 5000, title) => {
     const id =
@@ -155,7 +195,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       return {
         toasts: [...state.toasts, { id, type, message: safeMessage, title, duration }],
         notifications: updatedNotifications,
-        unreadCount: computeTotalUnread(updatedNotifications, state.serverNotifications),
+        unreadCount: computeTotalUnread(
+          updatedNotifications,
+          state.serverNotifications,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
       };
     });
 
@@ -208,14 +253,29 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       if (!res || !res.ok) return;
       const data = await res.json();
       const items: ServerNotification[] = Array.isArray(data?.items) ? data.items : [];
-      set((state) => ({
-        serverNotifications: items,
-        unreadCount: computeTotalUnread(state.notifications, items),
-        pendingCount:
-          typeof data?.pending_count === "number"
-            ? data.pending_count
-            : computePendingCount(items),
-      }));
+      set((state) => {
+        const localPending = computePendingCount(
+          items,
+          state.currentUserId,
+          state.currentUserEmail
+        );
+        const serverPending =
+          typeof data?.pending_count === "number" ? data.pending_count : localPending;
+        const effectivePending =
+          items.length < 100
+            ? localPending
+            : Math.min(serverPending, localPending);
+        return {
+          serverNotifications: items,
+          unreadCount: computeTotalUnread(
+            state.notifications,
+            items,
+            state.currentUserId,
+            state.currentUserEmail
+          ),
+          pendingCount: effectivePending,
+        };
+      });
     } catch {
       // Best-effort network fetch
     } finally {
@@ -235,14 +295,28 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         : [item, ...state.serverNotifications].slice(0, 100);
       return {
         serverNotifications: nextServer,
-        unreadCount: computeTotalUnread(state.notifications, nextServer),
-        pendingCount: computePendingCount(nextServer),
+        unreadCount: computeTotalUnread(
+          state.notifications,
+          nextServer,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
+        pendingCount: computePendingCount(
+          nextServer,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
         lastResolvedCommand: resolvedEvt ?? state.lastResolvedCommand,
       };
     });
 
     if (opts?.notifyToast && !prev) {
-      if (item.action_status === "PENDING") {
+      const ownPending = isOwnPendingRequest(
+        item,
+        get().currentUserId,
+        get().currentUserEmail
+      );
+      if (item.action_status === "PENDING" && !ownPending) {
         get().addToast("warning", item.message || item.title, 6000, item.title);
       } else if (item.category === "AI_RESULT") {
         const tType: ToastType =
@@ -263,7 +337,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       );
       return {
         serverNotifications: nextServer,
-        unreadCount: computeTotalUnread(state.notifications, nextServer),
+        unreadCount: computeTotalUnread(
+          state.notifications,
+          nextServer,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
       };
     });
     if (typeof fetch !== "function") return;
@@ -364,8 +443,17 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         );
         return {
           serverNotifications: nextServer,
-          unreadCount: computeTotalUnread(state.notifications, nextServer),
-          pendingCount: computePendingCount(nextServer),
+          unreadCount: computeTotalUnread(
+            state.notifications,
+            nextServer,
+            state.currentUserId,
+            state.currentUserEmail
+          ),
+          pendingCount: computePendingCount(
+            nextServer,
+            state.currentUserId,
+            state.currentUserEmail
+          ),
         };
       });
       get().addToast("info", "Đã huỷ yêu cầu AI.");
