@@ -350,11 +350,21 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
           resolvedCategory,
           data.seed_rows
         );
-        const useBackendYaml = !targetCode && !isCategoryManuallyEdited && Boolean(data.manifest_yaml);
+        const tablesSyncedInBackendYaml = base.uiSchema.tabs.every((t) =>
+          (data.manifest_yaml || "").includes(t.table)
+        );
+        const useBackendYaml =
+          !targetCode &&
+          !isCategoryManuallyEdited &&
+          Boolean(data.manifest_yaml) &&
+          tablesSyncedInBackendYaml;
         setBlueprint({
           ...base,
           manifestYaml: useBackendYaml && data.manifest_yaml ? data.manifest_yaml : base.manifestYaml,
-          seedSql: !targetCode && data.seed_sql ? data.seed_sql : base.seedSql,
+          seedSql:
+            !targetCode && tablesSyncedInBackendYaml && data.seed_sql
+              ? data.seed_sql
+              : base.seedSql,
         });
       } else {
         const fallback = buildDeterministicBlueprint(

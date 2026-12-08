@@ -759,3 +759,137 @@ async def test_studio_draft_load_and_delete_lifecycle(tmp_path):
     assert deleted["status"] == "deleted"
     assert not (runtime_dir / bp["code_name"]).exists()
     repo.soft_delete_by_code_name.assert_awaited_once_with(bp["code_name"])
+
+
+@pytest.mark.asyncio
+async def test_synthesize_and_publish_enforce_spec_32_table_prefix(tmp_path):
+    """LLM trả bảng `cm_*` cho `contract-management-module` phải tự đổi thành `contract_*` theo §3.2."""
+    llm = AsyncMock()
+    llm.ainvoke.return_value = SimpleNamespace(
+        content=json.dumps(
+            {
+                "code_name": "contract-management-module",
+                "display_name": "Quản lý Hợp đồng",
+                "description": "Theo dõi hợp đồng, thanh toán và gia hạn.",
+                "category": "CRM",
+                "ui_schema": {
+                    "kpis": [
+                        {
+                            "label": "Tổng hợp đồng",
+                            "table": "cm_contracts",
+                            "agg": "count",
+                        },
+                        {
+                            "label": "Đợt thanh toán chờ",
+                            "table": "cm_payment_schedules",
+                            "agg": "count_status",
+                            "status": "PENDING",
+                        },
+                    ],
+                    "tabs": [
+                        {
+                            "id": "contracts",
+                            "label": "Hợp đồng",
+                            "table": "cm_contracts",
+                            "singular": "Hợp đồng",
+                            "columns": [
+                                {"key": "name", "label": "Tên HĐ", "type": "text"},
+                                {
+                                    "key": "status",
+                                    "label": "Trạng thái",
+                                    "type": "select",
+                                },
+                            ],
+                        },
+                        {
+                            "id": "schedules",
+                            "label": "Lịch thanh toán",
+                            "table": "cm_payment_schedules",
+                            "singular": "Đợt",
+                            "columns": [
+                                {
+                                    "key": "name",
+                                    "label": "Đợt thanh toán",
+                                    "type": "text",
+                                },
+                                {
+                                    "key": "status",
+                                    "label": "Trạng thái",
+                                    "type": "select",
+                                },
+                            ],
+                        },
+                        {
+                            "id": "renewals",
+                            "label": "Gia hạn",
+                            "table": "cm_renewals",
+                            "singular": "Gia hạn",
+                            "columns": [
+                                {
+                                    "key": "name",
+                                    "label": "Yêu cầu gia hạn",
+                                    "type": "text",
+                                },
+                                {
+                                    "key": "status",
+                                    "label": "Trạng thái",
+                                    "type": "select",
+                                },
+                            ],
+                        },
+                    ],
+                },
+                "seed_rows": {
+                    "cm_contracts": [
+                        {"name": "Hợp đồng ERP ICTU 2026", "status": "ACTIVE"}
+                    ],
+                    "cm_payment_schedules": [
+                        {"name": "Thanh toán đợt 1", "status": "PENDING"}
+                    ],
+                    "cm_renewals": [
+                        {"name": "Gia hạn gói bảo trì năm 2", "status": "PENDING"}
+                    ],
+                },
+            }
+        )
+    )
+    synthesizer = PluginSynthesizer(llm=llm)
+    bp = await synthesizer.synthesize_blueprint("Quản lý hợp đồng")
+
+    tab_tables = [t["table"] for t in bp["ui_schema"]["tabs"]]
+    assert tab_tables == [
+        "contract_contracts",
+        "contract_payment_schedules",
+        "contract_renewals",
+    ]
+    assert [k["table"] for k in bp["ui_schema"]["kpis"]] == [
+        "contract_contracts",
+        "contract_payment_schedules",
+    ]
+    assert "Hợp đồng ERP ICTU 2026" in bp["seed_sql"]
+    assert "contract_contracts" in bp["manifest_yaml"]
+    assert "cm_contracts" not in bp["manifest_yaml"]
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    repo = AsyncMock()
+    repo.get_by_code_name.return_value = SimpleNamespace(id=uuid.uuid4())
+
+    published = await publish_studio_plugin(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        manifest_yaml=bp["manifest_yaml"],
+        seed_sql=bp["seed_sql"],
+        ui_schema=bp["ui_schema"],
+        reviewed=True,
+        plugin_repo=repo,
+        parser=parser,
+    )
+    assert published["status"] == "published"
