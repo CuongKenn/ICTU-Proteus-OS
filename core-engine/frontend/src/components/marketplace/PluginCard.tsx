@@ -85,6 +85,9 @@ export const PluginCard: React.FC<PluginCardProps> = ({
     setImgError(false);
   }, [plugin.iconUrl]);
 
+  const hasRemoteIcon =
+    typeof plugin.iconUrl === "string" &&
+    /^https?:\/\//i.test(plugin.iconUrl.trim());
   const visual = getPluginVisual(plugin.codeName, plugin.category, "w-5 h-5");
 
   const renderUninstallButton = () => {
@@ -138,9 +141,9 @@ export const PluginCard: React.FC<PluginCardProps> = ({
       {/* Header */}
       <div className="flex items-start gap-3.5">
         <div className="plugin-icon w-12 h-12 rounded-xl">
-          {plugin.iconUrl && !imgError ? (
+          {hasRemoteIcon && !imgError ? (
             <Image
-              src={plugin.iconUrl}
+              src={plugin.iconUrl as string}
               alt={plugin.name}
               width={28}
               height={28}
