@@ -98,7 +98,11 @@ class AICommandUseCase:
         self._last_approval_error: str | None = None
 
     async def _resolve_mattermost_channel_id(self, tenant_id: Any) -> str:
-        """Ưu tiên kênh `Cảnh báo hệ thống` riêng của tenant (`tenants.notify_channel_id`)."""
+        """Ưu tiên kênh `Cảnh báo hệ thống` riêng của tenant (notify_channel_id / tenant_integrations)."""
+        from app.core.use_cases.tenant_onboarding import (
+            resolve_tenant_mattermost_channel_id,
+        )
+
         fallback = str(getattr(settings, "MATTERMOST_SYSTEM_CHANNEL_ID", "") or "")
         if not tenant_id:
             return fallback
@@ -116,25 +120,14 @@ class AICommandUseCase:
                     repo = SQLAlchemyTenantRepository(session=db_session)
                 except Exception:
                     repo = None
-        if repo is not None:
-            try:
-                parsed_tid = (
-                    tenant_id
-                    if isinstance(tenant_id, uuid.UUID)
-                    else uuid.UUID(str(tenant_id))
-                )
-                tenant = await repo.get_by_id(parsed_tid)
-                notify_ch = (
-                    getattr(tenant, "notify_channel_id", None) if tenant else None
-                )
-                if isinstance(notify_ch, str) and notify_ch.strip():
-                    return notify_ch.strip()
-            except Exception as err:
-                logger.warning(
-                    "Tra kênh Mattermost của tenant thất bại (fallback global): %s",
-                    err,
-                )
-        return fallback
+        if repo is None:
+            return fallback
+        return await resolve_tenant_mattermost_channel_id(
+            repo,
+            tenant_id,
+            mm_adapter=self.mattermost_adapter,
+            fallback=fallback,
+        )
 
     async def _update_mattermost_approval_post(
         self,
@@ -1208,6 +1201,12 @@ class AICommandUseCase:
         )
         try:
             target_channel_id = await self._resolve_mattermost_channel_id(ctx.tenant_id)
+            if not target_channel_id:
+                logger.warning(
+                    "Không tìm thấy kênh Mattermost cho tenant, dùng channel_id rỗng",
+                    tenant_id=str(ctx.tenant_id),
+                    command_id=str(body.command_id),
+                )
             message_id = await self.mattermost_adapter.send_interactive_message(
                 channel_id=target_channel_id,
                 text=msg_text,
