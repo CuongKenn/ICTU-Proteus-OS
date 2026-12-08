@@ -102,7 +102,7 @@ class MattermostAdapter(AbstractChatOpsPort):
             _ts = str(int(_time.time()))
             _sig = _hmac.new(
                 secret.encode("utf-8"),
-                f"{action_id}.{_ts}".encode("utf-8"),
+                f"{act_id}.{_ts}".encode("utf-8"),
                 _hashlib.sha256,
             ).hexdigest()
             context["_sig"] = _sig
@@ -164,7 +164,7 @@ class MattermostAdapter(AbstractChatOpsPort):
     ) -> None:
         """Cập nhật nội dung một bài đăng Mattermost qua PUT /api/v4/posts/{post_id}."""
         payload: dict[str, Any] = {"id": post_id, "message": message}
-        if props:
+        if props is not None:
             payload["props"] = props
         await self._call("PUT", f"/api/v4/posts/{post_id}", json=payload)
 

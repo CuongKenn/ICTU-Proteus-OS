@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -1057,3 +1057,140 @@ async def test_count_pending_and_unread_exclude_expired_and_self_issued():
 
     assert pending_cnt == 1  # only actionable_row
     assert unread_cnt == 2  # actionable_row + info_result_row
+
+
+@pytest.mark.asyncio
+async def test_ai_command_routes_mattermost_to_tenant_notify_channel_and_syncs_post():
+    from app.adapters.external.mattermost_adapter import MattermostAdapter
+
+    tenant_id = uuid.uuid4()
+    proposer_id = uuid.uuid4()
+    approver_id = uuid.uuid4()
+    cmd_id = uuid.uuid4()
+
+    ctx = TenantContext(
+        tenant_id=tenant_id,
+        user_id=proposer_id,
+        roles=["training_internal_manager"],
+        full_name="Hà Lưu",
+        email="ha@ictu.edu.vn",
+    )
+
+    plugin_repo = AsyncMock()
+    plugin_repo.list_installed.return_value = ([], 0)
+    ai_command_repo = AsyncMock()
+    dsl_dry_run_repo = AsyncMock()
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["core:users:invite"]
+    tenant_repo = AsyncMock()
+    tenant_repo.get_by_id.return_value = SimpleNamespace(
+        id=tenant_id,
+        notify_channel_id="mm-qtech-alerts-chan",
+    )
+    mattermost_adapter = AsyncMock()
+    mattermost_adapter.send_interactive_message.return_value = "mm-post-42"
+    n8n_adapter = AsyncMock()
+    n8n_adapter.trigger_webhook.return_value = {"ok": True}
+    notification_repo = AsyncMock()
+    notification_repo.create_notification.return_value = {
+        "id": str(uuid.uuid4()),
+        "tenant_id": str(tenant_id),
+        "category": "AI_APPROVAL",
+        "action_status": "PENDING",
+    }
+    notification_repo.sync_ai_command_status.return_value = []
+
+    uc = AICommandUseCase(
+        plugin_repo=plugin_repo,
+        ai_command_repo=ai_command_repo,
+        dsl_dry_run_repo=dsl_dry_run_repo,
+        role_repo=role_repo,
+        mattermost_adapter=mattermost_adapter,
+        n8n_adapter=n8n_adapter,
+        z3_adapter=SimpleNamespace(
+            verify_action=AsyncMock(return_value={"verified": True})
+        ),
+        notification_repo=notification_repo,
+        tenant_repo=tenant_repo,
+    )
+    uc.dry_run_engine = MagicMock()
+    uc.dry_run_engine.execute_dry_run = AsyncMock(return_value={"preview": "Mời user"})
+
+    cmd = AICommandDTO(
+        command_id=cmd_id,
+        dsl_version="1.0",
+        action="core.users.invite",
+        effect="write",
+        parameters={"email": "new@ictu.edu.vn"},
+        approval_message="Mời nhân sự",
+    )
+    st, _msg, _dry = await uc.execute(cmd, ctx)
+    assert st == AICommandStatus.PENDING_APPROVAL
+
+    # 1. Interactive message must target tenant.notify_channel_id, not global fallback
+    send_kwargs = mattermost_adapter.send_interactive_message.call_args.kwargs
+    assert send_kwargs["channel_id"] == "mm-qtech-alerts-chan"
+    assert "Hà Lưu (ha@ictu.edu.vn)" in send_kwargs["text"]
+    assert "mm-post-42" == str(
+        ai_command_repo.update_command_approval.call_args.kwargs[
+            "mattermost_message_id"
+        ]
+    )
+
+    # 2. Approving on Web syncs status back to Mattermost post with props={}
+    user_repo = AsyncMock()
+    user_repo.get_by_keycloak_id = AsyncMock(
+        return_value=SimpleNamespace(
+            id=approver_id,
+            tenant_id=tenant_id,
+            roles=["general_manager"],
+            full_name="Giám Đốc",
+            email="director@ictu.edu.vn",
+            is_active=True,
+        )
+    )
+    uc.user_repo = user_repo
+    ai_command_repo.get_command_by_id = AsyncMock(
+        return_value={
+            "id": cmd_id,
+            "tenant_id": tenant_id,
+            "user_id": proposer_id,
+            "issued_by_user_id": proposer_id,
+            "status": "PENDING_APPROVAL",
+            "effect": "write",
+            "action": "core.users.invite",
+            "parameters": {"email": "new@ictu.edu.vn"},
+            "mattermost_message_id": "mm-post-42",
+        }
+    )
+    ai_command_repo.update_command_approval = AsyncMock(return_value=1)
+
+    with patch.object(
+        uc,
+        "_execute_core_write_action",
+        new=AsyncMock(return_value=(True, {"message": "OK"})),
+    ):
+        outcome = await uc.process_approval(
+            str(cmd_id),
+            str(approver_id),
+            "approve",
+            approver_roles=["general_manager"],
+        )
+
+    assert outcome == "approved"
+    mattermost_adapter.update_message.assert_awaited_once()
+    upd_args, upd_kwargs = mattermost_adapter.update_message.call_args
+    assert upd_args[0] == "mm-post-42"
+    assert "Đã phê duyệt" in upd_args[1]
+    assert upd_kwargs["props"] == {}
+
+    # 3. MattermostAdapter.update_message sends props={} explicitly when props is {}
+    mm = MattermostAdapter(client=AsyncMock())
+    mm.token = "tok"
+    mm._call = AsyncMock()
+    await mm.update_message("p-1", "done", props={})
+    mm._call.assert_awaited_once_with(
+        "PUT",
+        "/api/v4/posts/p-1",
+        json={"id": "p-1", "message": "done", "props": {}},
+    )

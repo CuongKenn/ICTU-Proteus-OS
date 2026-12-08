@@ -561,12 +561,14 @@ async def get_ai_command_use_case(
         SQLAlchemyNotificationRepository,
     )
     from app.adapters.repositories.role_repo import RoleRepository
+    from app.adapters.repositories.tenant_repo import SQLAlchemyTenantRepository
     from app.adapters.repositories.user_repo import SQLAlchemyUserRepository
 
     ai_command_repo = SQLAlchemyAICommandRepository(session=db)
     audit_log_repo = SQLAlchemyAuditLogRepository(session=db)
     notification_repo = SQLAlchemyNotificationRepository(session=db)
     role_repo = RoleRepository(session=db)
+    tenant_repo = SQLAlchemyTenantRepository(session=db)
     user_repo = SQLAlchemyUserRepository(session=db)
     redis_client = getattr(
         getattr(getattr(request, "app", None), "state", None), "redis_client", None
@@ -586,6 +588,7 @@ async def get_ai_command_use_case(
         notification_repo=notification_repo,
         redis_client=redis_client,
         session=db,
+        tenant_repo=tenant_repo,
     )
 
 
