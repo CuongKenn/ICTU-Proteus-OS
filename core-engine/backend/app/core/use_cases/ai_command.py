@@ -932,11 +932,12 @@ class AICommandUseCase:
                     or getattr(ctx, "email", None)
                     or "Nhân sự"
                 )
+                target_role = self._resolve_approval_target_role(body.action)
                 notif = await self.notification_repo.create_notification(
                     tenant_id=ctx.tenant_id,
                     title=f"Phê duyệt AI: {body.action}",
                     message=str(summary_text),
-                    target_role="tenant_admin",
+                    target_role=target_role,
                     category="AI_APPROVAL",
                     severity="critical" if body.effect == "critical" else "warning",
                     action_type="ai_command_approval",
@@ -1278,6 +1279,47 @@ class AICommandUseCase:
         prefix = act.split(".", 1)[0]
         plugin_code = resolve_plugin_code(prefix, manifest_parser=self.manifest_parser)
         return plugin_code, f"/plugins/{plugin_code}"
+
+    def _resolve_approval_target_role(self, action: str | None) -> str:
+        """Định tuyến thông báo HITL tới role quản lý/phê duyệt của plugin tương ứng."""
+        act = str(action or "").strip()
+        if not act or act.startswith("core."):
+            return "tenant_admin"
+        plugin_code, _ = self._resolve_notification_target(act)
+        if not plugin_code or plugin_code == "core":
+            return "tenant_admin"
+
+        if self.manifest_parser is not None:
+            try:
+                manifest = self.manifest_parser.parse(plugin_code)
+                roles = getattr(manifest, "roles", None) or []
+                for role in roles:
+                    r_name = str(getattr(role, "name", "") or "").strip()
+                    if r_name.endswith("_manager"):
+                        return r_name
+                for role in roles:
+                    r_name = str(getattr(role, "name", "") or "").strip()
+                    if r_name.endswith("_admin") or r_name.endswith("_approver"):
+                        return r_name
+                for role in roles:
+                    r_name = str(getattr(role, "name", "") or "").strip()
+                    if not r_name or r_name.endswith("_viewer"):
+                        continue
+                    r_perms = [
+                        str(p) for p in (getattr(role, "permissions", None) or [])
+                    ]
+                    if any(
+                        p.endswith(
+                            (":approve", ".approve", ":write", ".write", ":*", ".*")
+                        )
+                        for p in r_perms
+                    ):
+                        return r_name
+            except Exception:
+                pass
+
+        slug = plugin_code.removesuffix("-module").replace("-", "_")
+        return f"{slug}_manager" if slug else "tenant_admin"
 
     async def _notify_requester_outcome(
         self,

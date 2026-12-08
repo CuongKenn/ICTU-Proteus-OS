@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -216,10 +217,29 @@ class SQLAlchemyNotificationRepository:
                 r_repo = RoleRepository(session=self.session)
                 for lid in user_ids:
                     perms = await r_repo.get_user_permissions(lid, tenant_id=tenant_id)
-                    if perms and has_wildcard_permission([str(p) for p in perms]):
+                    if not perms:
+                        continue
+                    perm_strs = [str(p) for p in perms]
+                    if has_wildcard_permission(perm_strs):
                         if "tenant_admin" not in clean_roles:
                             clean_roles.append("tenant_admin")
                         break
+                    for p in perm_strs:
+                        if not p.endswith(
+                            (":approve", ".approve", ":write", ".write", ":*", ".*")
+                        ):
+                            continue
+                        pfx = (
+                            p.split(":", 1)[0]
+                            .split(".", 1)[0]
+                            .replace("-", "_")
+                            .strip()
+                        )
+                        if not pfx or not re.fullmatch(r"[a-z0-9_]+", pfx):
+                            continue
+                        for role_alias in (f"{pfx}_manager", f"{pfx}_admin"):
+                            if role_alias not in clean_roles:
+                                clean_roles.append(role_alias)
             except Exception:
                 pass
 

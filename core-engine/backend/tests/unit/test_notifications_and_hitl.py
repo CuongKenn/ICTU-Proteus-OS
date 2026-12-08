@@ -783,3 +783,159 @@ async def test_expired_ai_command_syncs_expired_notification():
         notif_repo.sync_ai_command_status.call_args.kwargs["action_status"] == "EXPIRED"
     )
     assert notif_repo.create_notification.call_args.kwargs["action_status"] == "EXPIRED"
+
+
+@pytest.mark.asyncio
+async def test_ai_approval_routes_to_plugin_manager_and_admin_visibility(tmp_path):
+    from unittest.mock import patch
+
+    from app.adapters.external.local_manifest_parser import LocalManifestParser
+    from app.adapters.repositories.notification_repo import (
+        SQLAlchemyNotificationRepository,
+    )
+    from app.core.domain.entities import PluginStatus
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    plugin_dir = runtime_dir / "training-internal-module"
+    plugin_dir.mkdir()
+    (plugin_dir / "manifest.yaml").write_text(
+        """
+name: "training-internal-module"
+display_name: "Đào tạo Nội bộ"
+version: "1.0.0"
+description: "Đào tạo"
+author: "Proteus AI"
+license: "AGPL-3.0-or-later"
+category: "Operations"
+compatibility:
+  proteus_os_min_version: "1.0.0"
+workflows:
+  - id: "wf_training_internal_enrollments_create"
+    file: "workflows/enrollments_create.json"
+    name: "Tạo đăng ký"
+    trigger: "webhook"
+roles:
+  - name: "training_internal_manager"
+    permissions: ["training_internal:*:read", "training_internal:*:write", "training_internal:*:approve"]
+  - name: "training_internal_viewer"
+    permissions: ["training_internal:*:read"]
+""".strip() + "\n",
+        encoding="utf-8",
+    )
+
+    tenant_id = uuid.uuid4()
+    requester_id = uuid.uuid4()
+    plugin_repo = AsyncMock()
+    plugin_repo.get_tenant_plugin_status_by_code.return_value = PluginStatus.ACTIVE
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["training_internal:*:write"]
+    notif_repo = AsyncMock()
+    notif_repo.create_notification.return_value = {"id": str(uuid.uuid4())}
+
+    uc = AICommandUseCase(
+        plugin_repo=plugin_repo,
+        ai_command_repo=AsyncMock(),
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=role_repo,
+        mattermost_adapter=AsyncMock(),
+        n8n_adapter=AsyncMock(),
+        manifest_parser=parser,
+        z3_adapter=SimpleNamespace(
+            verify_action=AsyncMock(return_value={"verified": True})
+        ),
+        notification_repo=notif_repo,
+    )
+    uc.dry_run_engine = MagicMock()
+    uc.dry_run_engine.execute_dry_run = AsyncMock(return_value={"preview": "OK"})
+
+    assert uc._resolve_approval_target_role("core.users.invite") == "tenant_admin"
+
+    cmd = AICommandDTO(
+        command_id=uuid.uuid4(),
+        dsl_version="1.0",
+        action="training.wf_training_internal_enrollments_create",
+        effect="write",
+        parameters={"raw_input": "Thêm học viên"},
+    )
+    ctx = TenantContext(
+        tenant_id=tenant_id,
+        user_id=requester_id,
+        roles=["hr_viewer"],
+        full_name="Tester",
+    )
+    st, _msg, _dry = await uc.execute(cmd, ctx)
+    assert st == AICommandStatus.PENDING_APPROVAL
+
+    notif_kwargs = notif_repo.create_notification.call_args.kwargs
+    assert notif_kwargs["target_role"] == "training_internal_manager"
+    sample_notif = {
+        "user_id": None,
+        "target_role": notif_kwargs["target_role"],
+    }
+
+    assert is_notification_visible_to_user(
+        sample_notif, uuid.uuid4(), ["training_internal_manager"]
+    )
+    assert is_notification_visible_to_user(sample_notif, uuid.uuid4(), ["tenant_admin"])
+    assert not is_notification_visible_to_user(
+        sample_notif, uuid.uuid4(), ["training_internal_viewer"]
+    )
+    assert not is_notification_visible_to_user(
+        sample_notif, uuid.uuid4(), ["crm_manager"]
+    )
+
+    # Role tùy biến mang quyền :approve/:write cũng nhìn thấy thông báo phân hệ, :read thì không
+    repo = SQLAlchemyNotificationRepository(session=AsyncMock())
+    lead_id = uuid.uuid4()
+    viewer_id = uuid.uuid4()
+
+    with (
+        patch(
+            "app.adapters.repositories.user_repo.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(
+                return_value=SimpleNamespace(
+                    id=lead_id,
+                    tenant_id=tenant_id,
+                    is_active=True,
+                    roles=["training_lead"],
+                )
+            ),
+        ),
+        patch(
+            "app.adapters.repositories.role_repo.RoleRepository.get_user_permissions",
+            new=AsyncMock(return_value=["training_internal:*:approve"]),
+        ),
+    ):
+        lead_roles = await repo.resolve_effective_roles(tenant_id, lead_id, ["user"])
+    assert "training_internal_manager" in lead_roles
+    assert is_notification_visible_to_user(sample_notif, lead_id, lead_roles)
+
+    with (
+        patch(
+            "app.adapters.repositories.user_repo.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(
+                return_value=SimpleNamespace(
+                    id=viewer_id,
+                    tenant_id=tenant_id,
+                    is_active=True,
+                    roles=["training_internal_viewer"],
+                )
+            ),
+        ),
+        patch(
+            "app.adapters.repositories.role_repo.RoleRepository.get_user_permissions",
+            new=AsyncMock(return_value=["training_internal:*:read"]),
+        ),
+    ):
+        viewer_roles = await repo.resolve_effective_roles(
+            tenant_id, viewer_id, ["user"]
+        )
+    assert "training_internal_manager" not in viewer_roles
+    assert not is_notification_visible_to_user(sample_notif, viewer_id, viewer_roles)
