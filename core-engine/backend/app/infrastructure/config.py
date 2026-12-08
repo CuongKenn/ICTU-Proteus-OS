@@ -109,6 +109,8 @@ class Settings(BaseSettings):
 
     # ─── Layer 3 (Context Broker & Digital Twin) ──────────────
     LAYER3_ENABLED: bool = False
+    CONTEXT_AUTO_SYNC_ENABLED: bool = True
+    CONTEXT_AUTO_SYNC_INTERVAL_SECONDS: int = 5
     ORION_URL: str = "http://localhost:1026"
     ORION_WEBHOOK_SECRET: str = ""
     MONGO_URL: str = "mongodb://localhost:27017"

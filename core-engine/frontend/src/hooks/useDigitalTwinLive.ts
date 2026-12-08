@@ -271,11 +271,13 @@ export interface UseDigitalTwinLiveReturn {
   setLiveEnabled: (enabled: boolean) => void;
   isLoading: boolean;
   isRefreshing: boolean;
+  isSyncing: boolean;
   error: string | null;
   lastUpdatedAt: string | null;
   emptyHint: string | null;
   schemaReady: boolean;
   refresh: () => Promise<void>;
+  syncFromPlugins: () => Promise<void>;
 }
 
 export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
@@ -291,6 +293,7 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
     useState<TwinConnectionMode>("live_poll");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [emptyHint, setEmptyHint] = useState<string | null>(null);
@@ -501,6 +504,26 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
     await fetchSnapshot(false);
   }, [fetchSnapshot]);
 
+  const syncFromPlugins = useCallback(async () => {
+    if (isSyncing) return;
+    setIsSyncing(true);
+    setError(null);
+    try {
+      await api.post("/v1/context/sync");
+      await fetchSnapshot(false);
+    } catch (err) {
+      logger.warn("Failed to sync Digital Twin from active plugins", err);
+      setError(
+        extractErrorMessage(
+          err,
+          "Không thể đồng bộ dữ liệu từ các Plugin vào Bản sao số."
+        )
+      );
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [fetchSnapshot, isSyncing]);
+
   return useMemo(
     () => ({
       entities,
@@ -511,11 +534,13 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
       setLiveEnabled,
       isLoading,
       isRefreshing,
+      isSyncing,
       error,
       lastUpdatedAt,
       emptyHint,
       schemaReady,
       refresh,
+      syncFromPlugins,
     }),
     [
       connectionMode,
@@ -524,11 +549,13 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
       error,
       isLoading,
       isRefreshing,
+      isSyncing,
       lastUpdatedAt,
       liveEnabled,
       refresh,
       schemaReady,
       source,
+      syncFromPlugins,
       total,
     ]
   );

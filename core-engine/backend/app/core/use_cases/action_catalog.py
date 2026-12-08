@@ -126,6 +126,11 @@ CORE_ACTIONS: list[CatalogAction] = [
         "write",
         "Lưu/tạo tài liệu mới vào tri thức nội bộ (Outline Wiki). Cần phê duyệt.",
     ),
+    CatalogAction(
+        "core.context.query",
+        "read",
+        "Tra cứu trạng thái thời gian thực của Bản sao số (Digital Twin: phòng họp, tài sản, nhân sự, sự cố, cảnh báo).",
+    ),
 ]
 
 # Core read actions mở cho MỌI role đã đăng nhập (docs/dsl-spec.md §3.1,
@@ -135,6 +140,7 @@ CORE_PUBLIC_READ_ACTIONS: frozenset[str] = frozenset(
         "core.chat.reply",
         "core.plugins.list",
         "core.knowledge.search",
+        "core.context.query",
     }
 )
 

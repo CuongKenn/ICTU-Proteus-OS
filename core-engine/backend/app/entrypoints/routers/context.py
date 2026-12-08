@@ -29,10 +29,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.external.local_manifest_parser import LocalManifestParser
 from app.adapters.external.orion_adapter import OrionAdapter
 from app.adapters.repositories.outbox_repository import SQLAlchemyOutboxRepository
+from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
 from app.core.domain.entities import TenantContext
 from app.core.domain.geo_utils import parse_ngsi_ld_geoproperty
+from app.core.use_cases.context_auto_sync import (
+    FK_ENTITY_TYPE_MAP,
+    reconcile_tenant_digital_twin,
+)
 from app.core.use_cases.manifest_validator import _PROHIBITED_NGSI_COLUMNS
 from app.entrypoints.dependencies import get_current_tenant_context, require_permission
 from app.infrastructure.config import settings
@@ -286,28 +292,7 @@ ETSI_NGSI_LD_CONTEXT: list[str] = [
     "https://uri.etsi.org/ngsi-ld/v1.6/ngsi-ld-core-context-v1.6.jsonld",
 ]
 
-_FK_ENTITY_TYPE_MAP: dict[str, str] = {
-    "room": "Room",
-    "organizer": "Employee",
-    "employee": "Employee",
-    "assignee": "Employee",
-    "requester": "Employee",
-    "user": "Employee",
-    "manager": "Employee",
-    "issuer": "Employee",
-    "department": "Department",
-    "dept": "Department",
-    "asset": "Asset",
-    "project": "Project",
-    "customer": "Customer",
-    "vendor": "Supplier",
-    "supplier": "Supplier",
-    "category": "Category",
-    "building": "Building",
-    "facility": "Building",
-    "booking": "MeetingBooking",
-    "ticket": "Ticket",
-}
+_FK_ENTITY_TYPE_MAP = FK_ENTITY_TYPE_MAP
 
 _WKT_POINT_RE = re.compile(
     r"POINT\s*\(\s*([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s*\)",
@@ -630,6 +615,62 @@ async def get_context_health(
         "schema_ready": ready,
         "table": "context.entity_state",
         "migration": "n8i9j0k1l2m3_create_context_schema_and_tables",
+        "auto_sync_enabled": settings.CONTEXT_AUTO_SYNC_ENABLED,
+        "layer3_enabled": settings.LAYER3_ENABLED,
+    }
+
+
+async def _drain_outbox_optional(request: Request) -> int:
+    """Xả nhanh hàng đợi outbox trong chế độ không chạy Orion worker rời."""
+    if settings.LAYER3_ENABLED:
+        return 0
+    try:
+        from app.workers.context_sync_worker import ContextSyncWorker
+
+        worker = ContextSyncWorker(
+            session_factory=AsyncSessionLocal,
+            redis_client=getattr(
+                getattr(request.app, "state", None), "redis_client", None
+            ),
+            http_client=getattr(
+                getattr(request.app, "state", None), "http_client", None
+            ),
+            orion_optional=True,
+        )
+        return await worker.process_batch()
+    except Exception as exc:
+        logger.warning("Optional outbox drain skipped on /context/sync: %s", exc)
+        return 0
+
+
+@router.post("/sync", status_code=status.HTTP_200_OK)
+async def sync_tenant_digital_twin(
+    request: Request,
+    session: AsyncSession = Depends(get_db_transactional),
+    tenant_context: TenantContext = Depends(require_permission("context.manage")),
+):
+    """Đối soát trigger Outbox, đồng bộ dữ liệu thật từ Plugin ACTIVE lên Digital Twin."""
+    tenant_id_str = str(tenant_context.tenant_id)
+    await set_session_tenant(session, tenant_id_str)
+
+    plugin_repo = SQLAlchemyPluginRepository(session=session)
+    manifest_parser = LocalManifestParser()
+    stats = await reconcile_tenant_digital_twin(
+        session=session,
+        tenant_id=tenant_context.tenant_id,
+        plugin_repo=plugin_repo,
+        manifest_parser=manifest_parser,
+    )
+    await session.commit()
+
+    outbox_processed = await _drain_outbox_optional(request)
+    return {
+        "status": "success",
+        "tenant_id": tenant_id_str,
+        "plugins_checked": stats["plugins_checked"],
+        "triggers_ensured": stats["triggers_ensured"],
+        "entities_synced": stats["entities_synced"],
+        "outbox_processed": outbox_processed,
     }
 
 

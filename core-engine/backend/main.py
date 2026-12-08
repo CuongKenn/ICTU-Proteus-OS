@@ -428,6 +428,53 @@ async def lifespan(app: FastAPI):
         minute=settings.EXPORT_CRON_MINUTE,
         id="nightly_data_export",
     )
+
+    async def run_context_auto_sync_drain() -> None:
+        """Tự động xả bảng context_outbox lên entity_state khi không chạy worker rời."""
+        if not settings.CONTEXT_AUTO_SYNC_ENABLED or settings.LAYER3_ENABLED:
+            return
+        try:
+            from app.workers.context_sync_worker import ContextSyncWorker
+
+            worker = ContextSyncWorker(
+                session_factory=AsyncSessionLocal,
+                redis_client=getattr(app.state, "redis_client", None),
+                http_client=getattr(app.state, "http_client", None),
+                orion_optional=True,
+            )
+            await worker.process_batch()
+        except Exception as exc:
+            logger.warning("Context auto-sync drain skipped: %s", exc)
+
+    async def run_startup_digital_twin_reconcile() -> None:
+        """Đối soát trigger Outbox + backfill thực thể thật lúc backend khởi động."""
+        if not settings.CONTEXT_AUTO_SYNC_ENABLED:
+            return
+        try:
+            from app.core.use_cases.context_auto_sync import (
+                reconcile_all_tenants_digital_twin,
+            )
+
+            stats = await reconcile_all_tenants_digital_twin(
+                AsyncSessionLocal, LocalManifestParser()
+            )
+            await run_context_auto_sync_drain()
+            logger.info("Digital Twin startup reconcile completed: %s", stats)
+        except Exception as exc:
+            logger.warning("Digital Twin startup reconcile skipped: %s", exc)
+
+    startup_twin_task: asyncio.Task | None = None
+    if settings.CONTEXT_AUTO_SYNC_ENABLED:
+        startup_twin_task = asyncio.create_task(run_startup_digital_twin_reconcile())
+        scheduler.add_job(
+            run_context_auto_sync_drain,
+            "interval",
+            seconds=max(2, settings.CONTEXT_AUTO_SYNC_INTERVAL_SECONDS),
+            id="context_auto_sync",
+            max_instances=1,
+            coalesce=True,
+        )
+
     scheduler.start()
     # Khởi động Event Subscriber Worker (Redis Pub/Sub)
     manifest_parser = LocalManifestParser()
@@ -457,6 +504,12 @@ async def lifespan(app: FastAPI):
 
     # Đóng kết nối
     scheduler.shutdown()
+    if startup_twin_task is not None and not startup_twin_task.done():
+        startup_twin_task.cancel()
+        try:
+            await startup_twin_task
+        except asyncio.CancelledError:
+            pass
     event_bus_task.cancel()
     try:
         await event_bus_task

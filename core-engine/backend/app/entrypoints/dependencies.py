@@ -585,6 +585,7 @@ async def get_ai_command_use_case(
         user_repo=user_repo,
         notification_repo=notification_repo,
         redis_client=redis_client,
+        session=db,
     )
 
 

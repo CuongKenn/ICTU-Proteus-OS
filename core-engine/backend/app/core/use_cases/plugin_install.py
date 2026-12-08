@@ -861,6 +861,30 @@ class PluginInstallUseCase:
                             )
                         except Exception:
                             pass
+
+                # Tự động đồng bộ dữ liệu seed/hiện có của plugin lên Bản sao số
+                try:
+                    from app.core.use_cases.context_auto_sync import (
+                        backfill_plugin_entities,
+                    )
+
+                    await self.session.execute(text("SAVEPOINT backfill_ngsi"))
+                    await backfill_plugin_entities(
+                        self.session, context.tenant_id, manifest
+                    )
+                    await self.session.execute(text("RELEASE SAVEPOINT backfill_ngsi"))
+                except Exception as backfill_err:
+                    logger.warning(
+                        "Digital Twin backfill skipped during install for %s: %s",
+                        plugin_code_name,
+                        backfill_err,
+                    )
+                    try:
+                        await self.session.execute(
+                            text("ROLLBACK TO SAVEPOINT backfill_ngsi")
+                        )
+                    except Exception:
+                        pass
         finally:
             if has_schema:
                 await self.session.execute(

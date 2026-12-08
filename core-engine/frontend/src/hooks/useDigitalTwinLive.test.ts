@@ -14,6 +14,7 @@ import {
 vi.mock("@/lib/api", () => ({
   default: {
     get: vi.fn(),
+    post: vi.fn(),
   },
   extractErrorMessage: (_err: unknown, fallback: string) => fallback,
 }));
@@ -219,5 +220,55 @@ describe("useDigitalTwinLive (#881)", () => {
         target_label: "asset-gpu-01",
       },
     ]);
+  });
+
+  it("calls POST /v1/context/sync and refreshes snapshot on syncFromPlugins", async () => {
+    const mockGet = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          tenant_id: "11111111-1111-4111-8111-111111111111",
+          source: "entity_state",
+          total: 0,
+          entities: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          tenant_id: "11111111-1111-4111-8111-111111111111",
+          source: "entity_state",
+          total: 1,
+          entities: [
+            {
+              entity_id:
+                "urn:ngsi-ld:Room:11111111-1111-4111-8111-111111111111:room-a1",
+              type: "Room",
+              tenant_id: "11111111-1111-4111-8111-111111111111",
+              coordinates: null,
+              payload: { name: { type: "Property", value: "Phòng Họp Lớn A1" } },
+            },
+          ],
+        },
+      });
+    const mockPost = vi.fn().mockResolvedValue({
+      data: { status: "success", entities_synced: 1 },
+    });
+    (api.get as unknown as ReturnType<typeof vi.fn>) = mockGet;
+    (api.post as unknown as ReturnType<typeof vi.fn>) = mockPost;
+
+    const { result } = renderHook(() => useDigitalTwinLive());
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(result.current.entities).toHaveLength(0);
+
+    await act(async () => {
+      await result.current.syncFromPlugins();
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/v1/context/sync");
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(result.current.entities).toHaveLength(1);
+    expect(result.current.isSyncing).toBe(false);
   });
 });
