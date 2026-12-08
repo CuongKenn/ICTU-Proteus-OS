@@ -9,7 +9,7 @@ import { getSession } from "next-auth/react";
 import api from "@/lib/api";
 import { logger } from "@/lib/logger";
 import { useNotificationStore } from "@/store/notificationStore";
-import { usePlugins } from "@/hooks/usePlugins";
+import { usePlugins, notifyPluginsChanged } from "@/hooks/usePlugins";
 import type { PluginInfo, InstallTaskStatus, CredentialInput, InstallTaskStep } from "@/types";
 import type { PluginStatus } from "@/components/marketplace/PluginCard";
 
@@ -25,6 +25,7 @@ interface UseMarketplaceReturn {
   installSteps: InstallTaskStep[];
   installPlugin: (pluginId: string, credentials?: CredentialInput[]) => Promise<void>;
   uninstallPlugin: (pluginId: string, confirmName?: string) => Promise<void | { task_id: string }>;
+  deleteStudioPlugin: (codeName: string) => Promise<{ message: string }>;
   closeProgress: () => void;
 }
 
@@ -145,6 +146,7 @@ export function useMarketplace(onInstallSuccess?: () => void): UseMarketplaceRet
           }
           setTrigger((t) => t + 1);
           onInstallSuccessRef.current?.();
+          notifyPluginsChanged?.();
           scheduleInstallReset();
         } else if (
           overallStatus === "FAILED_DIRTY" ||
@@ -212,6 +214,7 @@ export function useMarketplace(onInstallSuccess?: () => void): UseMarketplaceRet
           useNotificationStore.getState().addToast("success", "Đã gỡ cài đặt Plugin thành công.");
           setTrigger((t) => t + 1);
           onInstallSuccessRef.current?.();
+          notifyPluginsChanged?.();
           scheduleInstallReset();
         } else if (
           overallStatus === "FAILED_DIRTY" ||
@@ -248,6 +251,7 @@ export function useMarketplace(onInstallSuccess?: () => void): UseMarketplaceRet
         useNotificationStore.getState().addToast("success", "Đã gỡ cài đặt Plugin thành công.");
         setTrigger((t) => t + 1);
         onInstallSuccessRef.current?.();
+        notifyPluginsChanged?.();
         scheduleInstallReset();
         return;
       }
@@ -264,6 +268,7 @@ export function useMarketplace(onInstallSuccess?: () => void): UseMarketplaceRet
           useNotificationStore.getState().addToast("success", "Đã gỡ cài đặt Plugin thành công.");
           setTrigger((t) => t + 1);
           onInstallSuccessRef.current?.();
+          notifyPluginsChanged?.();
           scheduleInstallReset();
           return;
         }
@@ -358,6 +363,28 @@ export function useMarketplace(onInstallSuccess?: () => void): UseMarketplaceRet
     return data;
   }, [uninstall, pollUninstallStatus, clearResetTimer]);
 
+  const deleteStudioPlugin = useCallback(async (codeName: string): Promise<{ message: string }> => {
+    try {
+      const response = await api.delete<{ message?: string }>(
+        `/v1/plugins/studio/${encodeURIComponent(codeName)}`
+      );
+      const message =
+        response.data?.message || `Đã xóa phân hệ '${codeName}' khỏi Marketplace.`;
+      setPlugins((prev) => prev.filter((p) => p.code_name !== codeName));
+      useNotificationStore.getState().addToast("success", message);
+      setTrigger((t) => t + 1);
+      onInstallSuccessRef.current?.();
+      notifyPluginsChanged?.();
+      return { message };
+    } catch (err: unknown) {
+      const detail =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        "Không thể xóa phân hệ khỏi Marketplace.";
+      useNotificationStore.getState().addToast("error", detail);
+      throw err;
+    }
+  }, []);
+
   const closeProgress = useCallback(() => {
     const isBusy =
       installStatus === "installing" ||
@@ -383,6 +410,7 @@ export function useMarketplace(onInstallSuccess?: () => void): UseMarketplaceRet
     installSteps,
     installPlugin,
     uninstallPlugin,
+    deleteStudioPlugin,
     closeProgress,
   };
 }

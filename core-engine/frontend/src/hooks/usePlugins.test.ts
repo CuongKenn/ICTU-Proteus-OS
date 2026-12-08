@@ -3,7 +3,7 @@
 
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { usePlugins } from "./usePlugins";
+import { usePlugins, notifyPluginsChanged } from "./usePlugins";
 import api from "@/lib/api";
 
 vi.mock("@/lib/api");
@@ -81,5 +81,22 @@ describe("usePlugins", () => {
     });
 
     expect(taskResult.task_id).toBe("abc-123");
+  });
+
+  it("re-fetches automatically when proteus:plugins-changed event fires", async () => {
+    const mockGet = vi.fn().mockResolvedValue({ data: { items: mockItems } });
+    (api.get as any) = mockGet;
+
+    const { result } = renderHook(() => usePlugins());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(mockGet).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      notifyPluginsChanged();
+    });
+
+    await waitFor(() => {
+      expect(mockGet).toHaveBeenCalledTimes(2);
+    });
   });
 });

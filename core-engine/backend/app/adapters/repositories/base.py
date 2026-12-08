@@ -233,6 +233,14 @@ class AbstractPluginRepository(ABC):
         """
         ...
 
+    async def count_active_installations(self, plugin_id: uuid.UUID) -> int:
+        """Đếm số tenant đang cài đặt hoặc thao tác cài/gỡ plugin này."""
+        return 0
+
+    async def soft_delete_by_code_name(self, code_name: str) -> bool:
+        """Xóa mềm plugin không chính thức khỏi catalog theo code_name."""
+        return False
+
 
 class AbstractTenantRepository(ABC):
     """Port: Giao tiếp với Tenant data store."""

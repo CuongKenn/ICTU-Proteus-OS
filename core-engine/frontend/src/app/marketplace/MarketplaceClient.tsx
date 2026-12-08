@@ -14,7 +14,7 @@ import { InstallPreviewDialog } from "./InstallPreviewDialog";
 import { InstallProgressModal } from "@/components/marketplace/InstallProgressModal";
 import { AIPluginStudioModal } from "@/components/marketplace/AIPluginStudioModal";
 import { useMarketplace } from "@/hooks/useMarketplace";
-import { usePlugins } from "@/hooks/usePlugins";
+import { usePlugins, notifyPluginsChanged } from "@/hooks/usePlugins";
 import { PackageOpen, AlertTriangle, Sparkles } from "lucide-react";
 import type { CredentialFieldSchema, CredentialInput } from "@/types";
 
@@ -42,6 +42,7 @@ export const MarketplaceClient: React.FC = () => {
     installSteps,
     installPlugin,
     uninstallPlugin,
+    deleteStudioPlugin,
     closeProgress,
   } = useMarketplace(refetchInstalled);
 
@@ -50,6 +51,10 @@ export const MarketplaceClient: React.FC = () => {
   const [isInstallPreviewOpen, setIsInstallPreviewOpen] = useState(false);
   const [isProgressModalHidden, setIsProgressModalHidden] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
+  const [editingStudioCode, setEditingStudioCode] = useState<string | null>(null);
+
+  const [deleteStudioTarget, setDeleteStudioTarget] = useState<PluginData | null>(null);
+  const [isDeletingStudio, setIsDeletingStudio] = useState(false);
 
   const [uninstallPluginData, setUninstallPluginData] = useState<{ id: string; name: string } | null>(null);
   const [isUninstallConfirmOpen, setIsUninstallConfirmOpen] = useState(false);
@@ -215,6 +220,21 @@ export const MarketplaceClient: React.FC = () => {
     }
   };
 
+  const handleConfirmDeleteStudio = async () => {
+    if (!deleteStudioTarget?.codeName || !canInstall) return;
+    setIsDeletingStudio(true);
+    try {
+      await deleteStudioPlugin(deleteStudioTarget.codeName);
+      setDeleteStudioTarget(null);
+      refetchMarketplace();
+      refetchInstalled();
+    } catch {
+      // Toast error handled in useMarketplace.deleteStudioPlugin
+    } finally {
+      setIsDeletingStudio(false);
+    }
+  };
+
   const handleCloseProgressModal = () => {
     setIsProgressModalHidden(true);
     closeProgress?.();
@@ -247,7 +267,10 @@ export const MarketplaceClient: React.FC = () => {
             <button
               id="marketplace-ai-plugin-studio-btn"
               type="button"
-              onClick={() => setIsStudioOpen(true)}
+              onClick={() => {
+                setEditingStudioCode(null);
+                setIsStudioOpen(true);
+              }}
               className="btn-accent text-xs px-3.5 py-2"
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -330,6 +353,11 @@ export const MarketplaceClient: React.FC = () => {
                   onRetry={handleRetryClick}
                   onEnable={handleEnableClick}
                   onUpdate={handleUpdateClick}
+                  onEditStudio={(code) => {
+                    setEditingStudioCode(code);
+                    setIsStudioOpen(true);
+                  }}
+                  onDeleteStudio={(target) => setDeleteStudioTarget(target)}
                 />
               );
             })}
@@ -390,16 +418,51 @@ export const MarketplaceClient: React.FC = () => {
           </div>
         </div>
       </Modal>
+      {/* Delete Studio Plugin Confirm Modal */}
+      <Modal
+        isOpen={Boolean(deleteStudioTarget)}
+        title="Xóa phân hệ tùy chỉnh khỏi Marketplace"
+        onClose={() => {
+          if (!isDeletingStudio) setDeleteStudioTarget(null);
+        }}
+        onConfirm={handleConfirmDeleteStudio}
+        confirmLabel="Xóa khỏi Marketplace"
+        confirmVariant="danger"
+        isConfirmLoading={isDeletingStudio}
+      >
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-ink-soft">
+            Bạn có chắc chắn muốn xóa hoàn toàn phân hệ{" "}
+            <strong className="text-ink font-semibold">{deleteStudioTarget?.name}</strong> (
+            <code className="font-mono text-xs">{deleteStudioTarget?.codeName}</code>) khỏi Marketplace?
+          </p>
+          <p className="text-xs text-muted">
+            Toàn bộ cấu hình manifest, UI schema và workflow n8n nháp trong thư mục Runtime của phân hệ này sẽ bị xóa vĩnh viễn.
+          </p>
+        </div>
+      </Modal>
+
       {/* AI Plugin Studio Modal (#876) */}
       <AIPluginStudioModal
         isOpen={isStudioOpen}
-        onClose={() => setIsStudioOpen(false)}
+        onClose={() => {
+          setIsStudioOpen(false);
+          setEditingStudioCode(null);
+        }}
         canInstall={canInstall}
-        onPublished={({ displayName }) => {
+        editCodeName={editingStudioCode}
+        existingCodeNames={allPlugins
+          .map((p) => p.data.codeName)
+          .filter((c): c is string => Boolean(c))}
+        onPublished={async ({ displayName, pluginId, autoInstall }) => {
           refetchMarketplace();
           refetchInstalled();
+          notifyPluginsChanged?.();
           setSelectedCategory("All");
           setSearchQuery(displayName);
+          if (autoInstall && pluginId) {
+            await installPlugin(pluginId, []);
+          }
         }}
       />
     </div>

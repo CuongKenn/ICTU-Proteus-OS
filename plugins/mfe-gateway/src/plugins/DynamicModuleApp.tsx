@@ -225,9 +225,9 @@ export function DynamicModuleApp(props: {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               <h2 className="mfe-module-title">{schema.display_name}</h2>
-              <span className="mfe-badge" style={{ color: 'var(--mfe-violet)' }}>
+              <span className="mfe-badge" style={{ color: 'var(--mfe-accent)' }}>
                 <span className="mfe-badge-dot" />
-                AI Studio Dynamic UI
+                Phân hệ tùy chỉnh
               </span>
             </div>
             <p className="mfe-module-desc">{schema.description}</p>
@@ -298,40 +298,33 @@ function DynamicDashboard(props: {
   const [rowsByTable, setRowsByTable] = useState<Record<string, RecordRow[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showQuickCreate, setShowQuickCreate] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadDashboard = useCallback(async () => {
     const uniqueTables = Array.from(new Set(props.schema.tabs.map((t) => t.table)));
     setLoading(true);
     setError(null);
-
-    Promise.all(
-      uniqueTables.map(async (tbl) => {
-        const res = await apiRequest<{ rows: RecordRow[]; total: number }>(
-          'GET',
-          `/v1/plugins/${encodeURIComponent(props.codeName)}/records/${encodeURIComponent(tbl)}?limit=100`
-        );
-        return [tbl, res.rows || []] as const;
-      })
-    )
-      .then((entries) => {
-        if (!cancelled) {
-          setRowsByTable(Object.fromEntries(entries));
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Không tải được dữ liệu tổng quan.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const entries = await Promise.all(
+        uniqueTables.map(async (tbl) => {
+          const res = await apiRequest<{ rows: RecordRow[]; total: number }>(
+            'GET',
+            `/v1/plugins/${encodeURIComponent(props.codeName)}/records/${encodeURIComponent(tbl)}?limit=100`
+          );
+          return [tbl, res.rows || []] as const;
+        })
+      );
+      setRowsByTable(Object.fromEntries(entries));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tải được dữ liệu tổng quan.');
+    } finally {
+      setLoading(false);
+    }
   }, [props.codeName, props.schema]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
 
   if (loading) {
     return (
@@ -421,18 +414,28 @@ function DynamicDashboard(props: {
           </div>
 
           <div className="mfe-panel">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.8rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.8rem' }}>
               <h4 className="mfe-panel-title" style={{ margin: 0, borderBottom: 'none', paddingBottom: 0 }}>
                 Cập nhật gần đây
               </h4>
-              <button
-                type="button"
-                className="mfe-btn"
-                style={{ minHeight: 30, padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}
-                onClick={() => props.onOpenTab(primaryTab.id)}
-              >
-                Xem tất cả
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <button
+                  type="button"
+                  className="mfe-btn mfe-btn--primary"
+                  style={{ minHeight: 30, padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}
+                  onClick={() => setShowQuickCreate(true)}
+                >
+                  + Thêm {primaryTab.singular}
+                </button>
+                <button
+                  type="button"
+                  className="mfe-btn"
+                  style={{ minHeight: 30, padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}
+                  onClick={() => props.onOpenTab(primaryTab.id)}
+                >
+                  Xem tất cả
+                </button>
+              </div>
             </div>
             <div className="mfe-table-wrap">
               <table className="mfe-table">
@@ -469,6 +472,23 @@ function DynamicDashboard(props: {
           </div>
         </div>
       )}
+
+      {showQuickCreate && primaryTab && (
+        <RecordFormModal
+          title={`Thêm ${primaryTab.singular}`}
+          tab={primaryTab}
+          onClose={() => setShowQuickCreate(false)}
+          onSubmit={async (values) => {
+            await apiRequest(
+              'POST',
+              `/v1/plugins/${encodeURIComponent(props.codeName)}/records/${encodeURIComponent(primaryTab.table)}`,
+              values
+            );
+            setShowQuickCreate(false);
+            await loadDashboard();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -482,6 +502,9 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<RecordRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RecordRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -538,19 +561,68 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
     await load();
   };
 
-  const handleDelete = async (row: RecordRow) => {
-    const label = String(row.name || row.id);
-    if (!window.confirm(`Xóa ${tab.singular.toLowerCase()} "${label}"?`)) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     setError(null);
     try {
       await apiRequest(
         'DELETE',
-        `/v1/plugins/${encodeURIComponent(codeName)}/records/${encodeURIComponent(tab.table)}/${encodeURIComponent(row.id)}`
+        `/v1/plugins/${encodeURIComponent(codeName)}/records/${encodeURIComponent(tab.table)}/${encodeURIComponent(deleteTarget.id)}`
       );
+      setDeleteTarget(null);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xóa bản ghi.');
+    } finally {
+      setDeleting(false);
     }
+  };
+
+  const handleQuickStatusChange = async (row: RecordRow, nextStatus: string) => {
+    const prevStatus = row[tab.status_field];
+    if (String(prevStatus ?? '') === nextStatus) return;
+    setUpdatingStatusId(row.id);
+    setError(null);
+    setRows((prev) =>
+      prev.map((r) => (r.id === row.id ? { ...r, [tab.status_field]: nextStatus } : r))
+    );
+    try {
+      await apiRequest(
+        'PATCH',
+        `/v1/plugins/${encodeURIComponent(codeName)}/records/${encodeURIComponent(tab.table)}/${encodeURIComponent(row.id)}`,
+        { [tab.status_field]: nextStatus }
+      );
+    } catch (err) {
+      setRows((prev) =>
+        prev.map((r) => (r.id === row.id ? { ...r, [tab.status_field]: prevStatus } : r))
+      );
+      setError(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bản ghi.');
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (filtered.length === 0) return;
+    const escapeCell = (raw: unknown) => {
+      const s = raw === null || raw === undefined ? '' : String(raw);
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const header = tab.columns.map((c) => escapeCell(c.label)).join(',');
+    const body = filtered
+      .map((row) => tab.columns.map((c) => escapeCell(formatCellValue(row[c.key], c))).join(','))
+      .join('\r\n');
+    const csv = `\uFEFF${header}\r\n${body}\r\n`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${codeName}-${tab.table}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   if (loading) {
@@ -600,6 +672,15 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
 
         <button
           type="button"
+          className="mfe-btn"
+          onClick={handleExportCsv}
+          disabled={filtered.length === 0}
+        >
+          Xuất CSV
+        </button>
+
+        <button
+          type="button"
           className="mfe-btn mfe-btn--primary"
           onClick={() => setShowCreate(true)}
         >
@@ -629,8 +710,33 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
                 <tr key={row.id}>
                   {tab.columns.map((col) => (
                     <td key={col.key}>
-                      {col.key === tab.status_field ? (
-                        <StatusBadge value={row[col.key]} statuses={tab.statuses} />
+                      {col.key === tab.status_field && tab.statuses.length > 0 ? (
+                        <select
+                          aria-label={`Đổi trạng thái ${String(row.name || row.id)}`}
+                          value={String(row[col.key] ?? tab.statuses[0]?.value ?? 'ACTIVE')}
+                          disabled={updatingStatusId === row.id}
+                          onChange={(e) => handleQuickStatusChange(row, e.target.value)}
+                          style={{
+                            color:
+                              TONE_COLOR[
+                                tab.statuses.find((s) => s.value === String(row[col.key]))?.tone ||
+                                  'muted'
+                              ],
+                            border: '1px solid currentColor',
+                            borderRadius: 999,
+                            padding: '0.16rem 0.55rem',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            background: 'transparent',
+                            cursor: updatingStatusId === row.id ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {tab.statuses.map((st) => (
+                            <option key={st.value} value={st.value} style={{ color: 'var(--mfe-text)' }}>
+                              {st.label}
+                            </option>
+                          ))}
+                        </select>
                       ) : (
                         formatCellValue(row[col.key], col)
                       )}
@@ -640,13 +746,13 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
                     <button
                       type="button"
                       onClick={() => setEditing(row)}
-                      style={{ color: 'var(--mfe-accent)', cursor: 'pointer' }}
+                      style={{ color: 'var(--mfe-accent)', cursor: 'pointer', marginRight: '0.6rem' }}
                     >
                       Sửa
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDelete(row)}
+                      onClick={() => setDeleteTarget(row)}
                       style={{ color: 'var(--mfe-danger)', cursor: 'pointer' }}
                     >
                       Xóa
@@ -676,6 +782,61 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
           onClose={() => setEditing(null)}
           onSubmit={(values) => handleSave(values, editing.id)}
         />
+      )}
+
+      {deleteTarget && (
+        <div
+          className="mfe-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Xác nhận xóa ${tab.singular}`}
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+        >
+          <div className="mfe-modal" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="mfe-modal-header">
+              <h3 className="mfe-modal-title">Xác nhận xóa {tab.singular}</h3>
+              <button
+                type="button"
+                onClick={() => !deleting && setDeleteTarget(null)}
+                className="mfe-modal-close"
+                aria-label="Đóng"
+              >
+                <IconClose />
+              </button>
+            </div>
+            <div className="mfe-modal-body" style={{ display: 'grid', gap: '1rem' }}>
+              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--mfe-text)', lineHeight: 1.5 }}>
+                Bạn có chắc chắn muốn xóa bản ghi{' '}
+                <strong>{String(deleteTarget.name || deleteTarget.id)}</strong>? Hành động này không thể hoàn tác.
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="mfe-btn"
+                  disabled={deleting}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="mfe-btn"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  style={{
+                    background: 'var(--mfe-danger)',
+                    color: '#fff',
+                    borderColor: 'var(--mfe-danger)',
+                  }}
+                >
+                  {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import unicodedata
 import uuid
 from pathlib import Path
@@ -1062,7 +1063,12 @@ def validate_and_normalize_ui_schema(
                 continue
             col_key = _safe_sql_ident(raw_key, f"field_{c_idx + 1}")
             if col_key in seen_cols:
-                continue
+                suffix = 2
+                while f"{col_key}_{suffix}" in seen_cols:
+                    suffix += 1
+                col_key = _safe_sql_ident(
+                    f"{col_key}_{suffix}", f"field_{c_idx + 1}_{suffix}"
+                )
             seen_cols.add(col_key)
             ftype = str(col.get("type") or "text").lower()
             if ftype not in _VALID_FIELD_TYPES:
@@ -2038,11 +2044,39 @@ async def publish_studio_plugin(
     raw_manifest["is_official"] = False
     raw_manifest["synthesized"] = True
     raw_manifest["reviewed"] = True
+    if display_name.strip():
+        raw_manifest["display_name"] = display_name.strip()
+    if description.strip():
+        raw_manifest["description"] = description.strip()
     if not raw_manifest.get("ui") or not isinstance(raw_manifest.get("ui"), dict):
         raw_manifest["ui"] = {"external_url": f"${{PLUGINS_MFE_URL}}/{code_name}"}
     elif not raw_manifest["ui"].get("external_url"):
         raw_manifest["ui"]["external_url"] = f"${{PLUGINS_MFE_URL}}/{code_name}"
+
+    ui_tables: list[str] = []
+    for tab in norm_ui.get("tabs") or []:
+        t_name = str(tab.get("table") or "").strip()
+        if t_name and t_name not in ui_tables:
+            ui_tables.append(t_name)
+    if ui_tables:
+        db_section = raw_manifest.get("database")
+        if not isinstance(db_section, dict):
+            db_section = {"seed_file": "db/seed_data.sql"}
+        db_section["tables"] = ui_tables
+        raw_manifest["database"] = db_section
+
+    effective_display_name = str(
+        raw_manifest.get("display_name") or manifest.display_name
+    )
+    generated_wf_entries, generated_wf_files = build_workflows_from_ui_schema(
+        code_name, effective_display_name, norm_ui
+    )
+    if generated_wf_entries:
+        raw_manifest["workflows"] = generated_wf_entries
+
     final_yaml = yaml.safe_dump(raw_manifest, allow_unicode=True, sort_keys=False)
+    ManifestValidator().validate_yaml_string(final_yaml)
+    manifest = PluginManifest(**yaml.safe_load(final_yaml))
 
     runtime_base = manifest_parser.runtime_plugins_dir.resolve()
     runtime_base.mkdir(parents=True, exist_ok=True)
@@ -2065,10 +2099,14 @@ async def publish_studio_plugin(
         newline="\n",
     )
 
+    # Dọn các workflow JSON cũ không còn nằm trong manifest trước khi ghi bộ mới
+    workflows_dir = target_dir / "workflows"
+    if workflows_dir.exists() and generated_wf_files:
+        for old_file in workflows_dir.glob("*.json"):
+            if f"workflows/{old_file.name}" not in generated_wf_files:
+                old_file.unlink(missing_ok=True)
+
     # Ghi toàn bộ n8n workflows đa node chuẩn (Webhook -> Postgres -> IF -> Mattermost -> Code)
-    _, generated_wf_files = build_workflows_from_ui_schema(
-        code_name, manifest.display_name, norm_ui
-    )
     for wf in raw_manifest.get("workflows") or []:
         if not isinstance(wf, dict):
             continue
@@ -2246,3 +2284,132 @@ def infer_ui_schema_from_plugin(
         allowed_tables=tables or None,
     )
     return {"code_name": code_name, "source": "manifest_inferred", **normalized}
+
+
+class StudioPluginInUseError(Exception):
+    """Raised when trying to delete a Studio plugin with active installations."""
+
+
+def _validate_runtime_code_name(code_name: str) -> str:
+    cleaned = code_name.strip()
+    if (
+        not SAFE_PLUGIN_NAME_PATTERN.match(cleaned)
+        or len(cleaned) > MAX_PLUGIN_NAME_LENGTH
+    ):
+        raise ValueError(f"Mã plugin '{cleaned}' không hợp lệ (chỉ dùng kebab-case).")
+    if cleaned in PROTECTED_PLUGIN_NAMES:
+        raise ValueError(f"Không được phép sửa hoặc xóa plugin chính thức '{cleaned}'.")
+    return cleaned
+
+
+def load_studio_plugin_draft(
+    code_name: str,
+    parser: LocalManifestParser | None = None,
+) -> dict[str, Any]:
+    """Đọc toàn bộ manifest, seed SQL và UI Schema của một Studio plugin để chỉnh sửa."""
+    cleaned = _validate_runtime_code_name(code_name)
+    manifest_parser = parser or LocalManifestParser()
+    official_base = manifest_parser.plugins_dir.resolve()
+    if (official_base / cleaned).exists():
+        raise ValueError(
+            f"Plugin '{cleaned}' thuộc thư mục chính thức, không hỗ trợ chỉnh sửa qua Studio."
+        )
+
+    runtime_base = manifest_parser.runtime_plugins_dir.resolve()
+    target_dir = (runtime_base / cleaned).resolve()
+    if not target_dir.is_relative_to(runtime_base) or target_dir == runtime_base:
+        raise ValueError("Đường dẫn plugin không hợp lệ.")
+
+    manifest_file = target_dir / "manifest.yaml"
+    if not manifest_file.exists():
+        raise FileNotFoundError(
+            f"Không tìm thấy Studio plugin '{cleaned}' trong thư mục runtime."
+        )
+
+    manifest_yaml = manifest_file.read_text(encoding="utf-8-sig")
+    manifest = manifest_parser.parse(cleaned)
+    if manifest.is_official:
+        raise ValueError(
+            f"Plugin '{cleaned}' là phân hệ chính thức, không được chỉnh sửa qua Studio."
+        )
+
+    seed_file = target_dir / "db" / "seed_data.sql"
+    seed_sql = seed_file.read_text(encoding="utf-8-sig") if seed_file.exists() else ""
+    ui_schema = infer_ui_schema_from_plugin(cleaned, manifest, target_dir)
+    workflows_preview = build_workflows_preview_list(
+        cleaned, manifest.display_name, ui_schema
+    )
+    return {
+        "code_name": cleaned,
+        "display_name": manifest.display_name,
+        "description": manifest.description,
+        "category": manifest.category or "Operations",
+        "source_mode": "runtime_draft",
+        "status": (
+            "reviewed" if getattr(manifest, "reviewed", True) else "pending_review"
+        ),
+        "manifest_yaml": manifest_yaml,
+        "seed_sql": seed_sql,
+        "ui_schema": {
+            "display_name": ui_schema.get("display_name") or manifest.display_name,
+            "description": ui_schema.get("description") or manifest.description,
+            "kpis": ui_schema.get("kpis") or [],
+            "tabs": ui_schema.get("tabs") or [],
+        },
+        "workflows_preview": workflows_preview,
+        "reviewed": True,
+    }
+
+
+async def delete_studio_plugin(
+    *,
+    code_name: str,
+    plugin_repo: Any,
+    parser: LocalManifestParser | None = None,
+) -> dict[str, Any]:
+    """Xóa sạch Studio runtime plugin khỏi đĩa và xóa mềm trên Marketplace catalog."""
+    cleaned = _validate_runtime_code_name(code_name)
+    manifest_parser = parser or LocalManifestParser()
+    official_base = manifest_parser.plugins_dir.resolve()
+    if (official_base / cleaned).exists():
+        raise ValueError(
+            f"Không được phép xóa plugin chính thức '{cleaned}' khỏi hệ thống."
+        )
+
+    plugin = await plugin_repo.get_by_code_name(cleaned)
+    if plugin is not None and plugin.is_official:
+        raise ValueError(
+            f"Không được phép xóa plugin chính thức '{cleaned}' khỏi hệ thống."
+        )
+
+    if plugin is not None and hasattr(plugin_repo, "count_active_installations"):
+        active_count = await plugin_repo.count_active_installations(plugin.id)
+        if active_count > 0:
+            raise StudioPluginInUseError(
+                f"Phân hệ '{cleaned}' đang được cài đặt trên {active_count} workspace. "
+                "Vui lòng gỡ cài đặt trước khi xóa khỏi Marketplace."
+            )
+
+    runtime_base = manifest_parser.runtime_plugins_dir.resolve()
+    target_dir = (runtime_base / cleaned).resolve()
+    if not target_dir.is_relative_to(runtime_base) or target_dir == runtime_base:
+        raise ValueError("Đường dẫn plugin không hợp lệ.")
+
+    existed_on_disk = target_dir.exists()
+    if existed_on_disk:
+        shutil.rmtree(target_dir)
+
+    deleted_in_db = False
+    if plugin is not None and hasattr(plugin_repo, "soft_delete_by_code_name"):
+        deleted_in_db = await plugin_repo.soft_delete_by_code_name(cleaned)
+
+    if not existed_on_disk and not deleted_in_db:
+        raise FileNotFoundError(
+            f"Không tìm thấy Studio plugin '{cleaned}' trên Marketplace."
+        )
+
+    return {
+        "status": "deleted",
+        "code_name": cleaned,
+        "message": f"Đã xóa hoàn toàn phân hệ '{cleaned}' khỏi Marketplace.",
+    }

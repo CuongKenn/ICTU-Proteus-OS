@@ -11,6 +11,14 @@ import { logger } from "@/lib/logger";
 import { useNotificationStore } from "@/store/notificationStore";
 import type { Plugin, PluginListResponse, CredentialInput } from "@/types";
 
+export const PLUGINS_CHANGED_EVENT = "proteus:plugins-changed";
+
+export function notifyPluginsChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(PLUGINS_CHANGED_EVENT));
+  }
+}
+
 interface UsePluginsReturn {
   plugins: Plugin[];
   isLoading: boolean;
@@ -61,6 +69,15 @@ export function usePlugins(): UsePluginsReturn {
     return () => { cancelled = true; };
   }, [trigger]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleChanged = () => setTrigger((t) => t + 1);
+    window.addEventListener(PLUGINS_CHANGED_EVENT, handleChanged);
+    return () => {
+      window.removeEventListener(PLUGINS_CHANGED_EVENT, handleChanged);
+    };
+  }, []);
+
   const install = useCallback(async (pluginId: string, credentials?: CredentialInput[]) => {
     try {
       const response = await api.post<{ task_id: string }>(`/v1/plugins/${pluginId}/install`, {
@@ -100,10 +117,12 @@ export function usePlugins(): UsePluginsReturn {
 
       useNotificationStore.getState().addToast("success", "Đã kích hoạt lại Plugin.");
       refetch();
+      notifyPluginsChanged();
     } catch (err) {
       if (process.env.NEXT_PUBLIC_ENABLE_MOCKS === "true") {
         useNotificationStore.getState().addToast("success", "Đã kích hoạt lại Plugin.");
         refetch();
+        notifyPluginsChanged();
       } else {
         useNotificationStore.getState().addToast("error", "Không thể kích hoạt Plugin.");
         throw err;
@@ -117,11 +136,13 @@ export function usePlugins(): UsePluginsReturn {
 
       useNotificationStore.getState().addToast("success", "Đã vô hiệu hoá Plugin.");
       refetch();
+      notifyPluginsChanged();
     } catch (err) {
       if (process.env.NEXT_PUBLIC_ENABLE_MOCKS === "true") {
         import("../__tests__/plugins.mock").then(({ MOCK_TOASTS }) => {
           useNotificationStore.getState().addToast("success", MOCK_TOASTS.disable);
           refetch();
+          notifyPluginsChanged();
         });
       } else {
         useNotificationStore.getState().addToast("error", "Không thể vô hiệu hoá Plugin.");
@@ -136,11 +157,13 @@ export function usePlugins(): UsePluginsReturn {
 
       useNotificationStore.getState().addToast("success", "Đang tiến hành nâng cấp Plugin.");
       refetch();
+      notifyPluginsChanged();
     } catch (err) {
       if (process.env.NEXT_PUBLIC_ENABLE_MOCKS === "true") {
         import("../__tests__/plugins.mock").then(({ MOCK_TOASTS }) => {
           useNotificationStore.getState().addToast("success", MOCK_TOASTS.upgrade);
           refetch();
+          notifyPluginsChanged();
         });
       } else {
         useNotificationStore.getState().addToast("error", "Không thể nâng cấp Plugin.");
