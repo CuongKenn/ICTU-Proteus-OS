@@ -315,11 +315,13 @@ export const DigitalTwinClient: React.FC = () => {
     setLiveEnabled,
     isLoading,
     isRefreshing,
+    isSyncing,
     error,
     lastUpdatedAt,
     emptyHint,
     schemaReady,
     refresh,
+    syncFromPlugins,
   } = useDigitalTwinLive();
 
   const [viewMode, setViewMode] = useState<ViewMode>("map");
@@ -483,9 +485,167 @@ export const DigitalTwinClient: React.FC = () => {
     });
   }, [filteredEntities, geoBounds]);
 
+  const hasSpatialEntities = useMemo(
+    () => filteredEntities.some((e) => e.coordinates !== null),
+    [filteredEntities]
+  );
+
+  // Bố cục Đồ thị Ngữ cảnh Tự động (Auto Topology) khi thực thể từ Plugin chưa có GPS
+  const topologyData = useMemo(() => {
+    if (hasSpatialEntities || filteredEntities.length === 0) {
+      return {
+        pins: [] as Array<{
+          entity: DigitalTwinEntity;
+          x: number;
+          y: number;
+          labelOffsetY: number;
+        }>,
+        groups: [] as Array<{
+          type: string;
+          count: number;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+        }>,
+      };
+    }
+
+    const typePriority = [
+      "Building",
+      "Department",
+      "Room",
+      "MeetingBooking",
+      "AssetCategory",
+      "Asset",
+      "Employee",
+      "Project",
+      "Task",
+      "Ticket",
+      "Customer",
+      "Lead",
+      "Invoice",
+      "PurchaseOrder",
+      "Supplier",
+      "Document",
+    ];
+    const rankOf = (t: string) => {
+      const idx = typePriority.indexOf(t);
+      return idx === -1 ? 999 : idx;
+    };
+
+    const grouped = new Map<string, DigitalTwinEntity[]>();
+    for (const ent of filteredEntities) {
+      const list = grouped.get(ent.type) ?? [];
+      list.push(ent);
+      grouped.set(ent.type, list);
+    }
+
+    const sortedTypes = Array.from(grouped.keys()).sort((a, b) => {
+      const diff = rankOf(a) - rankOf(b);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+
+    const usableLeft = SVG_PAD_LEFT - 10;
+    const usableW = SVG_WIDTH - usableLeft - (SVG_PAD_RIGHT - 10);
+    const usableTop = SVG_PAD_Y - 10;
+    const usableH = SVG_HEIGHT - usableTop * 2;
+
+    const groupCount = sortedTypes.length;
+    const rows = groupCount > 4 ? 2 : 1;
+    const cols = Math.ceil(groupCount / rows);
+    const cellW = usableW / cols;
+    const cellH = usableH / rows;
+
+    const rawPins: Array<{
+      entity: DigitalTwinEntity;
+      x: number;
+      y: number;
+      shortLabel: string;
+      pillW: number;
+    }> = [];
+    const groups: Array<{
+      type: string;
+      count: number;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+    }> = [];
+
+    sortedTypes.forEach((typeName, gIdx) => {
+      const items = grouped.get(typeName) ?? [];
+      const row = Math.floor(gIdx / cols);
+      const col = gIdx % cols;
+      const boxPadX = 10;
+      const boxPadY = 10;
+      const gx = usableLeft + col * cellW + boxPadX;
+      const gy = usableTop + row * cellH + boxPadY;
+      const gw = Math.max(120, cellW - boxPadX * 2);
+      const gh = Math.max(110, cellH - boxPadY * 2);
+      groups.push({ type: typeName, count: items.length, x: gx, y: gy, w: gw, h: gh });
+
+      const subCols = items.length > 4 ? 2 : 1;
+      const subRows = Math.ceil(items.length / subCols);
+      const innerTop = gy + 42;
+      const innerH = Math.max(40, gh - 58);
+
+      items.forEach((entity, idx) => {
+        const sCol = idx % subCols;
+        const sRow = Math.floor(idx / subCols);
+        const x =
+          subCols === 1
+            ? gx + gw / 2
+            : gx + (gw * (sCol + 0.5)) / subCols;
+        const y =
+          subRows === 1
+            ? innerTop + innerH / 2
+            : innerTop + ((innerH - 16) * (sRow + 0.5)) / subRows;
+
+        const label = getEntityDisplayName(entity);
+        const shortLabel = label.length > 22 ? `${label.slice(0, 21)}…` : label;
+        const pillW = shortLabel.length * 6.1 + 18;
+        rawPins.push({ entity, x, y, shortLabel, pillW });
+      });
+    });
+
+    const placedBoxes: Array<{ l: number; r: number; t: number; b: number }> = [];
+    const overlaps = (box: { l: number; r: number; t: number; b: number }) =>
+      placedBoxes.some(
+        (p) => box.l < p.r + 4 && box.r + 4 > p.l && box.t < p.b + 2 && box.b + 2 > p.t
+      );
+
+    const pins = rawPins.map((pin) => {
+      const topBox = {
+        l: pin.x - pin.pillW / 2,
+        r: pin.x + pin.pillW / 2,
+        t: pin.y - 33,
+        b: pin.y - 15,
+      };
+      const bottomBox = {
+        l: pin.x - pin.pillW / 2,
+        r: pin.x + pin.pillW / 2,
+        t: pin.y + 13,
+        b: pin.y + 31,
+      };
+      const useBottom = overlaps(topBox) && !overlaps(bottomBox);
+      placedBoxes.push(useBottom ? bottomBox : topBox);
+      return {
+        entity: pin.entity,
+        x: pin.x,
+        y: pin.y,
+        labelOffsetY: useBottom ? 28 : -17,
+      };
+    });
+
+    return { pins, groups };
+  }, [filteredEntities, hasSpatialEntities]);
+
+  const canvasPins = hasSpatialEntities ? projectedPins : topologyData.pins;
+
   const pinPosById = useMemo(
-    () => new Map(projectedPins.map((p) => [p.entity.entity_id, { x: p.x, y: p.y }])),
-    [projectedPins]
+    () => new Map(canvasPins.map((p) => [p.entity.entity_id, { x: p.x, y: p.y }])),
+    [canvasPins]
   );
 
   // Tập hợp liên kết 2 chiều (outgoing + inbound) cho thực thể đang chọn
@@ -710,6 +870,19 @@ export const DigitalTwinClient: React.FC = () => {
                 className={clsx("w-3.5 h-3.5", liveEnabled && "animate-pulse")}
               />
               {liveEnabled ? "Realtime: BẬT" : "Realtime: TẮT"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void syncFromPlugins()}
+              disabled={isSyncing}
+              className="btn-ghost btn-sm border border-accent/30 bg-accent-soft/40 text-accent hover:bg-accent-soft"
+              title="Đồng bộ tự động dữ liệu từ tất cả Plugin đang bật vào Bản sao số"
+            >
+              <Network
+                className={clsx("w-3.5 h-3.5", isSyncing && "animate-spin")}
+              />
+              {isSyncing ? "Đang đồng bộ..." : "Đồng bộ Plugin"}
             </button>
 
             <button
@@ -951,13 +1124,27 @@ export const DigitalTwinClient: React.FC = () => {
               {/* Map Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-line bg-paper-subtle/60">
                 <div className="flex items-center gap-2 text-xs">
-                  <MapPin className="w-3.5 h-3.5 text-accent" />
-                  <span className="font-semibold text-ink">
-                    Bản đồ Không gian PostGIS 2D
-                  </span>
-                  <span className="font-mono text-[11px] text-dim hidden sm:inline">
-                    WGS84 • EPSG:4326
-                  </span>
+                  {hasSpatialEntities || canvasPins.length === 0 ? (
+                    <>
+                      <MapPin className="w-3.5 h-3.5 text-accent" />
+                      <span className="font-semibold text-ink">
+                        Bản đồ Không gian PostGIS 2D
+                      </span>
+                      <span className="font-mono text-[11px] text-dim hidden sm:inline">
+                        WGS84 • EPSG:4326
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Network className="w-3.5 h-3.5 text-accent" />
+                      <span className="font-semibold text-ink">
+                        Đồ thị Ngữ cảnh Tự động (Auto Topology)
+                      </span>
+                      <span className="mono-tag hidden sm:inline-flex">
+                        Auto-Sync từ Plugin
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -1143,8 +1330,46 @@ export const DigitalTwinClient: React.FC = () => {
                       </>
                     )}
 
+                    {!hasSpatialEntities &&
+                      topologyData.groups.map((grp) => (
+                        <g key={`topo-grp-${grp.type}`}>
+                          <rect
+                            x={grp.x}
+                            y={grp.y}
+                            width={grp.w}
+                            height={grp.h}
+                            rx="10"
+                            fill="var(--paper-white)"
+                            fillOpacity="0.6"
+                            stroke="var(--line-hi)"
+                            strokeWidth="1"
+                            strokeDasharray="4 3"
+                          />
+                          <rect
+                            x={grp.x + 8}
+                            y={grp.y + 7}
+                            width={Math.min(grp.w - 16, grp.type.length * 6.6 + 44)}
+                            height="18"
+                            rx="5"
+                            fill="var(--paper-subtle)"
+                            stroke="var(--line)"
+                            strokeWidth="0.8"
+                          />
+                          <text
+                            x={grp.x + 15}
+                            y={grp.y + 19}
+                            fill="var(--ink-soft)"
+                            fontSize="9.5"
+                            fontWeight="600"
+                            fontFamily="monospace"
+                          >
+                            {`${grp.type} (${grp.count})`}
+                          </text>
+                        </g>
+                      ))}
+
                     {/* Ambient Context Graph Edges across visible pins */}
-                    {projectedPins.map(({ entity, x: fx, y: fy }) =>
+                    {canvasPins.map(({ entity, x: fx, y: fy }) =>
                       entity.relationships.map((rel) => {
                         const target = pinPosById.get(rel.target_id);
                         if (!target) return null;
@@ -1181,7 +1406,7 @@ export const DigitalTwinClient: React.FC = () => {
                           t: midY - 12,
                           b: midY + 10,
                         };
-                        const collidesWithPin = projectedPins.some((pin) => {
+                        const collidesWithPin = canvasPins.some((pin) => {
                           const pinLabel = getEntityDisplayName(pin.entity);
                           const shortPin =
                             pinLabel.length > 22 ? `${pinLabel.slice(0, 21)}…` : pinLabel;
@@ -1239,8 +1464,8 @@ export const DigitalTwinClient: React.FC = () => {
                         );
                       })}
 
-                    {/* Projected NGSI-LD Spatial Entity Pins */}
-                    {projectedPins.map(({ entity, x, y, labelOffsetY }) => {
+                    {/* Projected NGSI-LD Spatial / Auto-Topology Entity Pins */}
+                    {canvasPins.map(({ entity, x, y, labelOffsetY }) => {
                       const st = getStatusConfig(entity.status_indicator);
                       const isSelected =
                         selectedEntity?.entity_id === entity.entity_id;
@@ -1379,13 +1604,23 @@ export const DigitalTwinClient: React.FC = () => {
               {/* Map Footer Status */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-line bg-paper-subtle/50 text-xs text-muted">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span>
-                    Hiển thị{" "}
-                    <strong className="text-ink tabular-nums">
-                      {projectedPins.length}
-                    </strong>{" "}
-                    điểm thực thể có tọa độ GPS
-                  </span>
+                  {hasSpatialEntities || canvasPins.length === 0 ? (
+                    <span>
+                      Hiển thị{" "}
+                      <strong className="text-ink tabular-nums">
+                        {projectedPins.length}
+                      </strong>{" "}
+                      điểm thực thể có tọa độ GPS
+                    </span>
+                  ) : (
+                    <span>
+                      Hiển thị{" "}
+                      <strong className="text-ink tabular-nums">
+                        {canvasPins.length}
+                      </strong>{" "}
+                      thực thể logic từ Plugin (tự động sắp xếp theo loại & đồ thị quan hệ)
+                    </span>
+                  )}
                   <span className="text-dim hidden sm:inline">•</span>
                   <span className="hidden sm:inline">
                     Kéo chuột để di chuyển bản đồ, bấm vào điểm nút để mở Đồ thị

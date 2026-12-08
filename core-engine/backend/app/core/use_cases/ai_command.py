@@ -76,6 +76,7 @@ class AICommandUseCase:
         z3_adapter=None,
         notification_repo=None,
         redis_client=None,
+        session=None,
     ):
         self.plugin_repo = plugin_repo
         self.ai_command_repo = ai_command_repo
@@ -91,6 +92,7 @@ class AICommandUseCase:
         self.dry_run_engine = DSLDryRunEngine(dry_run_repo=dsl_dry_run_repo)
         self.notification_repo = notification_repo
         self.redis_client = redis_client
+        self.session = session
         self._last_approval_error: str | None = None
 
     async def _publish_notification_event(
@@ -301,7 +303,140 @@ class AICommandUseCase:
                 "markdown": f"Tổ chức hiện tại ID: `{ctx.tenant_id}`",
             }
 
+        if body.action == "core.context.query":
+            return True, await self._query_digital_twin_context(
+                ctx=ctx, params=body.parameters or {}
+            )
+
         return False, None
+
+    async def _query_digital_twin_context(
+        self, ctx: TenantContext, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Truy vấn trạng thái thời gian thực từ `context.entity_state` cho AI Copilot."""
+        from sqlalchemy import text as sa_text
+
+        from app.entrypoints.routers.context import _serialize_entity_record
+        from app.infrastructure.database import set_session_tenant
+
+        db_session = self.session or getattr(self.plugin_repo, "_session", None)
+        if db_session is None:
+            return {
+                "total": 0,
+                "alerts": 0,
+                "entities": [],
+                "markdown": "Chưa có kết nối cơ sở dữ liệu để truy vấn Bản sao số.",
+            }
+
+        entity_type = str(params.get("type") or params.get("entity_type") or "").strip()
+        q = str(params.get("q") or params.get("query") or "").strip()
+        status_filter = str(params.get("status") or "").strip().lower()
+        try:
+            limit = max(1, min(int(params.get("limit", 25)), 50))
+        except (TypeError, ValueError):
+            limit = 25
+
+        tenant_id_str = str(ctx.tenant_id)
+        await set_session_tenant(db_session, tenant_id_str)
+
+        where_clauses = ["tenant_id = :tenant_id"]
+        sql_params: dict[str, Any] = {
+            "tenant_id": ctx.tenant_id,
+            "limit": limit,
+        }
+        if entity_type:
+            where_clauses.append("type = :entity_type")
+            sql_params["entity_type"] = entity_type
+        if q:
+            where_clauses.append(
+                "(entity_id ILIKE :q_like OR type ILIKE :q_like OR payload::text ILIKE :q_like)"
+            )
+            sql_params["q_like"] = f"%{q}%"
+
+        where_sql = " AND ".join(where_clauses)
+        query = sa_text(f"""
+            SELECT
+                tenant_id,
+                entity_id,
+                type,
+                payload,
+                CASE
+                    WHEN location IS NOT NULL THEN ST_AsGeoJSON(location::geometry)
+                    ELSE NULL
+                END AS location,
+                updated_at
+            FROM context.entity_state
+            WHERE {where_sql}
+            ORDER BY updated_at DESC
+            LIMIT :limit;
+            """)
+
+        try:
+            res = await db_session.execute(query, sql_params)
+            rows = list(res.fetchall() or [])
+        except Exception as exc:
+            logger.warning("core.context.query failed: %s", exc)
+            return {
+                "total": 0,
+                "alerts": 0,
+                "entities": [],
+                "markdown": "Bản sao số chưa sẵn sàng hoặc chưa có dữ liệu thực thể.",
+            }
+
+        entities: list[dict[str, Any]] = []
+        for row in rows:
+            raw_payload = row[3]
+            if isinstance(raw_payload, str):
+                raw_payload = json.loads(raw_payload)
+            updated_val = row[5]
+            updated_iso = (
+                updated_val.isoformat()
+                if hasattr(updated_val, "isoformat")
+                else (str(updated_val) if updated_val else None)
+            )
+            serialized = _serialize_entity_record(
+                tenant_id=str(row[0]),
+                entity_id=str(row[1]),
+                entity_type=str(row[2]),
+                payload=raw_payload if isinstance(raw_payload, dict) else {},
+                location_raw=row[4],
+                updated_at=updated_iso,
+            )
+            if (
+                status_filter
+                and serialized["status_indicator"].lower() != status_filter
+            ):
+                continue
+            entities.append(serialized)
+
+        alert_count = sum(
+            1
+            for item in entities
+            if item.get("status_indicator") in ("critical", "warning")
+        )
+        if not entities:
+            md = "Hiện tại Bản sao số chưa ghi nhận thực thể phù hợp."
+        else:
+            lines = "\n".join(
+                f"- **{item['name']}** (`{item['type']}`) — trạng thái `{item['status_indicator']}`"
+                + (
+                    f", {len(item['relationships'])} liên kết"
+                    if item.get("relationships")
+                    else ""
+                )
+                for item in entities[:10]
+            )
+            md = (
+                f"Bản sao số hiện có **{len(entities)}** thực thể phù hợp "
+                f"(**{alert_count}** cảnh báo):\n{lines}"
+            )
+
+        return {
+            "total": len(entities),
+            "alerts": alert_count,
+            "entities": entities,
+            "markdown": md,
+        }
 
     async def _execute_core_write_action(
         self, action: str, tenant_id: uuid.UUID, user_id: uuid.UUID, params: dict

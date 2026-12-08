@@ -606,6 +606,33 @@ class PluginUpgradeUseCase:
                         )
                     except Exception:
                         pass
+
+            # Tự động đồng bộ dữ liệu hiện có sau upgrade lên Bản sao số
+            if ngsi_entities:
+                try:
+                    from app.core.use_cases.context_auto_sync import (
+                        backfill_plugin_entities,
+                    )
+
+                    await self.session.execute(text("SAVEPOINT backfill_ngsi_upg"))
+                    await backfill_plugin_entities(
+                        self.session, context.tenant_id, manifest
+                    )
+                    await self.session.execute(
+                        text("RELEASE SAVEPOINT backfill_ngsi_upg")
+                    )
+                except Exception as backfill_err:
+                    logger.warning(
+                        "Digital Twin backfill skipped during upgrade for %s: %s",
+                        plugin_code_name,
+                        backfill_err,
+                    )
+                    try:
+                        await self.session.execute(
+                            text("ROLLBACK TO SAVEPOINT backfill_ngsi_upg")
+                        )
+                    except Exception:
+                        pass
         finally:
             await self.session.execute(text("SET search_path TO public"))
         return len(pending)
