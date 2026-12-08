@@ -220,3 +220,48 @@ async def test_post_chat_falls_back_to_reasoning_when_content_empty():
     assert out.content == '{"action": "core.chat.reply"}'
 
 
+@pytest.mark.asyncio
+async def test_openai_standard_model_payload_and_headers():
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+    client_ctx, client = _mock_async_client(post_return=resp)
+
+    provider = LocalLLMProvider(
+        "https://api.openai.com/v1", "gpt-4.1-mini", api_key="sk-test"
+    )
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        out = await provider.ainvoke_json([{"role": "user", "content": "hi"}])
+
+    assert out.content == '{"ok": true}'
+    call_kwargs = client.post.call_args.kwargs
+    assert client.post.call_args.args[0] == "https://api.openai.com/v1/chat/completions"
+    assert call_kwargs["headers"]["Authorization"] == "Bearer sk-test"
+    payload = call_kwargs["json"]
+    assert payload["model"] == "gpt-4.1-mini"
+    assert payload["temperature"] == 0.0
+    assert payload["response_format"] == {"type": "json_object"}
+    assert "think" not in payload
+    assert "chat_template_kwargs" not in payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model_name", ["o4-mini", "gpt-5-mini", "o3"])
+async def test_openai_reasoning_model_omits_temperature(model_name: str):
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {"choices": [{"message": {"content": "ok"}}]}
+    client_ctx, client = _mock_async_client(post_return=resp)
+
+    provider = LocalLLMProvider(
+        "https://api.openai.com/v1", model_name, api_key="sk-test"
+    )
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        await provider.ainvoke([{"role": "user", "content": "hi"}])
+
+    payload = client.post.call_args.kwargs["json"]
+    assert payload["model"] == model_name
+    assert "temperature" not in payload
+
+
+

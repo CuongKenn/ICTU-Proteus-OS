@@ -100,10 +100,11 @@ class Settings(BaseSettings):
     KNOWLEDGE_SYNC_URL: str = ""
     KNOWLEDGE_SYNC_COLLECTION_ID: str = ""
     # ─── LLM Provider ─────────────────────────────────────────
-    LLM_PROVIDER: Literal["local_llm"] = "local_llm"
+    LLM_PROVIDER: Literal["local_llm", "openai"] = "local_llm"
     LLM_BASE_URL: str = "http://localhost:11434/v1"
-    LLM_MODEL_NAME: str = "llama3"
+    LLM_MODEL_NAME: str = "qwen2.5:7b"
     LLM_API_KEY: str = "dummy"
+    OPENAI_API_KEY: str = ""
 
     # ─── Layer 3 (Context Broker & Digital Twin) ──────────────
     LAYER3_ENABLED: bool = False
