@@ -18,7 +18,10 @@ import yaml
 
 from app.adapters.external.local_manifest_parser import LocalManifestParser
 from app.core.domain.plugin_manifest import VALID_PLUGIN_CATEGORIES, PluginManifest
-from app.core.use_cases.manifest_validator import ManifestValidator
+from app.core.use_cases.manifest_validator import (
+    PROHIBITED_NGSI_COLUMNS,
+    ManifestValidator,
+)
 from app.core.use_cases.plugin_install import (
     _split_seed_statements_safe,
     _validate_seed_statement,
@@ -1217,6 +1220,586 @@ def validate_and_normalize_ui_schema(
     }
 
 
+_LICENSE_HEADER = "Copyright (c) 2026 CuongKenn & ICTU Team | SPDX-License-Identifier: AGPL-3.0-or-later"
+
+
+def _tab_slug_for_file(tab: dict[str, Any], idx: int) -> str:
+    raw = str(tab.get("id") or f"tab_{idx + 1}")
+    cleaned = re.sub(r"[^a-z0-9_]+", "_", raw.lower()).strip("_")
+    return cleaned or f"tab_{idx + 1}"
+
+
+def _build_read_workflow(
+    *,
+    code_name: str,
+    prefix: str,
+    display_name: str,
+    tab: dict[str, Any],
+    tab_slug: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    table = tab["table"]
+    label = tab["label"]
+    cols = [c["key"] for c in tab.get("columns", [])]
+    select_cols = ", ".join(["id", *cols, "created_at"])
+    hook_path = f"{code_name}-{tab_slug.replace('_', '-')}-read"
+    wf_id = f"wf_{prefix}_{tab_slug}_read"
+    rel_file = f"workflows/{tab_slug}_read.json"
+
+    col_labels = ", ".join(
+        f"{c['key']}: '{c['label']}'" for c in tab.get("columns", [])[:5]
+    )
+    js_code = (
+        "const body = $('Webhook').first()?.json?.body || {};\n"
+        "const raw = String(body.parameters?.raw_input || body.raw_input || body.query || body.keyword || '').trim().toLowerCase();\n"
+        "const rows = $input.all().map((item) => item.json).filter((r) => r && r.id);\n"
+        "const filtered = raw ? rows.filter((r) => JSON.stringify(r).toLowerCase().includes(raw)) : rows;\n"
+        f"const labels = {{{col_labels}}};\n"
+        "let md = '';\n"
+        "if (filtered.length === 0) {\n"
+        f"  md = 'Không tìm thấy bản ghi phù hợp trong **{label}**.';\n"
+        "} else {\n"
+        f"  md = `**{label} (${{filtered.length}} bản ghi):**\\n`;\n"
+        "  filtered.slice(0, 15).forEach((r, idx) => {\n"
+        "    const title = r.name || r.id;\n"
+        "    const extras = Object.entries(labels)\n"
+        "      .filter(([k]) => k !== 'name' && r[k] !== null && r[k] !== undefined && r[k] !== '')\n"
+        "      .map(([k, lbl]) => `${lbl}: ${r[k]}`)\n"
+        "      .join(' | ');\n"
+        "    md += `${idx + 1}. **${title}**${extras ? ' — ' + extras : ''}\\n`;\n"
+        "  });\n"
+        "}\n"
+        f"return [{{ json: {{ markdown: md, data: filtered, count: filtered.length, message: filtered.length ? 'Đã lấy dữ liệu từ PostgreSQL.' : 'Chưa có dữ liệu.' }} }}];"
+    )
+
+    wf_json: dict[str, Any] = {
+        "_license": _LICENSE_HEADER,
+        "name": f"{display_name} - Tra cứu {label}",
+        "nodes": [
+            {
+                "parameters": {
+                    "httpMethod": "POST",
+                    "path": hook_path,
+                    "responseMode": "lastNode",
+                    "options": {},
+                },
+                "name": "Webhook",
+                "type": "n8n-nodes-base.webhook",
+                "typeVersion": 1,
+                "position": [240, 300],
+                "webhookId": f"{hook_path}-wh",
+            },
+            {
+                "parameters": {
+                    "operation": "executeQuery",
+                    "query": f"SELECT {select_cols} FROM {{{{TENANT_SCHEMA}}}}.{table} ORDER BY created_at DESC LIMIT 50;",
+                    "options": {},
+                },
+                "name": "Query Records",
+                "type": "n8n-nodes-base.postgres",
+                "typeVersion": 2.1,
+                "alwaysOutputData": True,
+                "position": [480, 300],
+                "credentials": {"postgres": {"id": "", "name": "ProteusDB_Real"}},
+            },
+            {
+                "parameters": {"jsCode": js_code},
+                "name": "Format Markdown",
+                "type": "n8n-nodes-base.code",
+                "typeVersion": 1,
+                "position": [720, 300],
+            },
+        ],
+        "connections": {
+            "Webhook": {
+                "main": [[{"node": "Query Records", "type": "main", "index": 0}]]
+            },
+            "Query Records": {
+                "main": [[{"node": "Format Markdown", "type": "main", "index": 0}]]
+            },
+        },
+        "active": False,
+        "settings": {"executionOrder": "v1"},
+    }
+    manifest_entry = {
+        "id": wf_id,
+        "file": rel_file,
+        "name": f"{display_name} - Tra cứu {label}",
+        "description": f"Đọc, tìm kiếm và liệt kê danh sách {label} từ bảng {table}.",
+        "trigger": "webhook",
+        "webhook_path": hook_path,
+    }
+    return manifest_entry, {rel_file: wf_json}
+
+
+def _build_create_workflow(
+    *,
+    code_name: str,
+    prefix: str,
+    display_name: str,
+    tab: dict[str, Any],
+    tab_slug: str,
+    tab_idx: int = 0,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    table = tab["table"]
+    label = tab["label"]
+    singular = tab.get("singular") or label
+    cols = list(tab.get("columns", []))
+    default_status = (tab.get("statuses") or [{}])[0].get("value") or "ACTIVE"
+
+    insert_cols = [c["key"] for c in cols]
+    placeholders: list[str] = []
+    replacements: list[str] = []
+    for idx, col in enumerate(cols, start=1):
+        key = col["key"]
+        ftype = col.get("type", "text")
+        expr_base = f"$json.body.parameters?.{key} ?? $json.body.{key}"
+        if ftype == "number":
+            placeholders.append(f"COALESCE(NULLIF(${idx}::text, '')::numeric, 0)")
+            replacements.append(f"={{{{({expr_base}) ?? ''}}}}")
+        elif ftype == "date":
+            placeholders.append(f"NULLIF(${idx}::text, '')::date")
+            replacements.append(f"={{{{({expr_base}) ?? ''}}}}")
+        elif key == "name":
+            placeholders.append(f"COALESCE(NULLIF(${idx}::text, ''), 'Bản ghi mới')")
+            replacements.append(
+                f"={{{{($json.body.parameters?.name || $json.body.name || $json.body.parameters?.raw_input || $json.body.raw_input || 'Bản ghi {singular}').toString().slice(0, 200)}}}}"
+            )
+        elif key == "status":
+            placeholders.append(
+                f"COALESCE(NULLIF(${idx}::text, ''), '{default_status}')"
+            )
+            replacements.append(f"={{{{({expr_base}) || '{default_status}'}}}}")
+        else:
+            placeholders.append(f"NULLIF(${idx}::text, '')")
+            replacements.append(f"={{{{({expr_base}) ?? ''}}}}")
+
+    hook_path = (
+        f"{code_name}-items-sync"
+        if tab_idx == 0 and table.endswith("_items")
+        else f"{code_name}-{tab_slug.replace('_', '-')}-create"
+    )
+    wf_id = f"wf_{prefix}_{tab_slug}_create"
+    rel_file = f"workflows/{tab_slug}_create.json"
+    insert_sql = (
+        f"INSERT INTO {{{{TENANT_SCHEMA}}}}.{table} ({', '.join(insert_cols)}) "
+        f"VALUES ({', '.join(placeholders)}) RETURNING *;"
+    )
+
+    wf_json: dict[str, Any] = {
+        "_license": _LICENSE_HEADER,
+        "name": f"{display_name} - Tạo mới {label}",
+        "nodes": [
+            {
+                "parameters": {
+                    "httpMethod": "POST",
+                    "path": hook_path,
+                    "responseMode": "lastNode",
+                    "options": {},
+                },
+                "name": "Webhook",
+                "type": "n8n-nodes-base.webhook",
+                "typeVersion": 1,
+                "position": [240, 300],
+                "webhookId": f"{hook_path}-wh",
+            },
+            {
+                "parameters": {
+                    "operation": "executeQuery",
+                    "query": insert_sql,
+                    "options": {"queryReplacement": ",".join(replacements)},
+                },
+                "name": "Insert Record",
+                "type": "n8n-nodes-base.postgres",
+                "typeVersion": 2.1,
+                "position": [480, 300],
+                "credentials": {"postgres": {"id": "", "name": "ProteusDB_Real"}},
+            },
+            {
+                "parameters": {
+                    "resource": "message",
+                    "operation": "post",
+                    "channelId": "YOUR_CHANNEL_ID",
+                    "message": (
+                        f"=🆕 **[{display_name}]** Đã tạo mới {singular}: "
+                        "**{{$json.name || $json.id}}** (Trạng thái: {{$json.status || 'ACTIVE'}})"
+                    ),
+                },
+                "name": "Notify Mattermost",
+                "type": "n8n-nodes-base.mattermost",
+                "typeVersion": 1,
+                "continueOnFail": True,
+                "position": [720, 300],
+                "credentials": {"mattermostApi": {"id": "", "name": "ProteusMM"}},
+            },
+            {
+                "parameters": {
+                    "jsCode": (
+                        "const rec = $('Insert Record').first()?.json || {};\n"
+                        f"return [{{ json: {{ ok: Boolean(rec.id), table: '{table}', record: rec, message: 'Đã tạo mới {singular} thành công!' }} }}];"
+                    )
+                },
+                "name": "Respond Result",
+                "type": "n8n-nodes-base.code",
+                "typeVersion": 1,
+                "position": [960, 300],
+            },
+        ],
+        "connections": {
+            "Webhook": {
+                "main": [[{"node": "Insert Record", "type": "main", "index": 0}]]
+            },
+            "Insert Record": {
+                "main": [[{"node": "Notify Mattermost", "type": "main", "index": 0}]]
+            },
+            "Notify Mattermost": {
+                "main": [[{"node": "Respond Result", "type": "main", "index": 0}]]
+            },
+        },
+        "active": False,
+        "settings": {"executionOrder": "v1"},
+    }
+    manifest_entry = {
+        "id": wf_id,
+        "file": rel_file,
+        "name": f"{display_name} - Tạo mới {label}",
+        "description": f"Thêm mới một bản ghi {singular} vào bảng {table} và gửi thông báo Mattermost.",
+        "trigger": "webhook",
+        "webhook_path": hook_path,
+    }
+    return manifest_entry, {rel_file: wf_json}
+
+
+def _build_status_update_workflow(
+    *,
+    code_name: str,
+    prefix: str,
+    display_name: str,
+    primary_tab: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    table = primary_tab["table"]
+    singular = primary_tab.get("singular") or primary_tab["label"]
+    status_field = primary_tab.get("status_field") or "status"
+    hook_path = f"{code_name}-status-update"
+    wf_id = f"wf_{prefix}_status_update"
+    rel_file = "workflows/status_update.json"
+
+    update_sql = (
+        f"UPDATE {{{{TENANT_SCHEMA}}}}.{table} "
+        f"SET {status_field} = COALESCE(NULLIF($2::text, ''), 'COMPLETED'), updated_at = NOW() "
+        f"WHERE id::text = $1 OR ($1 <> '' AND LOWER(COALESCE(name, '')) LIKE LOWER('%' || $1 || '%')) "
+        "RETURNING *;"
+    )
+    wf_json: dict[str, Any] = {
+        "_license": _LICENSE_HEADER,
+        "name": f"{display_name} - Phê duyệt & Cập nhật trạng thái",
+        "nodes": [
+            {
+                "parameters": {
+                    "httpMethod": "POST",
+                    "path": hook_path,
+                    "responseMode": "lastNode",
+                    "options": {},
+                },
+                "name": "Webhook",
+                "type": "n8n-nodes-base.webhook",
+                "typeVersion": 1,
+                "position": [240, 300],
+                "webhookId": f"{hook_path}-wh",
+            },
+            {
+                "parameters": {
+                    "operation": "executeQuery",
+                    "query": update_sql,
+                    "options": {
+                        "queryReplacement": (
+                            "={{$json.body.parameters?.id || $json.body.id || $json.body.parameters?.name || $json.body.name || ''}},"
+                            "={{$json.body.parameters?.status || $json.body.status || 'COMPLETED'}}"
+                        )
+                    },
+                },
+                "name": "Update Status",
+                "type": "n8n-nodes-base.postgres",
+                "typeVersion": 2.1,
+                "alwaysOutputData": True,
+                "position": [480, 300],
+                "credentials": {"postgres": {"id": "", "name": "ProteusDB_Real"}},
+            },
+            {
+                "parameters": {
+                    "conditions": {
+                        "string": [
+                            {"value1": "={{$json.id}}", "operation": "isNotEmpty"}
+                        ]
+                    }
+                },
+                "name": "Record Found?",
+                "type": "n8n-nodes-base.if",
+                "typeVersion": 1,
+                "position": [720, 300],
+            },
+            {
+                "parameters": {
+                    "resource": "message",
+                    "operation": "post",
+                    "channelId": "YOUR_CHANNEL_ID",
+                    "message": (
+                        f"=✅ **[{display_name}]** Đã cập nhật trạng thái {singular}: "
+                        f"**{{{{$('Update Status').item.json.name || $('Update Status').item.json.id}}}}** → "
+                        f"`{{{{$('Update Status').item.json.{status_field}}}}}`"
+                    ),
+                },
+                "name": "Notify Mattermost",
+                "type": "n8n-nodes-base.mattermost",
+                "typeVersion": 1,
+                "continueOnFail": True,
+                "position": [960, 200],
+                "credentials": {"mattermostApi": {"id": "", "name": "ProteusMM"}},
+            },
+            {
+                "parameters": {
+                    "jsCode": (
+                        "const rec = $('Update Status').first()?.json || {};\n"
+                        "return [{ json: { ok: true, record: rec, message: `Đã cập nhật trạng thái: ${rec.name || rec.id}` } }];"
+                    )
+                },
+                "name": "Respond Updated",
+                "type": "n8n-nodes-base.code",
+                "typeVersion": 1,
+                "position": [1200, 200],
+            },
+            {
+                "parameters": {
+                    "jsCode": (
+                        f"return [{{ json: {{ ok: false, message: 'Không tìm thấy bản ghi {singular} phù hợp để cập nhật trạng thái.' }} }}];"
+                    )
+                },
+                "name": "Respond Not Found",
+                "type": "n8n-nodes-base.code",
+                "typeVersion": 1,
+                "position": [960, 420],
+            },
+        ],
+        "connections": {
+            "Webhook": {
+                "main": [[{"node": "Update Status", "type": "main", "index": 0}]]
+            },
+            "Update Status": {
+                "main": [[{"node": "Record Found?", "type": "main", "index": 0}]]
+            },
+            "Record Found?": {
+                "main": [
+                    [{"node": "Notify Mattermost", "type": "main", "index": 0}],
+                    [{"node": "Respond Not Found", "type": "main", "index": 0}],
+                ]
+            },
+            "Notify Mattermost": {
+                "main": [[{"node": "Respond Updated", "type": "main", "index": 0}]]
+            },
+        },
+        "active": False,
+        "settings": {"executionOrder": "v1"},
+    }
+    manifest_entry = {
+        "id": wf_id,
+        "file": rel_file,
+        "name": f"{display_name} - Phê duyệt & Cập nhật trạng thái",
+        "description": f"Phê duyệt hoặc chuyển trạng thái bản ghi {singular} trong bảng {table}.",
+        "trigger": "webhook",
+        "webhook_path": hook_path,
+    }
+    return manifest_entry, {rel_file: wf_json}
+
+
+def _build_pending_alert_workflow(
+    *,
+    prefix: str,
+    display_name: str,
+    primary_tab: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    table = primary_tab["table"]
+    label = primary_tab["label"]
+    status_field = primary_tab.get("status_field") or "status"
+    wf_id = f"wf_{prefix}_pending_alert"
+    rel_file = "workflows/pending_alert.json"
+
+    wf_json: dict[str, Any] = {
+        "_license": _LICENSE_HEADER,
+        "name": f"{display_name} - Cảnh báo tồn đọng định kỳ",
+        "nodes": [
+            {
+                "parameters": {
+                    "rule": {
+                        "interval": [
+                            {"field": "cronExpression", "expression": "0 8 * * 1-5"}
+                        ]
+                    }
+                },
+                "name": "Schedule - Daily 08:00",
+                "type": "n8n-nodes-base.scheduleTrigger",
+                "typeVersion": 1,
+                "position": [240, 300],
+            },
+            {
+                "parameters": {
+                    "operation": "executeQuery",
+                    "query": (
+                        f"SELECT id, name, {status_field}, created_at FROM {{{{TENANT_SCHEMA}}}}.{table} "
+                        f"WHERE {status_field} = 'PENDING' ORDER BY created_at ASC LIMIT 20;"
+                    ),
+                    "options": {},
+                },
+                "name": "Query Pending Records",
+                "type": "n8n-nodes-base.postgres",
+                "typeVersion": 2.1,
+                "alwaysOutputData": True,
+                "position": [480, 300],
+                "credentials": {"postgres": {"id": "", "name": "ProteusDB_Real"}},
+            },
+            {
+                "parameters": {
+                    "conditions": {
+                        "number": [
+                            {
+                                "value1": "={{$items().filter(i => i.json && i.json.id).length}}",
+                                "operation": "larger",
+                                "value2": 0,
+                            }
+                        ]
+                    }
+                },
+                "name": "Has Pending?",
+                "type": "n8n-nodes-base.if",
+                "typeVersion": 1,
+                "position": [720, 300],
+            },
+            {
+                "parameters": {
+                    "resource": "message",
+                    "operation": "post",
+                    "channelId": "YOUR_CHANNEL_ID",
+                    "message": (
+                        f"=⏰ **[{display_name}]** Hiện có **{{{{$items().filter(i => i.json && i.json.id).length}}}}** "
+                        f"mục `{label}` ở trạng thái `PENDING` cần xử lý."
+                    ),
+                },
+                "name": "Alert Mattermost",
+                "type": "n8n-nodes-base.mattermost",
+                "typeVersion": 1,
+                "continueOnFail": True,
+                "position": [960, 200],
+                "credentials": {"mattermostApi": {"id": "", "name": "ProteusMM"}},
+            },
+        ],
+        "connections": {
+            "Schedule - Daily 08:00": {
+                "main": [
+                    [{"node": "Query Pending Records", "type": "main", "index": 0}]
+                ]
+            },
+            "Query Pending Records": {
+                "main": [[{"node": "Has Pending?", "type": "main", "index": 0}]]
+            },
+            "Has Pending?": {
+                "main": [[{"node": "Alert Mattermost", "type": "main", "index": 0}], []]
+            },
+        },
+        "active": False,
+        "settings": {"executionOrder": "v1"},
+    }
+    manifest_entry = {
+        "id": wf_id,
+        "file": rel_file,
+        "name": f"{display_name} - Cảnh báo tồn đọng định kỳ",
+        "description": f"Kiểm tra các mục đang chờ xử lý (PENDING) trong {label} mỗi sáng ngày làm việc.",
+        "trigger": "cron",
+        "cron_expression": "0 8 * * 1-5",
+    }
+    return manifest_entry, {rel_file: wf_json}
+
+
+def build_workflows_from_ui_schema(
+    code_name: str,
+    display_name: str,
+    ui_schema: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Sinh bộ workflows n8n hoàn chỉnh theo từng tab + 2 workflow điều phối chung."""
+    prefix = _prefix_from_code(code_name)
+    tabs = list(ui_schema.get("tabs") or [])
+    manifest_entries: list[dict[str, Any]] = []
+    files_map: dict[str, dict[str, Any]] = {}
+    used_slugs: set[str] = set()
+
+    for idx, tab in enumerate(tabs):
+        tab_slug = _tab_slug_for_file(tab, idx)
+        if tab_slug in used_slugs:
+            tab_slug = f"{tab_slug}_{idx + 1}"
+        used_slugs.add(tab_slug)
+
+        m_read, f_read = _build_read_workflow(
+            code_name=code_name,
+            prefix=prefix,
+            display_name=display_name,
+            tab=tab,
+            tab_slug=tab_slug,
+        )
+        m_create, f_create = _build_create_workflow(
+            code_name=code_name,
+            prefix=prefix,
+            display_name=display_name,
+            tab=tab,
+            tab_slug=tab_slug,
+            tab_idx=idx,
+        )
+        manifest_entries.extend([m_read, m_create])
+        files_map.update(f_read)
+        files_map.update(f_create)
+
+    if tabs:
+        m_upd, f_upd = _build_status_update_workflow(
+            code_name=code_name,
+            prefix=prefix,
+            display_name=display_name,
+            primary_tab=tabs[0],
+        )
+        m_cron, f_cron = _build_pending_alert_workflow(
+            prefix=prefix,
+            display_name=display_name,
+            primary_tab=tabs[0],
+        )
+        manifest_entries.extend([m_upd, m_cron])
+        files_map.update(f_upd)
+        files_map.update(f_cron)
+
+    return manifest_entries, files_map
+
+
+def build_workflows_preview_list(
+    code_name: str,
+    display_name: str,
+    ui_schema: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Tạo danh sách mô tả workflows để UI Studio hiển thị trực quan cho Admin."""
+    entries, files_map = build_workflows_from_ui_schema(
+        code_name, display_name, ui_schema
+    )
+    previews: list[dict[str, Any]] = []
+    for entry in entries:
+        wf_json = files_map.get(entry["file"]) or {}
+        nodes = wf_json.get("nodes") or []
+        previews.append(
+            {
+                "id": entry["id"],
+                "file": entry["file"],
+                "name": entry["name"],
+                "trigger": entry["trigger"],
+                "node_count": len(nodes),
+                "nodes": [str(n.get("name") or "") for n in nodes],
+                "json_content": json.dumps(wf_json, ensure_ascii=False, indent=2),
+            }
+        )
+    return previews
+
+
 def build_manifest_and_sql_from_ui_schema(
     code_name: str,
     display_name: str,
@@ -1249,6 +1832,10 @@ def build_manifest_and_sql_from_ui_schema(
         + "Item"
     )
 
+    workflow_entries, _ = build_workflows_from_ui_schema(
+        code_name, display_name, ui_schema
+    )
+
     manifest_dict: dict[str, Any] = {
         "name": code_name,
         "display_name": display_name,
@@ -1272,16 +1859,7 @@ def build_manifest_and_sql_from_ui_schema(
             "seed_file": "db/seed_data.sql",
             "default_config": {"require_hitl_approval": True},
         },
-        "workflows": [
-            {
-                "id": f"wf_{prefix}_items_sync",
-                "file": "workflows/sample_webhook.json",
-                "name": f"{display_name} Sync Webhook",
-                "description": "Luồng đồng bộ bản ghi qua n8n webhook",
-                "trigger": "webhook",
-                "webhook_path": f"{code_name}-items-sync",
-            }
-        ],
+        "workflows": workflow_entries,
         "ui": {"external_url": f"${{PLUGINS_MFE_URL}}/{code_name}"},
         "roles": [
             {
@@ -1309,8 +1887,10 @@ def build_manifest_and_sql_from_ui_schema(
                     "id_pattern": f"urn:ngsi-ld:{entity_type}:{{tenant}}:{{id}}",
                     "attributes": [
                         {"column": col["key"], "target": col["key"], "type": "Property"}
-                        for col in table_cols[primary_table][:5]
-                    ],
+                        for col in table_cols[primary_table]
+                        if col["key"] not in PROHIBITED_NGSI_COLUMNS
+                    ][:5]
+                    or [{"column": "name", "target": "name", "type": "Property"}],
                     "relationships": [],
                 }
             ]
@@ -1483,7 +2063,10 @@ async def publish_studio_plugin(
         newline="\n",
     )
 
-    # Tạo webhook n8n stub nếu manifest khai báo workflow chưa có file
+    # Ghi toàn bộ n8n workflows đa node chuẩn (Webhook -> Postgres -> IF -> Mattermost -> Code)
+    _, generated_wf_files = build_workflows_from_ui_schema(
+        code_name, manifest.display_name, norm_ui
+    )
     for wf in raw_manifest.get("workflows") or []:
         if not isinstance(wf, dict):
             continue
@@ -1493,12 +2076,20 @@ async def publish_studio_plugin(
         wf_file = (target_dir / wf_rel).resolve()
         if not wf_file.is_relative_to(target_dir):
             continue
-        if not wf_file.exists():
-            wf_file.parent.mkdir(parents=True, exist_ok=True)
+        wf_file.parent.mkdir(parents=True, exist_ok=True)
+        if wf_rel in generated_wf_files:
+            wf_file.write_text(
+                json.dumps(generated_wf_files[wf_rel], ensure_ascii=False, indent=2)
+                + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+        elif not wf_file.exists():
             hook_path = str(wf.get("webhook_path") or f"{code_name}-items-sync").strip(
                 "/"
             )
             wf_payload = {
+                "_license": _LICENSE_HEADER,
                 "name": str(
                     wf.get("name")
                     or f"{display_name or manifest.display_name} Sync Webhook"
@@ -1519,7 +2110,7 @@ async def publish_studio_plugin(
                 ],
                 "connections": {},
                 "active": False,
-                "settings": {},
+                "settings": {"executionOrder": "v1"},
             }
             wf_file.write_text(
                 json.dumps(wf_payload, ensure_ascii=False, indent=2) + "\n",
@@ -1549,12 +2140,17 @@ async def publish_studio_plugin(
         homepage_url=manifest.homepage_url,
     )
     saved = await plugin_repo.get_by_code_name(code_name)
+    wf_count = len(raw_manifest.get("workflows") or [])
     return {
         "status": "published",
         "code_name": code_name,
         "display_name": manifest.display_name,
         "plugin_id": str(saved.id) if saved else None,
-        "message": f"Đã xuất bản phân hệ '{manifest.display_name}' ({code_name}) lên Marketplace.",
+        "workflows_count": wf_count,
+        "message": (
+            f"Đã xuất bản phân hệ '{manifest.display_name}' ({code_name}) "
+            f"kèm {wf_count} n8n workflows lên Marketplace."
+        ),
     }
 
 

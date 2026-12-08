@@ -4,7 +4,7 @@
 import json
 import uuid
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -16,6 +16,13 @@ from app.ai.studio_blueprint import (
     infer_ui_schema_from_plugin,
     publish_studio_plugin,
 )
+from app.core.use_cases.action_catalog import (
+    build_catalog_for_tenant,
+    resolve_plugin_code,
+    resolve_workflow_webhook_url,
+    split_plugin_action,
+)
+from app.core.use_cases.plugin_action import PluginActionUseCase
 
 
 @pytest.mark.asyncio
@@ -28,8 +35,10 @@ async def test_synthesize_blueprint_fallback_clinic():
     assert bp["source_mode"] == "deterministic_fallback"
     assert bp["status"] == "pending_review"
     assert len(bp["ui_schema"]["tabs"]) == 3
+    assert len(bp["workflows_preview"]) == 8
     assert "CREATE TABLE IF NOT EXISTS" in bp["seed_sql"]
-    assert "workflows/sample_webhook.json" in bp["manifest_yaml"]
+    assert "workflows/status_update.json" in bp["manifest_yaml"]
+    assert "workflows/pending_alert.json" in bp["manifest_yaml"]
 
 
 @pytest.mark.asyncio
@@ -176,13 +185,60 @@ async def test_publish_studio_plugin_writes_runtime_and_blocks_unsafe(tmp_path):
         parser=parser,
     )
     assert result["status"] == "published"
+    assert result["workflows_count"] == 8
     target = runtime_dir / bp["code_name"]
     assert (target / "manifest.yaml").exists()
     assert (target / "db" / "seed_data.sql").exists()
     assert (target / "ui_schema.json").exists()
-    assert (target / "workflows" / "sample_webhook.json").exists()
+    assert (target / "workflows" / "books_read.json").exists()
+    assert (target / "workflows" / "books_create.json").exists()
+    assert (target / "workflows" / "status_update.json").exists()
+    assert (target / "workflows" / "pending_alert.json").exists()
     assert not (target / "main.py").exists()
     repo.upsert_from_manifest.assert_awaited_once()
+
+    # Kiểm tra cấu trúc đa node n8n chuẩn trong file workflow vừa xuất bản
+    status_wf = json.loads(
+        (target / "workflows" / "status_update.json").read_text(encoding="utf-8")
+    )
+    assert "_license" in status_wf
+    assert "{{TENANT_SCHEMA}}" in status_wf["nodes"][1]["parameters"]["query"]
+    assert any(n["type"] == "n8n-nodes-base.if" for n in status_wf["nodes"])
+    mm_nodes = [
+        n for n in status_wf["nodes"] if n["type"] == "n8n-nodes-base.mattermost"
+    ]
+    assert mm_nodes and mm_nodes[0].get("continueOnFail") is True
+    assert "Webhook" in status_wf["connections"]
+
+    # action_catalog + plugin_action tự động nhận & giải mã webhook URL cho plugin runtime
+    tid = uuid.uuid4()
+    plugin_repo_mock = AsyncMock()
+    plugin_repo_mock.list_installed.return_value = (
+        [SimpleNamespace(code_name=bp["code_name"])],
+        1,
+    )
+    actions = await build_catalog_for_tenant(plugin_repo_mock, parser, tid)
+    wf_actions = [a for a in actions if a.action.endswith("_books_read")]
+    assert wf_actions
+    resolved_code = resolve_plugin_code("quan", manifest_parser=parser)
+    assert resolved_code == bp["code_name"]
+    split = split_plugin_action(wf_actions[0].action, manifest_parser=parser)
+    assert split == (bp["code_name"], "wf_quan_ly_books_read")
+    wh_url = resolve_workflow_webhook_url(
+        parser, bp["code_name"], "wf_quan_ly_books_read", tenant_id=tid
+    )
+    assert f"t_{str(tid).replace('-', '')[:8]}_{bp['code_name']}-books-read" in wh_url
+
+    action_uc = PluginActionUseCase(
+        plugin_repo=AsyncMock(),
+        manifest_parser=parser,
+        n8n_adapter=AsyncMock(),
+        role_repo=AsyncMock(),
+    )
+    wf_entry, _ = action_uc._resolve_workflow(
+        bp["code_name"], "wf_quan_ly_books_create"
+    )
+    assert action_uc._resolve_webhook_url(bp["code_name"], wf_entry, tenant_id=tid)
 
     # LocalManifestParser đọc lại được plugin mới từ runtime_dir
     resolved = parser.resolve_plugin_dir(bp["code_name"])
@@ -194,3 +250,59 @@ async def test_publish_studio_plugin_writes_runtime_and_blocks_unsafe(tmp_path):
     inferred = infer_ui_schema_from_plugin(bp["code_name"], parsed, resolved)
     assert inferred["source"] == "ui_schema.json"
     assert len(inferred["tabs"]) == len(bp["ui_schema"]["tabs"])
+
+
+@pytest.mark.asyncio
+async def test_catalog_disambiguates_multiple_runtime_plugins_with_same_first_segment(
+    tmp_path,
+):
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    repo = AsyncMock()
+    repo.get_by_code_name.return_value = SimpleNamespace(id=uuid.uuid4())
+
+    for prompt in (
+        "Tên phân hệ: Quản lý Phòng Khám. Mô tả nghiệp vụ: Bệnh nhân",
+        "Tên phân hệ: Quản lý Kho Vật Tư. Mô tả nghiệp vụ: Vật tư tồn kho",
+    ):
+        bp = choose_domain_blueprint(prompt)
+        m_yaml, s_sql = build_manifest_and_sql_from_ui_schema(
+            code_name=bp["code_name"],
+            display_name=bp["display_name"],
+            description=bp["description"],
+            ui_schema=bp["ui_schema"],
+            seed_rows=bp["seed_rows"],
+        )
+        await publish_studio_plugin(
+            code_name=bp["code_name"],
+            display_name=bp["display_name"],
+            description=bp["description"],
+            manifest_yaml=m_yaml,
+            seed_sql=s_sql,
+            ui_schema=bp["ui_schema"],
+            reviewed=True,
+            plugin_repo=repo,
+            parser=parser,
+        )
+
+    tenant_repo = AsyncMock()
+    tenant_repo.list_installed.return_value = (
+        [
+            SimpleNamespace(code_name="quan-ly-phong-kham-module"),
+            SimpleNamespace(code_name="quan-ly-kho-vat-tu-module"),
+        ],
+        2,
+    )
+    catalog = await build_catalog_for_tenant(
+        tenant_repo, parser, uuid.uuid4(), include_static=False
+    )
+    action_names = {c.action for c in catalog}
+    assert any(a.startswith("quan-ly-phong-kham.") for a in action_names)
+    assert any(a.startswith("quan-ly-kho-vat-tu.") for a in action_names)

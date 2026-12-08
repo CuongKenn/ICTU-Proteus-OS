@@ -48,6 +48,19 @@ export interface StudioUISchema {
   tabs: StudioTab[];
 }
 
+export interface StudioWorkflowSummary {
+  id: string;
+  file: string;
+  name: string;
+  description: string;
+  trigger: "webhook" | "cron";
+  webhook_path?: string;
+  cron_expression?: string;
+  nodeCount: number;
+  nodeFlow: string[];
+  jsonContent: string;
+}
+
 export interface SynthesizedBlueprint {
   codeName: string;
   displayName: string;
@@ -57,6 +70,7 @@ export interface SynthesizedBlueprint {
   manifestYaml: string;
   seedSql: string;
   uiSchema: StudioUISchema;
+  workflows: StudioWorkflowSummary[];
 }
 
 const PROTECTED_CODES = new Set([
@@ -100,6 +114,47 @@ const FORBIDDEN_SQL_IDENTS = new Set([
   "user",
   "group",
   "order",
+]);
+
+const PROHIBITED_NGSI_COLUMNS = new Set([
+  "cccd",
+  "cmnd",
+  "citizen_id",
+  "national_id",
+  "identity_card",
+  "id_card_number",
+  "ssn",
+  "salary",
+  "base_salary",
+  "net_salary",
+  "gross_salary",
+  "bonus",
+  "allowance",
+  "deduction",
+  "tax",
+  "tax_id",
+  "tax_code",
+  "bank_account",
+  "bank_name",
+  "bank_number",
+  "iban",
+  "credit_card",
+  "credit_card_info",
+  "password",
+  "password_hash",
+  "hashed_password",
+  "secret",
+  "token",
+  "api_key",
+  "private_key",
+  "access_pin_code",
+  "dob",
+  "date_of_birth",
+  "phone",
+  "personal_email",
+  "address_detail",
+  "medical_record",
+  "fingerprint",
 ]);
 
 export const DEFAULT_STATUSES: StudioStatusOption[] = [
@@ -192,12 +247,147 @@ function deriveEntityType(codeName: string): string {
   return effective.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("") + "Item";
 }
 
+export function buildStudioWorkflowsPreview(
+  codeName: string,
+  displayName: string,
+  uiSchema: StudioUISchema
+): StudioWorkflowSummary[] {
+  const prefix = prefixFromCode(codeName);
+  const workflows: StudioWorkflowSummary[] = [];
+  const usedSlugs = new Set<string>();
+  const license =
+    "Copyright (c) 2026 CuongKenn & ICTU Team | SPDX-License-Identifier: AGPL-3.0-or-later";
+
+  uiSchema.tabs.forEach((tab, idx) => {
+    let tabSlug = (tab.id || `tab_${idx + 1}`).toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || `tab_${idx + 1}`;
+    if (usedSlugs.has(tabSlug)) {
+      tabSlug = `${tabSlug}_${idx + 1}`;
+    }
+    usedSlugs.add(tabSlug);
+
+    const table = sanitizeSqlIdentifier(tab.table, `${prefix}_items`);
+    const singular = tab.singular || tab.label;
+    const cols = tab.columns.map((c) => sanitizeSqlIdentifier(c.key, "name"));
+    const readHook = `${codeName}-${tabSlug.replace(/_/g, "-")}-read`;
+    const createHook =
+      idx === 0 && table.endsWith("_items")
+        ? `${codeName}-items-sync`
+        : `${codeName}-${tabSlug.replace(/_/g, "-")}-create`;
+
+    const readJson = {
+      _license: license,
+      name: `${displayName} - Tra cứu ${tab.label}`,
+      nodes: [
+        { name: "Webhook", type: "n8n-nodes-base.webhook", parameters: { httpMethod: "POST", path: readHook, responseMode: "lastNode" } },
+        { name: "Query Records", type: "n8n-nodes-base.postgres", parameters: { operation: "executeQuery", query: `SELECT id, ${cols.join(", ")}, created_at FROM {{TENANT_SCHEMA}}.${table} ORDER BY created_at DESC LIMIT 50;` } },
+        { name: "Format Markdown", type: "n8n-nodes-base.code" },
+      ],
+      connections: {
+        Webhook: { main: [[{ node: "Query Records", type: "main", index: 0 }]] },
+        "Query Records": { main: [[{ node: "Format Markdown", type: "main", index: 0 }]] },
+      },
+    };
+    workflows.push({
+      id: `wf_${prefix}_${tabSlug}_read`,
+      file: `workflows/${tabSlug}_read.json`,
+      name: `${displayName} - Tra cứu ${tab.label}`,
+      description: `Đọc, tìm kiếm và liệt kê danh sách ${tab.label} từ bảng ${table}.`,
+      trigger: "webhook",
+      webhook_path: readHook,
+      nodeCount: 3,
+      nodeFlow: ["Webhook POST", `Postgres SELECT (${table})`, "Code Markdown"],
+      jsonContent: JSON.stringify(readJson, null, 2),
+    });
+
+    const createJson = {
+      _license: license,
+      name: `${displayName} - Tạo mới ${tab.label}`,
+      nodes: [
+        { name: "Webhook", type: "n8n-nodes-base.webhook", parameters: { httpMethod: "POST", path: createHook, responseMode: "lastNode" } },
+        { name: "Insert Record", type: "n8n-nodes-base.postgres", parameters: { operation: "executeQuery", query: `INSERT INTO {{TENANT_SCHEMA}}.${table} (...) VALUES (...) RETURNING *;` } },
+        { name: "Notify Mattermost", type: "n8n-nodes-base.mattermost", continueOnFail: true },
+        { name: "Respond Result", type: "n8n-nodes-base.code" },
+      ],
+      connections: {
+        Webhook: { main: [[{ node: "Insert Record", type: "main", index: 0 }]] },
+        "Insert Record": { main: [[{ node: "Notify Mattermost", type: "main", index: 0 }]] },
+        "Notify Mattermost": { main: [[{ node: "Respond Result", type: "main", index: 0 }]] },
+      },
+    };
+    workflows.push({
+      id: `wf_${prefix}_${tabSlug}_create`,
+      file: `workflows/${tabSlug}_create.json`,
+      name: `${displayName} - Tạo mới ${tab.label}`,
+      description: `Thêm mới một bản ghi ${singular} vào bảng ${table} và gửi thông báo Mattermost.`,
+      trigger: "webhook",
+      webhook_path: createHook,
+      nodeCount: 4,
+      nodeFlow: ["Webhook POST", `Postgres INSERT (${table})`, "Mattermost Alert", "Code JSON"],
+      jsonContent: JSON.stringify(createJson, null, 2),
+    });
+  });
+
+  const primaryTab = uiSchema.tabs[0];
+  if (primaryTab) {
+    const table = sanitizeSqlIdentifier(primaryTab.table, `${prefix}_items`);
+    const statusField = primaryTab.status_field || "status";
+    const statusHook = `${codeName}-status-update`;
+    const statusJson = {
+      _license: license,
+      name: `${displayName} - Phê duyệt & Cập nhật trạng thái`,
+      nodes: [
+        { name: "Webhook", type: "n8n-nodes-base.webhook", parameters: { httpMethod: "POST", path: statusHook } },
+        { name: "Update Status", type: "n8n-nodes-base.postgres", parameters: { operation: "executeQuery", query: `UPDATE {{TENANT_SCHEMA}}.${table} SET ${statusField} = $2 WHERE ... RETURNING *;` } },
+        { name: "Record Found?", type: "n8n-nodes-base.if" },
+        { name: "Notify Mattermost", type: "n8n-nodes-base.mattermost", continueOnFail: true },
+        { name: "Respond Updated", type: "n8n-nodes-base.code" },
+        { name: "Respond Not Found", type: "n8n-nodes-base.code" },
+      ],
+    };
+    workflows.push({
+      id: `wf_${prefix}_status_update`,
+      file: "workflows/status_update.json",
+      name: `${displayName} - Phê duyệt & Cập nhật trạng thái`,
+      description: `Phê duyệt hoặc chuyển trạng thái bản ghi trong bảng ${table}.`,
+      trigger: "webhook",
+      webhook_path: statusHook,
+      nodeCount: 6,
+      nodeFlow: ["Webhook POST", "Postgres UPDATE", "IF Found?", "Mattermost", "Code Respond"],
+      jsonContent: JSON.stringify(statusJson, null, 2),
+    });
+
+    const cronJson = {
+      _license: license,
+      name: `${displayName} - Cảnh báo tồn đọng định kỳ`,
+      nodes: [
+        { name: "Schedule - Daily 08:00", type: "n8n-nodes-base.scheduleTrigger", parameters: { rule: { interval: [{ field: "cronExpression", expression: "0 8 * * 1-5" }] } } },
+        { name: "Query Pending Records", type: "n8n-nodes-base.postgres", parameters: { operation: "executeQuery", query: `SELECT id, name FROM {{TENANT_SCHEMA}}.${table} WHERE ${statusField} = 'PENDING' LIMIT 20;` } },
+        { name: "Has Pending?", type: "n8n-nodes-base.if" },
+        { name: "Alert Mattermost", type: "n8n-nodes-base.mattermost", continueOnFail: true },
+      ],
+    };
+    workflows.push({
+      id: `wf_${prefix}_pending_alert`,
+      file: "workflows/pending_alert.json",
+      name: `${displayName} - Cảnh báo tồn đọng định kỳ`,
+      description: `Tự động kiểm tra mục PENDING trong ${primaryTab.label} lúc 08:00 ngày làm việc.`,
+      trigger: "cron",
+      cron_expression: "0 8 * * 1-5",
+      nodeCount: 4,
+      nodeFlow: ["Schedule 08:00", "Postgres SELECT PENDING", "IF > 0", "Mattermost Alert"],
+      jsonContent: JSON.stringify(cronJson, null, 2),
+    });
+  }
+
+  return workflows;
+}
+
 export function rebuildArtifactsFromUiSchema(
   codeName: string,
   uiSchema: StudioUISchema,
   seedRowsByTable?: Record<string, Array<Record<string, unknown>>>,
   reviewed = false
-): { manifestYaml: string; seedSql: string } {
+): { manifestYaml: string; seedSql: string; workflows: StudioWorkflowSummary[] } {
   const displayName = uiSchema.display_name.trim() || "Phân hệ Tùy chỉnh";
   const description =
     uiSchema.description.trim() ||
@@ -225,13 +415,37 @@ export function rebuildArtifactsFromUiSchema(
   const primaryTable = tables[0] || `${prefix}_items`;
   const primaryCols = tableCols.get(primaryTable) || [];
 
-  const ngsiAttributesYaml = primaryCols
-    .slice(0, 5)
+  const safeNgsiCols = primaryCols.filter(
+    (c) => !PROHIBITED_NGSI_COLUMNS.has(c.key)
+  );
+  const ngsiAttributesList =
+    safeNgsiCols.length > 0
+      ? safeNgsiCols.slice(0, 5)
+      : [{ key: "name", label: "Tên gọi", type: "text" as const, required: true }];
+  const ngsiAttributesYaml = ngsiAttributesList
     .map(
       (c) => `        - column: "${c.key}"
           target: "${c.key}"
           type: "Property"`
     )
+    .join("\n");
+
+  const workflows = buildStudioWorkflowsPreview(codeName, displayName, uiSchema);
+  const workflowsYaml = workflows
+    .map((wf) => {
+      const safeWfName = wf.name.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const safeWfDesc = wf.description.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const extraLine =
+        wf.trigger === "cron"
+          ? `    cron_expression: "${wf.cron_expression || "0 8 * * 1-5"}"`
+          : `    webhook_path: "${wf.webhook_path || `${codeName}-items-sync`}"`;
+      return `  - id: "${wf.id}"
+    file: "${wf.file}"
+    name: "${safeWfName}"
+    description: "${safeWfDesc}"
+    trigger: "${wf.trigger}"
+${extraLine}`;
+    })
     .join("\n");
 
   const manifestYaml = `# Copyright (c) 2026 CuongKenn & ICTU Team
@@ -267,12 +481,7 @@ ${tables.map((t) => `    - "${t}"`).join("\n")}
     require_hitl_approval: true
 
 workflows:
-  - id: "wf_${prefix}_items_sync"
-    file: "workflows/sample_webhook.json"
-    name: "${safeYamlDisplayName} Sync Webhook"
-    description: "Luồng xử lý đồng bộ bản ghi qua n8n webhook"
-    trigger: "webhook"
-    webhook_path: "${codeName}-items-sync"
+${workflowsYaml}
 
 ui:
   external_url: "\${PLUGINS_MFE_URL}/${codeName}"
@@ -346,6 +555,7 @@ ${ngsiAttributesYaml}
   return {
     manifestYaml,
     seedSql: `${sqlChunks.join("\n\n")}\n`,
+    workflows,
   };
 }
 
@@ -615,7 +825,7 @@ export function buildDeterministicBlueprint(
 
   const preset = domainPreset(displayName, cleanDesc, codeName);
   const uiSchema = overrideUiSchema || preset.uiSchema;
-  const { manifestYaml, seedSql } = rebuildArtifactsFromUiSchema(
+  const { manifestYaml, seedSql, workflows } = rebuildArtifactsFromUiSchema(
     codeName,
     uiSchema,
     preset.seedRows,
@@ -628,10 +838,11 @@ export function buildDeterministicBlueprint(
     description: cleanDesc,
     statusMessage:
       customMessage ||
-      `Đã tổng hợp Blueprint '${codeName}' (${uiSchema.tabs.length} tab). Tinh chỉnh giao diện hoặc xác nhận kiểm duyệt (#689) để xuất bản.`,
+      `Đã tổng hợp Blueprint '${codeName}' (${uiSchema.tabs.length} tab & ${workflows.length} n8n workflows). Tinh chỉnh giao diện hoặc xác nhận kiểm duyệt (#689) để xuất bản.`,
     sourceMode,
     manifestYaml,
     seedSql,
     uiSchema,
+    workflows,
   };
 }

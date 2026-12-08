@@ -229,6 +229,7 @@ class PluginStudioPublishResponse(BaseModel):
     code_name: str
     display_name: str
     plugin_id: str | None = None
+    workflows_count: int = 0
     message: str
 
 
