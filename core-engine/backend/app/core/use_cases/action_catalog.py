@@ -27,6 +27,19 @@ _PLUGIN_CODE_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _KNOWN_PLUGIN_PREFIXES: dict[str, str] = {
     "it": "it-helpdesk-module",
 }
+VIRTUAL_RECORD_UPDATE_ACTION = "wf_record_update"
+VIRTUAL_PLUGIN_WORKFLOW_IDS: frozenset[str] = frozenset({VIRTUAL_RECORD_UPDATE_ACTION})
+_SERVER_OWNED_HINT_COLS: frozenset[str] = frozenset(
+    {
+        "id",
+        "tenant_id",
+        "created_at",
+        "updated_at",
+        "deleted_at",
+        "created_by",
+        "updated_by",
+    }
+)
 
 
 def _detect_plugins_dir() -> Path:
@@ -192,6 +205,38 @@ FALLBACK_PROMPT_ACTIONS = (
 )
 
 
+def _append_manifest_actions(
+    actions: list[CatalogAction],
+    manifest_parser: Any,
+    manifest: Any,
+    prefix: str,
+) -> None:
+    """Nạp các webhook workflows và `<prefix>.wf_record_update` của một plugin."""
+    emitted_update = False
+    for wf in manifest.workflows or []:
+        if getattr(wf, "trigger", None) != "webhook":
+            continue
+        action_id = getattr(wf, "id", None) or Path(wf.file).stem
+        if action_id == VIRTUAL_RECORD_UPDATE_ACTION:
+            emitted_update = True
+        actions.append(
+            CatalogAction(
+                action=f"{prefix}.{action_id}",
+                effect_hint=infer_effect(action_id),
+                description=getattr(wf, "description", "")
+                or getattr(wf, "name", action_id),
+            )
+        )
+    if not emitted_update and _should_expose_record_update(manifest_parser, manifest):
+        actions.append(
+            CatalogAction(
+                action=f"{prefix}.{VIRTUAL_RECORD_UPDATE_ACTION}",
+                effect_hint="write",
+                description=_build_plugin_update_description(manifest_parser, manifest),
+            )
+        )
+
+
 def build_catalog(
     plugin_repo=None,
     manifest_parser=None,
@@ -229,19 +274,8 @@ def build_catalog(
             except Exception as e:
                 logger.warning("Bỏ qua manifest lỗi %s: %s", plugin_dir, e)
                 continue
-            for wf in manifest.workflows or []:
-                if getattr(wf, "trigger", None) != "webhook":
-                    continue
-                action_id = getattr(wf, "id", None) or Path(wf.file).stem
-                prefix = manifest.name.split("-")[0]
-                actions.append(
-                    CatalogAction(
-                        action=f"{prefix}.{action_id}",
-                        effect_hint=infer_effect(action_id),
-                        description=getattr(wf, "description", "")
-                        or getattr(wf, "name", action_id),
-                    )
-                )
+            prefix = manifest.name.split("-")[0]
+            _append_manifest_actions(actions, manifest_parser, manifest, prefix)
     except Exception as e:
         logger.warning("Không dựng được catalog động: %s", e)
     return actions
@@ -284,19 +318,84 @@ async def build_catalog_for_tenant(
             if first_seg_counts.get(seg, 0) > 1
             else seg
         )
-        for wf in manifest.workflows or []:
-            if getattr(wf, "trigger", None) != "webhook":
-                continue
-            action_id = getattr(wf, "id", None) or Path(wf.file).stem
-            actions.append(
-                CatalogAction(
-                    action=f"{prefix}.{action_id}",
-                    effect_hint=infer_effect(action_id),
-                    description=getattr(wf, "description", "")
-                    or getattr(wf, "name", action_id),
-                )
-            )
+        _append_manifest_actions(actions, manifest_parser, manifest, prefix)
     return actions
+
+
+def _load_plugin_ui_schema(
+    manifest_parser: Any, plugin_code: str
+) -> dict[str, Any] | None:
+    """Đọc `ui_schema.json` của plugin (nếu có) để sinh mô tả cột cho AI Catalog."""
+    plugin_dir = _resolve_plugin_base(manifest_parser, plugin_code)
+    if plugin_dir is None:
+        return None
+    ui_path = plugin_dir / "ui_schema.json"
+    if not ui_path.is_file():
+        return None
+    try:
+        parsed = json.loads(ui_path.read_text(encoding="utf-8-sig"))
+        return parsed if isinstance(parsed, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _build_plugin_update_description(manifest_parser: Any, manifest: Any) -> str:
+    """Sinh mô tả chi tiết bảng & cột cho action ảo `<prefix>.wf_record_update`."""
+    display = str(
+        getattr(manifest, "display_name", None)
+        or getattr(manifest, "name", None)
+        or "phân hệ"
+    ).strip()
+    ui_schema = _load_plugin_ui_schema(
+        manifest_parser, str(getattr(manifest, "name", ""))
+    )
+    if ui_schema and isinstance(ui_schema.get("tabs"), list) and ui_schema["tabs"]:
+        tab_hints: list[str] = []
+        for tab in ui_schema["tabs"][:4]:
+            if not isinstance(tab, dict):
+                continue
+            label = str(tab.get("label") or tab.get("table") or "").strip()
+            table = str(tab.get("table") or "").strip()
+            cols = [
+                f"{c.get('key')}={c.get('label') or c.get('key')}"
+                for c in (tab.get("columns") or [])
+                if isinstance(c, dict)
+                and c.get("key")
+                and str(c.get("key")) not in _SERVER_OWNED_HINT_COLS
+            ]
+            col_summary = ", ".join(cols[:8])
+            if table and col_summary:
+                tab_hints.append(f"{label} [table={table}: {col_summary}]")
+            elif table:
+                tab_hints.append(f"{label} [table={table}]")
+        if tab_hints:
+            return (
+                f"Cập nhật/sửa bản ghi hiện có trong {display} "
+                f"(bảng/trường: {'; '.join(tab_hints)}). "
+                "Dùng cho mọi yêu cầu sửa/cập nhật/đổi giá trị."
+            )
+
+    tables = [
+        str(t)
+        for t in (getattr(getattr(manifest, "database", None), "tables", None) or [])
+        if t
+    ]
+    tables_str = ", ".join(tables[:6]) if tables else "dữ liệu phân hệ"
+    return (
+        f"Cập nhật/sửa bản ghi hiện có trong {display} "
+        f"(bảng: {tables_str}). Dùng cho mọi yêu cầu sửa/cập nhật/đổi giá trị."
+    )
+
+
+def _should_expose_record_update(manifest_parser: Any, manifest: Any) -> bool:
+    """Chỉ expose `<prefix>.wf_record_update` khi plugin có bảng DB hoặc ui_schema."""
+    tables = getattr(getattr(manifest, "database", None), "tables", None) or []
+    if tables:
+        return True
+    name = getattr(manifest, "name", None)
+    if name:
+        return _load_plugin_ui_schema(manifest_parser, str(name)) is not None
+    return False
 
 
 def render_for_prompt(actions: list[CatalogAction], limit: int = 60) -> str:

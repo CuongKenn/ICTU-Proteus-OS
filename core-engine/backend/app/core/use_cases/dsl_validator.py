@@ -251,12 +251,20 @@ class DSLValidator:
             raise DSLInvalidActionError(
                 f"Plugin '{db_plugin_code}' không tồn tại: {e}"
             ) from e
+        from app.core.use_cases.action_catalog import (
+            VIRTUAL_PLUGIN_WORKFLOW_IDS,
+            _should_expose_record_update,
+        )
+
         workflow_ids = {
             (getattr(wf, "id", None) or Path(wf.file).stem)
             for wf in manifest.workflows or []
             if getattr(wf, "trigger", None) == "webhook"
         }
-        if workflow_id not in workflow_ids:
+        if workflow_id not in workflow_ids and not (
+            workflow_id in VIRTUAL_PLUGIN_WORKFLOW_IDS
+            and _should_expose_record_update(self.manifest_parser, manifest)
+        ):
             raise DSLInvalidActionError(
                 f"Action '{action}' không thuộc plugin '{db_plugin_code}'."
             )

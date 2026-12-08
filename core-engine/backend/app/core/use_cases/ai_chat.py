@@ -310,13 +310,17 @@ class AIChatUseCase:
             '  "effect": "<read | write | critical>",\n'
             '  "parameters": {\n'
             '    "raw_input": "<câu lệnh gốc của người dùng>",\n'
+            '    "target_name": "<tên hoặc mã bản ghi cần sửa/cập nhật nếu có>",\n'
+            '    "table": "<tên bảng mục tiêu nếu rõ từ mô tả action>",\n'
+            '    "context_hint": "<ngữ cảnh phụ như tên khóa học/phòng ban nếu có>",\n'
+            '    "updates": { "<column_key>": "<giá trị mới>" },\n'
             '    "employee_name": "<họ tên nhân sự nếu có>",\n'
             '    "employee_code": "<mã NV nếu có>",\n'
             '    "email": "<email nếu có>",\n'
             '    "department": "<tên/mã phòng ban nếu có>",\n'
             '    "start_date": "<YYYY-MM-DD nếu có>",\n'
             '    "duration_days": "<số nguyên ngày nghỉ nếu có>",\n'
-            '    "operation": "<create | approve | reject nếu là đơn nghỉ>",\n'
+            '    "operation": "<create | update | approve | reject nếu phù hợp>",\n'
             '    "event_type": "<CHECK_IN | CHECK_OUT nếu là chấm công>"\n'
             "  },\n"
             '  "approval_message": "<như trên>"\n'
@@ -328,6 +332,14 @@ class AIChatUseCase:
             'Quy tắc effect: "read" cho tra cứu/báo cáo (trả lời ngay), '
             '"write" cho thay đổi dữ liệu (cần 1 duyệt), '
             '"critical" cho xóa/khóa/chuyển khoản (cần 2 duyệt).\n\n'
+            "Quy tắc chọn action SỬA / CẬP NHẬT bản ghi hiện có:\n"
+            "- Khi người dùng yêu cầu sửa, cập nhật, chỉnh sửa, thay đổi, đổi, nâng, "
+            "tăng hoặc giảm giá trị của bản ghi ĐÃ TỒN TẠI trong một phân hệ: "
+            "LUÔN chọn action `<prefix>.wf_record_update` của phân hệ đó (hoặc "
+            "`*_status_update` nếu chỉ đổi trạng thái), TUYỆT ĐỐI KHÔNG chọn `*_create`.\n"
+            "- Trích xuất đầy đủ vào `parameters`: `raw_input` (nguyên văn), `target_name`, "
+            "`table`, `context_hint` (nếu có), và `updates` chứa đúng `<column_key>` cùng "
+            "giá trị mới.\n\n"
             "Xử lý hội thoại & phân tích:\n"
             "- Yêu cầu thống kê, đếm số lượng hoặc tổng hợp dữ liệu nghiệp vụ "
             '(VD: "Thống kê nhân sự theo phòng ban"): HÃY gọi action `read` '
