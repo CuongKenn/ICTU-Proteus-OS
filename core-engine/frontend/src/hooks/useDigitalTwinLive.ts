@@ -34,6 +34,7 @@ export interface DigitalTwinEntity {
   entity_id: string;
   type: string;
   tenant_id: string;
+  source_plugin: string | null;
   payload: Record<string, unknown>;
   coordinates: [number, number] | null; // [lon, lat] — WGS84 / EPSG:4326
   status_indicator: TwinStatusIndicator;
@@ -250,16 +251,31 @@ export function normalizeTwinEntity(
   const statusIndicator = inferStatusIndicator(raw.status_indicator, payload);
   const relationships = extractRelationships(raw.relationships, payload);
 
+  const sourcePlugin =
+    typeof raw.source_plugin === "string" && raw.source_plugin.trim()
+      ? raw.source_plugin.trim()
+      : null;
+
   return {
     entity_id: entityId,
     type: entityType,
     tenant_id: tenantId,
+    source_plugin: sourcePlugin,
     payload,
     coordinates,
     status_indicator: statusIndicator,
     relationships,
     updated_at: typeof raw.updated_at === "string" ? raw.updated_at : null,
   };
+}
+
+export interface DigitalTwinSyncResult {
+  plugins_checked: number;
+  triggers_ensured: number;
+  entities_synced: number;
+  entities_pruned: number;
+  outbox_processed: number;
+  synced_at: string;
 }
 
 export interface UseDigitalTwinLiveReturn {
@@ -272,6 +288,8 @@ export interface UseDigitalTwinLiveReturn {
   isLoading: boolean;
   isRefreshing: boolean;
   isSyncing: boolean;
+  lastSyncResult: DigitalTwinSyncResult | null;
+  clearSyncResult: () => void;
   error: string | null;
   lastUpdatedAt: string | null;
   emptyHint: string | null;
@@ -294,6 +312,8 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [lastSyncResult, setLastSyncResult] =
+    useState<DigitalTwinSyncResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [emptyHint, setEmptyHint] = useState<string | null>(null);
@@ -504,15 +524,29 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
     await fetchSnapshot(false);
   }, [fetchSnapshot]);
 
+  const clearSyncResult = useCallback(() => {
+    setLastSyncResult(null);
+  }, []);
+
   const syncFromPlugins = useCallback(async () => {
     if (isSyncing) return;
     setIsSyncing(true);
     setError(null);
     try {
-      await api.post("/v1/context/sync");
+      const res = await api.post("/v1/context/sync");
+      const data = res?.data ?? {};
+      setLastSyncResult({
+        plugins_checked: Number(data.plugins_checked ?? 0),
+        triggers_ensured: Number(data.triggers_ensured ?? 0),
+        entities_synced: Number(data.entities_synced ?? 0),
+        entities_pruned: Number(data.entities_pruned ?? 0),
+        outbox_processed: Number(data.outbox_processed ?? 0),
+        synced_at: new Date().toISOString(),
+      });
       await fetchSnapshot(false);
     } catch (err) {
       logger.warn("Failed to sync Digital Twin from active plugins", err);
+      setLastSyncResult(null);
       setError(
         extractErrorMessage(
           err,
@@ -535,6 +569,8 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
       isLoading,
       isRefreshing,
       isSyncing,
+      lastSyncResult,
+      clearSyncResult,
       error,
       lastUpdatedAt,
       emptyHint,
@@ -543,6 +579,7 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
       syncFromPlugins,
     }),
     [
+      clearSyncResult,
       connectionMode,
       emptyHint,
       entities,
@@ -550,6 +587,7 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
       isLoading,
       isRefreshing,
       isSyncing,
+      lastSyncResult,
       lastUpdatedAt,
       liveEnabled,
       refresh,
