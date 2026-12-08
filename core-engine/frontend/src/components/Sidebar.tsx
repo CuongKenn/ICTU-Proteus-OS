@@ -10,6 +10,7 @@ import { clsx } from "clsx";
 import {
   LayoutDashboard,
   Bot,
+  ClipboardCheck,
   Network,
   Store,
   Settings,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { usePlugins } from "@/hooks/usePlugins";
 import { getPluginDisplayName, getPluginVisual } from "@/lib/pluginMeta";
+import { useNotificationStore } from "@/store/notificationStore";
 
 interface NavGroup {
   title: string;
@@ -37,6 +39,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Không gian làm việc",
     items: [
       { id: "launchpad", label: "Dashboard", icon: LayoutDashboard, href: "/launchpad" },
+      { id: "approvals", label: "Phê duyệt", icon: ClipboardCheck, href: "/approvals" },
       { id: "digital-twin", label: "Bản sao số (Digital Twin)", icon: Network, href: "/digital-twin" },
       { id: "ai", label: "Proteus AI", icon: Bot, href: "/ai" },
       { id: "marketplace", label: "Marketplace", icon: Store, href: "/marketplace" },
@@ -90,6 +93,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const { plugins } = usePlugins();
+  const pendingCount = useNotificationStore((s) => s.pendingCount);
 
   const activePlugins = (plugins || []).filter(
     (p) => String(p.status).toUpperCase() === "ACTIVE"
@@ -156,7 +160,15 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                   aria-current={isActive ? "page" : undefined}
                 >
                   <item.icon className="w-[17px] h-[17px] shrink-0" strokeWidth={isActive ? 2.1 : 1.75} />
-                  {!isCompact && <span className="truncate">{item.label}</span>}
+                  {!isCompact && <span className="truncate flex-1">{item.label}</span>}
+                  {!isCompact && item.id === "approvals" && pendingCount > 0 && (
+                    <span
+                      className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full text-white tabular-nums shrink-0"
+                      style={{ background: "var(--amber)" }}
+                    >
+                      {pendingCount > 99 ? "99+" : pendingCount}
+                    </span>
+                  )}
                 </Link>
               );
             })}

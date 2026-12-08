@@ -258,6 +258,7 @@ async def test_notifications_endpoints_and_in_app_hitl_actions():
                 "approve",
                 approver_roles=ctx.roles,
                 approver_email=ctx.email,
+                reject_reason=None,
             )
 
             res_act_plugin = await client.post(
@@ -589,3 +590,196 @@ async def test_get_current_tenant_context_merges_db_roles():
             creds, keycloak_adapter=mock_kc, db=AsyncMock()
         )
     assert ctx.roles == ["user", "uma_authorization", "general_manager"]
+
+
+@pytest.mark.asyncio
+async def test_rich_ai_approval_payload_and_two_way_requester_feedback():
+    tenant_id = uuid.uuid4()
+    requester_id = uuid.uuid4()
+    requester_kc_id = uuid.uuid4()
+    approver_id = uuid.uuid4()
+    cmd_id = uuid.uuid4()
+
+    ctx = TenantContext(
+        tenant_id=tenant_id,
+        user_id=requester_kc_id,
+        roles=["hr_manager"],
+        email="haluu@ictu.edu.vn",
+        full_name="Hà Lưu",
+    )
+
+    plugin_repo = AsyncMock()
+    plugin_repo.list_installed.return_value = ([], 0)
+    ai_command_repo = AsyncMock()
+    ai_command_repo.update_command_approval.return_value = 1
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["core:users:invite"]
+    user_repo = AsyncMock()
+    notification_repo = AsyncMock()
+    notification_repo.create_notification.return_value = {
+        "id": str(uuid.uuid4()),
+        "tenant_id": str(tenant_id),
+        "category": "AI_APPROVAL",
+        "action_status": "PENDING",
+    }
+    notification_repo.sync_ai_command_status.return_value = [
+        {
+            "id": str(uuid.uuid4()),
+            "tenant_id": str(tenant_id),
+            "user_id": None,
+            "target_role": "tenant_admin",
+            "action_status": "REJECTED",
+        }
+    ]
+    redis_client = AsyncMock()
+
+    uc = AICommandUseCase(
+        plugin_repo=plugin_repo,
+        ai_command_repo=ai_command_repo,
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=role_repo,
+        mattermost_adapter=AsyncMock(),
+        n8n_adapter=AsyncMock(),
+        user_repo=user_repo,
+        z3_adapter=SimpleNamespace(
+            verify_action=AsyncMock(return_value={"verified": True})
+        ),
+        notification_repo=notification_repo,
+        redis_client=redis_client,
+    )
+    uc.dry_run_engine = MagicMock()
+    uc.dry_run_engine.execute_dry_run = AsyncMock(
+        return_value={"preview": "Không thể thực hiện dry run"}
+    )
+
+    cmd = AICommandDTO(
+        command_id=cmd_id,
+        dsl_version="1.0",
+        action="core.users.invite",
+        effect="write",
+        parameters={
+            "raw_input": "Mời nhân sự Nguyễn Thành Trung",
+            "email": "trung@ictu.edu.vn",
+            "secret": "should-not-leak",
+        },
+        approval_message=None,
+    )
+    await uc.execute(cmd, ctx)
+
+    create_kwargs = notification_repo.create_notification.call_args.kwargs
+    payload = create_kwargs["action_payload"]
+    assert payload["issued_by_name"] == "Hà Lưu"
+    assert payload["issued_by_email"] == "haluu@ictu.edu.vn"
+    assert payload["plugin_code"] == "core"
+    assert payload["href"] == "/ai"
+    assert payload["raw_input"] == "Mời nhân sự Nguyễn Thành Trung"
+    assert payload["parameters"] == {"email": "trung@ictu.edu.vn"}
+    assert "secret" not in payload["parameters"]
+    assert create_kwargs["message"] == "Mời nhân sự Nguyễn Thành Trung"
+
+    # Reject có lý do -> đồng bộ approval + gửi thông báo cá nhân AI_RESULT về người gửi
+    notification_repo.create_notification.reset_mock()
+    ai_command_repo.get_command_by_id.return_value = {
+        "id": cmd_id,
+        "tenant_id": tenant_id,
+        "issued_by_user_id": requester_id,
+        "status": "PENDING_APPROVAL",
+        "effect": "write",
+        "action": "core.users.invite",
+        "parameters": {"email": "trung@ictu.edu.vn"},
+        "approved_by_user_id": None,
+    }
+    user_repo.get_by_keycloak_id = AsyncMock(
+        return_value=SimpleNamespace(
+            id=approver_id,
+            tenant_id=tenant_id,
+            roles=["tenant_admin"],
+            full_name="Giám Đốc",
+            email="gd@ictu.edu.vn",
+            is_active=True,
+        )
+    )
+    user_repo.get = AsyncMock(
+        return_value=SimpleNamespace(
+            id=requester_id,
+            keycloak_id=requester_kc_id,
+            tenant_id=tenant_id,
+            is_active=True,
+        )
+    )
+
+    outcome = await uc.process_approval(
+        str(cmd_id),
+        str(approver_id),
+        "reject",
+        approver_roles=["tenant_admin"],
+        reject_reason="Thiếu thông tin phòng ban",
+    )
+    assert outcome == "rejected"
+    sync_kwargs = notification_repo.sync_ai_command_status.call_args.kwargs
+    assert sync_kwargs["action_status"] == "REJECTED"
+    assert sync_kwargs["payload_patch"] == {
+        "acted_by_name": "Giám Đốc",
+        "reject_reason": "Thiếu thông tin phòng ban",
+    }
+    res_kwargs = notification_repo.create_notification.call_args.kwargs
+    assert res_kwargs["category"] == "AI_RESULT"
+    assert res_kwargs["user_id"] == requester_kc_id
+    assert "Thiếu thông tin phòng ban" in res_kwargs["message"]
+    assert res_kwargs["action_payload"]["reject_reason"] == "Thiếu thông tin phòng ban"
+
+
+def test_notification_visibility_supports_extra_user_ids():
+    jwt_uid = uuid.uuid4()
+    internal_uid = uuid.uuid4()
+    assert is_notification_visible_to_user(
+        {"user_id": str(internal_uid), "target_role": None},
+        jwt_uid,
+        ["user"],
+        extra_user_ids=[internal_uid],
+    )
+    assert not is_notification_visible_to_user(
+        {"user_id": str(uuid.uuid4()), "target_role": None},
+        jwt_uid,
+        ["tenant_admin"],
+        extra_user_ids=[internal_uid],
+    )
+
+
+@pytest.mark.asyncio
+async def test_expired_ai_command_syncs_expired_notification():
+    from datetime import UTC, datetime, timedelta
+
+    tenant_id = uuid.uuid4()
+    cmd_id = uuid.uuid4()
+    requester_id = uuid.uuid4()
+
+    ai_repo = AsyncMock()
+    ai_repo.get_command_by_id.return_value = {
+        "id": cmd_id,
+        "tenant_id": tenant_id,
+        "issued_by_user_id": requester_id,
+        "status": "PENDING_APPROVAL",
+        "effect": "write",
+        "action": "hr.leave_requests.approve",
+        "approval_deadline": datetime.now(UTC) - timedelta(minutes=5),
+    }
+    notif_repo = AsyncMock()
+    notif_repo.sync_ai_command_status.return_value = []
+    notif_repo.create_notification.return_value = {"id": str(uuid.uuid4())}
+
+    uc = AICommandUseCase(
+        plugin_repo=AsyncMock(),
+        ai_command_repo=ai_repo,
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=AsyncMock(),
+        mattermost_adapter=AsyncMock(),
+        n8n_adapter=AsyncMock(),
+        notification_repo=notif_repo,
+    )
+    outcome = await uc.process_approval(str(cmd_id), str(uuid.uuid4()), "approve")
+    assert outcome == "invalid"
+    assert (
+        notif_repo.sync_ai_command_status.call_args.kwargs["action_status"] == "EXPIRED"
+    )
+    assert notif_repo.create_notification.call_args.kwargs["action_status"] == "EXPIRED"

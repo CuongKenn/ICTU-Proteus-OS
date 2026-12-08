@@ -293,7 +293,7 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
 
   const pollInFlightRef = useRef(false);
 
-  const { addToast } = useNotificationStore();
+  const { addToast, lastResolvedCommand } = useNotificationStore();
 
   useEffect(() => {
     if (options?.externalSessionId && options.externalSessionId !== sessionId) {
@@ -492,6 +492,48 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
     appendMessage,
   ]);
 
+  useEffect(() => {
+    if (
+      widgetState !== "awaiting_approval" ||
+      !dslPreview?.command_id ||
+      !lastResolvedCommand ||
+      lastResolvedCommand.commandId !== dslPreview.command_id
+    ) {
+      return;
+    }
+    const st = String(lastResolvedCommand.status || "").toUpperCase();
+    if (st === "PARTIALLY_APPROVED") return;
+
+    const reasonSuffix = lastResolvedCommand.reason
+      ? ` Lý do: ${lastResolvedCommand.reason}`
+      : "";
+    const msg =
+      st === "APPROVED"
+        ? `✅ ${lastResolvedCommand.message || "Lệnh AI đã được phê duyệt và thực thi thành công."}`
+        : st === "REJECTED"
+        ? `❌ Yêu cầu đã bị từ chối.${reasonSuffix}`
+        : st === "EXPIRED"
+        ? "⏰ Yêu cầu phê duyệt đã hết hạn."
+        : lastResolvedCommand.message || "Yêu cầu đã được cập nhật.";
+
+    setDslPreview(null);
+    appendMessage("assistant", msg, {
+      z3_verification: dslPreview.z3_verification,
+      action: dslPreview.action,
+      effect: dslPreview.effect,
+      show_pipeline: Boolean(dslPreview.z3_verification),
+    });
+    setWidgetState((prev) => (prev === "collapsed" ? "collapsed" : "expanded"));
+  }, [
+    widgetState,
+    dslPreview?.command_id,
+    dslPreview?.z3_verification,
+    dslPreview?.action,
+    dslPreview?.effect,
+    lastResolvedCommand,
+    appendMessage,
+  ]);
+
   const applyFinalResponse = useCallback(
     (data: AICommandBFFResponse, rawPrompt: string, originSessionId?: string) => {
       const targetSid = originSessionId || sessionId;
@@ -539,7 +581,7 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
         setDslPreview(enrichedPreview);
         appendMessage(
           "assistant",
-          `🔒 Lệnh này yêu cầu phê duyệt từ Ban Giám đốc.\n\n**Hành động:** \`${enrichedPreview.action}\`\n\nVui lòng bấm **"Phê duyệt trên Mattermost"** để tiếp tục.`,
+          `🔒 Lệnh này yêu cầu phê duyệt từ Ban Giám đốc.\n\n**Hành động:** \`${enrichedPreview.action}\`\n\nQuản lý có thể duyệt trực tiếp tại **Trung tâm Phê duyệt** (biểu tượng chuông trên thanh công cụ) hoặc **Mattermost**.`,
           {
             z3_verification: enrichedPreview.z3_verification,
             action: enrichedPreview.action,
