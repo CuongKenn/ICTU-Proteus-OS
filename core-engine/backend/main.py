@@ -463,6 +463,32 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("Digital Twin startup reconcile skipped: %s", exc)
 
+    async def run_startup_sla_scan() -> None:
+        """Quét SLA Watchdog cho toàn bộ tenant ngay lúc backend khởi động."""
+        try:
+            async with AsyncSessionLocal() as session:
+                await set_session_tenant(session, "__system__")
+                from app.adapters.repositories.notification_repo import (
+                    SQLAlchemyNotificationRepository,
+                )
+                from app.core.use_cases.sla_watchdog import SLAWatchdogUseCase
+
+                sla_watchdog = SLAWatchdogUseCase(
+                    session=session,
+                    plugin_repo=SQLAlchemyPluginRepository(session=session),
+                    manifest_parser=LocalManifestParser(),
+                    notification_repo=SQLAlchemyNotificationRepository(session=session),
+                    mattermost_adapter=MattermostAdapter(client=app.state.http_client),
+                    redis_client=getattr(app.state, "redis_client", None),
+                )
+                stats = await sla_watchdog.scan_all_tenants()
+                await session.commit()
+                logger.info("SLA Watchdog startup scan completed: %s", stats)
+        except Exception as exc:
+            logger.warning("SLA Watchdog startup scan skipped: %s", exc)
+
+    startup_sla_task = asyncio.create_task(run_startup_sla_scan())
+
     startup_twin_task: asyncio.Task | None = None
     if settings.CONTEXT_AUTO_SYNC_ENABLED:
         startup_twin_task = asyncio.create_task(run_startup_digital_twin_reconcile())
@@ -504,6 +530,12 @@ async def lifespan(app: FastAPI):
 
     # Đóng kết nối
     scheduler.shutdown()
+    if not startup_sla_task.done():
+        startup_sla_task.cancel()
+        try:
+            await startup_sla_task
+        except asyncio.CancelledError:
+            pass
     if startup_twin_task is not None and not startup_twin_task.done():
         startup_twin_task.cancel()
         try:

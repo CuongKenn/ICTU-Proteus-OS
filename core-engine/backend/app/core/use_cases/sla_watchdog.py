@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, time, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,6 +88,40 @@ def calculate_elapsed_hours(
         cur_date += timedelta(days=1)
 
     return round(total_seconds / 3600.0, 4)
+
+
+def calculate_due_at(
+    created_at: datetime,
+    resolve_hours: float,
+    business_hours_only: bool = False,
+) -> datetime:
+    """Tính mốc hạn SLA (lịch thường 24/7 hoặc giờ hành chính T2–T6 08:00–17:00 UTC+7)."""
+    start_utc = _ensure_utc(created_at)
+    if resolve_hours <= 0:
+        return start_utc
+    if not business_hours_only:
+        return start_utc + timedelta(hours=resolve_hours)
+
+    remaining_seconds = float(resolve_hours) * 3600.0
+    cur_vn = start_utc.astimezone(_VN_TZ)
+    cur_date = cur_vn.date()
+
+    # Tối đa ~5 năm lịch (phòng tránh vòng lặp vô hạn nếu resolve_hours quá lớn)
+    for _ in range(366 * 5):
+        if cur_date.weekday() < 5:
+            win_start = datetime.combine(cur_date, time(8, 0), tzinfo=_VN_TZ)
+            win_end = datetime.combine(cur_date, time(17, 0), tzinfo=_VN_TZ)
+            seg_start = max(cur_vn, win_start)
+            if seg_start < win_end:
+                avail_seconds = (win_end - seg_start).total_seconds()
+                if remaining_seconds <= avail_seconds + 1e-6:
+                    due_vn = seg_start + timedelta(seconds=remaining_seconds)
+                    return due_vn.astimezone(UTC)
+                remaining_seconds -= avail_seconds
+        cur_date += timedelta(days=1)
+        cur_vn = datetime.combine(cur_date, time(8, 0), tzinfo=_VN_TZ)
+
+    return start_utc + timedelta(hours=resolve_hours)
 
 
 def infer_closed_states(manifest: PluginManifest, table: str) -> set[str]:
@@ -196,6 +230,113 @@ class SLAWatchdogUseCase:
         self.notification_repo = notification_repo
         self.mattermost_adapter = mattermost_adapter
         self.redis_client = redis_client
+
+    async def _load_it_sla_overrides(self, schema_name: str) -> dict[str, float]:
+        """Đọc cấu hình SLA động từ bảng `it_sla_policies` của tenant (nếu có)."""
+        try:
+            tbl_res = await self.session.execute(
+                text(
+                    "SELECT 1 FROM information_schema.tables "
+                    "WHERE table_schema = :schema AND table_name = 'it_sla_policies'"
+                ),
+                {"schema": schema_name},
+            )
+            if not tbl_res.first():
+                return {}
+            rows = (
+                (
+                    await self.session.execute(
+                        text(
+                            f'SELECT priority, resolve_time_hours FROM "{schema_name}"."it_sla_policies"'
+                        )
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        except Exception as exc:
+            logger.debug("Bỏ qua it_sla_policies ở %s: %s", schema_name, exc)
+            return {}
+
+        overrides: dict[str, float] = {}
+        for row in rows:
+            prio = row.get("priority")
+            raw_hours = row.get("resolve_time_hours")
+            if not isinstance(prio, str) or not prio.strip():
+                continue
+            try:
+                hours = float(raw_hours)
+            except (TypeError, ValueError):
+                continue
+            if hours > 0:
+                overrides[prio.strip().upper()] = hours
+        return overrides
+
+    async def _resolve_record_labels(
+        self, tenant_id: uuid.UUID, alerts: list[dict[str, Any]]
+    ) -> dict[tuple[str, str], str]:
+        """Tra cứu tiêu đề thật của các hồ sơ đang cảnh báo/vi phạm SLA."""
+        if not alerts:
+            return {}
+        schema_name = f"tenant_{tenant_id}".replace("-", "_")
+        if not _IDENTIFIER_RE.match(schema_name):
+            return {}
+
+        ids_by_table: dict[str, list[str]] = defaultdict(list)
+        for alert in alerts:
+            tbl = alert.get("table_name")
+            rid = alert.get("record_id")
+            if (
+                isinstance(tbl, str)
+                and _IDENTIFIER_RE.match(tbl)
+                and isinstance(rid, str)
+                and rid
+                and rid not in ids_by_table[tbl]
+            ):
+                ids_by_table[tbl].append(rid)
+
+        labels: dict[tuple[str, str], str] = {}
+        for tbl, rids in ids_by_table.items():
+            try:
+                col_res = await self.session.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = :schema AND table_name = :table"
+                    ),
+                    {"schema": schema_name, "table": tbl},
+                )
+                cols = {str(r[0]) for r in col_res.all()}
+                label_col = _pick_label_field(cols)
+                if not label_col or not _IDENTIFIER_RE.match(label_col):
+                    continue
+                rows = (
+                    (
+                        await self.session.execute(
+                            text(
+                                f'SELECT id::text AS _id, "{label_col}" AS _label '
+                                f'FROM "{schema_name}"."{tbl}" '
+                                "WHERE id::text = ANY(:ids)"
+                            ),
+                            {"ids": rids},
+                        )
+                    )
+                    .mappings()
+                    .all()
+                )
+                for row in rows:
+                    raw_id = row.get("_id")
+                    raw_label = row.get("_label")
+                    if (
+                        isinstance(raw_id, (str, uuid.UUID))
+                        and isinstance(raw_label, str)
+                        and raw_label.strip()
+                    ):
+                        labels[(tbl, str(raw_id))] = raw_label.strip()
+            except Exception as exc:
+                logger.debug(
+                    "Không tra được label cho %s.%s: %s", schema_name, tbl, exc
+                )
+        return labels
 
     async def _publish_notification(
         self, tenant_id: uuid.UUID, payload: dict[str, Any] | None
@@ -328,8 +469,12 @@ class SLAWatchdogUseCase:
             "warnings": 0,
             "breached": 0,
             "resolved": 0,
+            "resolved_late": 0,
+            "pruned": 0,
             "alerts_sent": 0,
+            "scanned_at": scan_now.isoformat(),
         }
+        active_sla_codes: set[str] = set()
 
         for code in target_codes:
             try:
@@ -342,6 +487,7 @@ class SLAWatchdogUseCase:
             if sla_cfg is None or not getattr(sla_cfg, "rules", None):
                 continue
 
+            active_sla_codes.add(code)
             summary["plugins_scanned"] += 1
             allowed_tables = set(manifest.database.tables if manifest.database else [])
             rules_by_table: dict[str, list[ManifestSLARule]] = defaultdict(list)
@@ -369,16 +515,52 @@ class SLAWatchdogUseCase:
                 if not status_col or not _IDENTIFIER_RE.match(status_col):
                     continue
 
+                effective_rules = list(table_rules)
+                if code == "it-helpdesk-module" and table == "it_tickets":
+                    overrides = await self._load_it_sla_overrides(schema_name)
+                    if overrides:
+                        seen_prios: set[str] = set()
+                        updated_rules: list[ManifestSLARule] = []
+                        for rule in effective_rules:
+                            rp = (
+                                rule.priority.strip().upper() if rule.priority else None
+                            )
+                            if rp:
+                                seen_prios.add(rp)
+                            if rp and rp in overrides:
+                                updated_rules.append(
+                                    rule.model_copy(
+                                        update={"resolve_hours": overrides[rp]}
+                                    )
+                                )
+                            else:
+                                updated_rules.append(rule)
+                        for prio, hrs in overrides.items():
+                            if prio not in seen_prios:
+                                updated_rules.append(
+                                    ManifestSLARule(
+                                        table="it_tickets",
+                                        priority=prio,
+                                        resolve_hours=hrs,
+                                        escalate_to_role="it_manager",
+                                        warning_threshold_pct=80,
+                                    )
+                                )
+                        effective_rules = updated_rules
+
                 closed_states = infer_closed_states(manifest, table)
                 priority_col = "priority" if "priority" in cols else None
                 label_col = _pick_label_field(cols)
                 has_deleted_at = "deleted_at" in cols
+                has_updated_at = "updated_at" in cols
 
                 select_cols = ["id", "created_at", f'"{status_col}" AS _status']
                 if priority_col:
                     select_cols.append('"priority" AS _priority')
                 if label_col and _IDENTIFIER_RE.match(label_col):
                     select_cols.append(f'"{label_col}" AS _label')
+                if has_updated_at:
+                    select_cols.append('"updated_at" AS _updated_at')
 
                 where_sql = "WHERE deleted_at IS NULL" if has_deleted_at else ""
                 sql = text(
@@ -405,6 +587,7 @@ class SLAWatchdogUseCase:
                 )
                 existing_by_rid = {m.record_id: m for m in existing_res.scalars().all()}
                 active_open_rids: set[str] = set()
+                closed_rids: dict[str, datetime | None] = {}
 
                 for row in rows:
                     rid = str(row["id"])
@@ -413,6 +596,10 @@ class SLAWatchdogUseCase:
                         row_status in closed_states
                         or row_status.upper() in closed_states
                     ):
+                        raw_upd = row.get("_updated_at")
+                        closed_rids[rid] = (
+                            raw_upd if isinstance(raw_upd, datetime) else None
+                        )
                         continue
 
                     created_at = row.get("created_at")
@@ -420,7 +607,7 @@ class SLAWatchdogUseCase:
                         continue
 
                     prio = row.get("_priority")
-                    matched_rule = match_sla_rule(table_rules, table, prio)
+                    matched_rule = match_sla_rule(effective_rules, table, prio)
                     if matched_rule is None:
                         continue
 
@@ -450,7 +637,11 @@ class SLAWatchdogUseCase:
                         sla_status = "ON_TRACK"
                         summary["on_track"] += 1
 
-                    due_at = _ensure_utc(created_at) + timedelta(hours=resolve_hours)
+                    due_at = calculate_due_at(
+                        created_at,
+                        resolve_hours,
+                        business_hours_only=bool(sla_cfg.business_hours_only),
+                    )
                     existing = existing_by_rid.get(rid)
                     notified_warning_at = (
                         existing.notified_warning_at if existing else None
@@ -533,13 +724,51 @@ class SLAWatchdogUseCase:
                     )
                     await self.session.execute(upsert_stmt)
 
-                # Đánh dấu các SLA event trước đó nay đã hoàn thành/đóng -> RESOLVED
+                # Đánh dấu hoàn thành (phân biệt đúng hạn RESOLVED vs trễ hạn RESOLVED_LATE)
+                # và dọn SLA event mồ côi nếu bản ghi gốc đã bị xóa.
                 for rid, ev in existing_by_rid.items():
-                    if ev.status != "RESOLVED" and rid not in active_open_rids:
-                        ev.status = "RESOLVED"
-                        ev.resolved_at = scan_now
-                        ev.updated_at = scan_now
-                        summary["resolved"] += 1
+                    if rid in active_open_rids:
+                        continue
+                    if rid in closed_rids:
+                        if ev.status not in ("RESOLVED", "RESOLVED_LATE"):
+                            closed_at = closed_rids[rid] or scan_now
+                            was_late = (
+                                ev.status == "BREACHED"
+                                or ev.notified_breach_at is not None
+                                or (
+                                    ev.due_at is not None
+                                    and _ensure_utc(closed_at) > _ensure_utc(ev.due_at)
+                                )
+                            )
+                            ev.status = "RESOLVED_LATE" if was_late else "RESOLVED"
+                            ev.resolved_at = _ensure_utc(closed_at)
+                            ev.updated_at = scan_now
+                            summary["resolved"] += 1
+                            if was_late:
+                                summary["resolved_late"] += 1
+                    else:
+                        ev_id = getattr(ev, "id", None)
+                        if ev_id is not None:
+                            await self.session.execute(
+                                delete(SLAEventModel).where(SLAEventModel.id == ev_id)
+                            )
+                        summary["pruned"] += 1
+
+        # Dọn SLA event của các plugin đã gỡ bỏ hoặc không còn bật SLA khi quét toàn tenant
+        if plugin_codes is None:
+            if active_sla_codes:
+                del_stmt = delete(SLAEventModel).where(
+                    SLAEventModel.tenant_id == tenant_id,
+                    SLAEventModel.plugin_code.notin_(active_sla_codes),
+                )
+            else:
+                del_stmt = delete(SLAEventModel).where(
+                    SLAEventModel.tenant_id == tenant_id
+                )
+            del_res = await self.session.execute(del_stmt)
+            rowcount = getattr(del_res, "rowcount", 0)
+            if isinstance(rowcount, int) and rowcount > 0:
+                summary["pruned"] += rowcount
 
         return summary
 
@@ -556,6 +785,8 @@ class SLAWatchdogUseCase:
             "warnings": 0,
             "breached": 0,
             "resolved": 0,
+            "resolved_late": 0,
+            "pruned": 0,
             "alerts_sent": 0,
         }
         for tid, codes in by_tenant.items():
@@ -566,6 +797,8 @@ class SLAWatchdogUseCase:
                 aggregate["warnings"] += res["warnings"]
                 aggregate["breached"] += res["breached"]
                 aggregate["resolved"] += res["resolved"]
+                aggregate["resolved_late"] += res["resolved_late"]
+                aggregate["pruned"] += res["pruned"]
                 aggregate["alerts_sent"] += res["alerts_sent"]
             except Exception as exc:
                 logger.error(
@@ -593,6 +826,7 @@ class SLAWatchdogUseCase:
                         "warning": 0,
                         "breached": 0,
                         "resolved": 0,
+                        "resolved_late": 0,
                     }
             except Exception:
                 continue
@@ -605,28 +839,29 @@ class SLAWatchdogUseCase:
         events = list(res.scalars().all())
 
         totals = {
-            "tracked": len(events),
+            "tracked": 0,
             "on_track": 0,
             "warning": 0,
             "breached": 0,
             "resolved": 0,
+            "resolved_late": 0,
         }
-        recent_alerts: list[dict[str, Any]] = []
+        candidate_alerts: list[tuple[int, int, float, dict[str, Any]]] = []
+        last_scanned_dt: datetime | None = None
 
         for ev in events:
-            bucket = plugin_meta.setdefault(
-                ev.plugin_code,
-                {
-                    "plugin_code": ev.plugin_code,
-                    "display_name": ev.plugin_code,
-                    "business_hours_only": False,
-                    "rules_count": 0,
-                    "on_track": 0,
-                    "warning": 0,
-                    "breached": 0,
-                    "resolved": 0,
-                },
-            )
+            # Chỉ thống kê các plugin đang được cài đặt & ACTIVE
+            bucket = plugin_meta.get(ev.plugin_code)
+            if bucket is None:
+                continue
+
+            ev_upd = getattr(ev, "updated_at", None)
+            if isinstance(ev_upd, datetime):
+                ev_upd_utc = _ensure_utc(ev_upd)
+                if last_scanned_dt is None or ev_upd_utc > last_scanned_dt:
+                    last_scanned_dt = ev_upd_utc
+
+            totals["tracked"] += 1
             st = (ev.status or "").upper()
             if st == "BREACHED":
                 totals["breached"] += 1
@@ -634,6 +869,9 @@ class SLAWatchdogUseCase:
             elif st == "WARNING":
                 totals["warning"] += 1
                 bucket["warning"] += 1
+            elif st == "RESOLVED_LATE":
+                totals["resolved_late"] += 1
+                bucket["resolved_late"] += 1
             elif st == "RESOLVED":
                 totals["resolved"] += 1
                 bucket["resolved"] += 1
@@ -641,33 +879,54 @@ class SLAWatchdogUseCase:
                 totals["on_track"] += 1
                 bucket["on_track"] += 1
 
-            if st in ("WARNING", "BREACHED") and len(recent_alerts) < 10:
+            if st in ("WARNING", "BREACHED"):
                 pct = (
                     int(round((ev.elapsed_hours / ev.resolve_hours) * 100))
                     if ev.resolve_hours > 0
                     else 0
                 )
-                recent_alerts.append(
-                    {
-                        "id": str(ev.id),
-                        "plugin_code": ev.plugin_code,
-                        "table_name": ev.table_name,
-                        "record_id": ev.record_id,
-                        "priority": ev.priority,
-                        "status": st,
-                        "elapsed_hours": round(float(ev.elapsed_hours), 2),
-                        "resolve_hours": round(float(ev.resolve_hours), 2),
-                        "pct": pct,
-                        "due_at": ev.due_at.isoformat() if ev.due_at else None,
-                    }
+                alert_item = {
+                    "id": str(ev.id),
+                    "plugin_code": ev.plugin_code,
+                    "plugin_display_name": bucket["display_name"],
+                    "table_name": ev.table_name,
+                    "record_id": ev.record_id,
+                    "priority": ev.priority,
+                    "status": st,
+                    "elapsed_hours": round(float(ev.elapsed_hours), 2),
+                    "resolve_hours": round(float(ev.resolve_hours), 2),
+                    "pct": pct,
+                    "due_at": ev.due_at.isoformat() if ev.due_at else None,
+                    "escalate_to_role": getattr(ev, "escalate_to_role", None),
+                    "business_hours_only": bucket["business_hours_only"],
+                }
+                severity_rank = 0 if st == "BREACHED" else 1
+                candidate_alerts.append(
+                    (severity_rank, -pct, -float(ev.elapsed_hours), alert_item)
+                )
+
+        candidate_alerts.sort(key=lambda item: (item[0], item[1], item[2]))
+        recent_alerts = [item[3] for item in candidate_alerts[:10]]
+        if recent_alerts:
+            labels = await self._resolve_record_labels(tenant_id, recent_alerts)
+            for alert in recent_alerts:
+                rid = str(alert["record_id"])
+                alert["record_label"] = (
+                    labels.get((alert["table_name"], rid)) or f"#{rid[:8]}"
                 )
 
         by_plugin: list[dict[str, Any]] = []
-        for code, b in sorted(plugin_meta.items()):
-            total_p = b["on_track"] + b["warning"] + b["breached"] + b["resolved"]
+        for _code, b in sorted(plugin_meta.items()):
+            total_p = (
+                b["on_track"]
+                + b["warning"]
+                + b["breached"]
+                + b["resolved"]
+                + b["resolved_late"]
+            )
             compliant_p = b["on_track"] + b["warning"] + b["resolved"]
             compliance_pct = (
-                round((compliant_p / total_p) * 100.0, 1) if total_p > 0 else 100.0
+                round((compliant_p / total_p) * 100.0, 1) if total_p > 0 else None
             )
             by_plugin.append(
                 {
@@ -680,12 +939,15 @@ class SLAWatchdogUseCase:
         total_all = totals["tracked"]
         compliant_all = totals["on_track"] + totals["warning"] + totals["resolved"]
         overall_compliance_pct = (
-            round((compliant_all / total_all) * 100.0, 1) if total_all > 0 else 100.0
+            round((compliant_all / total_all) * 100.0, 1) if total_all > 0 else None
         )
 
         return {
             "tenant_id": str(tenant_id),
             "overall_compliance_pct": overall_compliance_pct,
+            "last_scanned_at": (
+                last_scanned_dt.isoformat() if last_scanned_dt else None
+            ),
             "totals": totals,
             "by_plugin": by_plugin,
             "recent_alerts": recent_alerts,
