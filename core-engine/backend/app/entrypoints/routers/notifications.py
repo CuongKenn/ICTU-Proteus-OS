@@ -14,12 +14,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.adapters.external.n8n_adapter import N8nAdapterError
 from app.adapters.repositories.base import AbstractAuditLogRepository
 from app.adapters.repositories.notification_repo import (
     SQLAlchemyNotificationRepository,
     is_notification_visible_to_user,
 )
 from app.core.domain.entities import TenantContext
+from app.core.domain.permissions import has_admin_role
 from app.core.use_cases.ai_command import AICommandUseCase
 from app.core.use_cases.plugin_records import PluginRecordsUseCase
 from app.entrypoints.dependencies import (
@@ -108,7 +110,19 @@ async def list_notifications(
 async def stream_notifications(
     request: Request,
     ctx: TenantContext = Depends(get_current_tenant_context),
+    repo: SQLAlchemyNotificationRepository = Depends(get_notification_repo),
 ):
+    effective_roles = list(ctx.roles or [])
+    if not has_admin_role(effective_roles):
+        try:
+            resolved = await repo.resolve_effective_roles(
+                ctx.tenant_id, ctx.user_id, effective_roles
+            )
+            if isinstance(resolved, list):
+                effective_roles = resolved
+        except Exception:
+            pass
+
     redis_client = getattr(
         getattr(getattr(request, "app", None), "state", None), "redis_client", None
     )
@@ -140,7 +154,7 @@ async def stream_notifications(
                         except Exception:
                             parsed = None
                         if isinstance(parsed, dict) and is_notification_visible_to_user(
-                            parsed, ctx.user_id, ctx.roles
+                            parsed, ctx.user_id, effective_roles
                         ):
                             yield (
                                 "event: notification\n"
@@ -229,9 +243,19 @@ async def act_on_notification(
     audit_log_repo: AbstractAuditLogRepository = Depends(get_audit_log_repo),
 ) -> dict[str, Any]:
     notif = await repo.get_by_id(ctx.tenant_id, notification_id)
-    if notif is None or not is_notification_visible_to_user(
+    visible = notif is not None and is_notification_visible_to_user(
         notif, ctx.user_id, ctx.roles
-    ):
+    )
+    if notif is not None and not visible:
+        try:
+            resolved = await repo.resolve_effective_roles(
+                ctx.tenant_id, ctx.user_id, ctx.roles
+            )
+            if isinstance(resolved, list):
+                visible = is_notification_visible_to_user(notif, ctx.user_id, resolved)
+        except Exception:
+            pass
+    if notif is None or not visible:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy thông báo cần xử lý.",
@@ -253,13 +277,29 @@ async def act_on_notification(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Thông báo thiếu command_id để phê duyệt.",
             )
-        outcome = await ai_command_use_case.process_approval(
-            cmd_id, str(ctx.user_id), body.decision
-        )
+        try:
+            outcome = await ai_command_use_case.process_approval(
+                cmd_id,
+                str(ctx.user_id),
+                body.decision,
+                approver_roles=ctx.roles,
+                approver_email=ctx.email,
+            )
+        except (N8nAdapterError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Phê duyệt đã ghi nhận nhưng thực thi workflow thất bại: {exc}",
+            ) from exc
         if outcome == "denied":
+            reason = getattr(ai_command_use_case, "_last_approval_error", None)
+            detail = (
+                f"Bạn không có quyền phê duyệt lệnh AI này ({reason})."
+                if isinstance(reason, str) and reason
+                else "Bạn không có quyền phê duyệt lệnh AI này."
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Bạn không có quyền phê duyệt lệnh AI này.",
+                detail=detail,
             )
         if outcome == "invalid":
             raise HTTPException(

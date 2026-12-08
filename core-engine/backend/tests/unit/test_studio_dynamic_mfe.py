@@ -416,3 +416,179 @@ workflows:
         await records_uc._require_table_permission(
             ctx, "training-internal-module", "training_internal_enrollments", "write"
         )
+
+
+@pytest.mark.asyncio
+async def test_studio_write_bridge_persists_enrollment_and_workflow_uses_array_query_replacement(
+    tmp_path,
+):
+    """Studio AI Bridge trích xuất đúng thực thể từ tiếng Việt và lưu DB kể cả khi n8n lỗi."""
+    import json
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.ai.studio_blueprint import build_workflows_from_ui_schema
+    from app.core.use_cases.ai_command import AICommandUseCase
+    from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
+
+    ui_schema = {
+        "display_name": "Đào tạo Nội bộ",
+        "description": "Quản lý đào tạo nội bộ",
+        "kpis": [],
+        "tabs": [
+            {
+                "id": "enrollments",
+                "label": "Đăng ký học",
+                "table": "training_internal_enrollments",
+                "singular": "Học viên",
+                "status_field": "status",
+                "statuses": [
+                    {"value": "ACTIVE", "label": "Đang học", "tone": "success"}
+                ],
+                "columns": [
+                    {
+                        "key": "name",
+                        "label": "Học viên",
+                        "type": "text",
+                        "required": True,
+                    },
+                    {
+                        "key": "course_name",
+                        "label": "Khóa học",
+                        "type": "text",
+                        "required": True,
+                    },
+                    {
+                        "key": "status",
+                        "label": "Trạng thái",
+                        "type": "select",
+                        "required": True,
+                    },
+                ],
+            }
+        ],
+    }
+
+    # Kiểm tra workflow create dùng queryReplacement dạng mảng (không tách dấu phẩy ở slice(0, 200))
+    _entries, files_map = build_workflows_from_ui_schema(
+        "training-internal-module", "Đào tạo Nội bộ", ui_schema
+    )
+    create_wf = files_map["workflows/enrollments_create.json"]
+    pg_node = next(n for n in create_wf["nodes"] if n["name"] == "Insert Record")
+    qr = pg_node["parameters"]["options"]["queryReplacement"]
+    assert qr.startswith("={{[") and qr.endswith("]}}")
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    plugin_dir = runtime_dir / "training-internal-module"
+    plugin_dir.mkdir()
+    (plugin_dir / "ui_schema.json").write_text(
+        json.dumps(ui_schema, ensure_ascii=False), encoding="utf-8"
+    )
+    m_yaml, _s_sql = build_manifest_and_sql_from_ui_schema(
+        code_name="training-internal-module",
+        display_name="Đào tạo Nội bộ",
+        description="Quản lý đào tạo nội bộ",
+        ui_schema=ui_schema,
+    )
+    (plugin_dir / "manifest.yaml").write_text(m_yaml, encoding="utf-8")
+    (plugin_dir / "workflows").mkdir()
+    (plugin_dir / "workflows" / "enrollments_create.json").write_text(
+        json.dumps(create_wf, ensure_ascii=False), encoding="utf-8"
+    )
+
+    tid = uuid.uuid4()
+    requester_id = uuid.uuid4()
+    approver_id = uuid.uuid4()
+    cmd_id = uuid.uuid4()
+    inserted_row = {
+        "id": uuid.uuid4(),
+        "name": "Nguyễn Thành Trung",
+        "course_name": "Đào tạo hội nhập nhân viên mới",
+        "status": "ACTIVE",
+    }
+
+    executed_calls: list[tuple[str, dict]] = []
+
+    fake_session = MagicMock(spec=AsyncSession)
+
+    async def fake_execute(sql_stmt, params=None):
+        sql_str = str(sql_stmt)
+        executed_calls.append((sql_str, dict(params or {})))
+        result = MagicMock()
+        if "INSERT INTO" in sql_str:
+            result.mappings.return_value.first.return_value = inserted_row
+        else:
+            result.mappings.return_value.first.return_value = None
+        return result
+
+    fake_session.execute = AsyncMock(side_effect=fake_execute)
+
+    ai_repo = AsyncMock()
+    ai_repo._session = fake_session
+    ai_repo.update_command_approval.return_value = 1
+    ai_repo.get_command_by_id.return_value = {
+        "id": cmd_id,
+        "tenant_id": tid,
+        "issued_by_user_id": requester_id,
+        "status": "PENDING_APPROVAL",
+        "effect": "write",
+        "action": "training.wf_training_internal_enrollments_create",
+        "parameters": {
+            "raw_input": "thêm Nguyễn Thành Trung vào Đào tạo hội nhập nhân viên mới"
+        },
+        "approved_by_user_id": None,
+    }
+
+    handled, res = await execute_studio_write_action(
+        ai_repo,
+        parser,
+        "training.wf_training_internal_enrollments_create",
+        tid,
+        {"raw_input": "thêm Nguyễn Thành Trung vào Đào tạo hội nhập nhân viên mới"},
+    )
+    assert handled is True
+    assert res is not None and res["ok"] is True
+    assert res["record"]["name"] == "Nguyễn Thành Trung"
+    assert res["record"]["course_name"] == "Đào tạo hội nhập nhân viên mới"
+
+    # Kiểm tra end-to-end process_approval vẫn approved khi n8n webhook lỗi
+    n8n_adapter = AsyncMock()
+    n8n_adapter.trigger_webhook.side_effect = RuntimeError("n8n webhook 404")
+    user_repo = AsyncMock()
+    user_repo.get_by_keycloak_id = AsyncMock(
+        return_value=SimpleNamespace(
+            id=approver_id,
+            tenant_id=tid,
+            roles=["general_manager"],
+            is_active=True,
+        )
+    )
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["*"]
+
+    uc = AICommandUseCase(
+        plugin_repo=AsyncMock(),
+        ai_command_repo=ai_repo,
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=role_repo,
+        mattermost_adapter=AsyncMock(),
+        n8n_adapter=n8n_adapter,
+        manifest_parser=parser,
+        user_repo=user_repo,
+    )
+    outcome = await uc.process_approval(
+        str(cmd_id),
+        str(approver_id),
+        "approve",
+        approver_roles=["general_manager"],
+    )
+    assert outcome == "approved"
+    ai_repo.update_execution_result.assert_awaited_once()

@@ -433,7 +433,12 @@ class N8nAdapter(AbstractWorkflowEnginePort):
         result = response.json() if response.content else {}
         logger.info(
             "n8n webhook triggered successfully",
-            extra={"url": webhook_url, "response_keys": list(result.keys())},
+            extra={
+                "url": webhook_url,
+                "response_keys": (
+                    list(result.keys()) if isinstance(result, dict) else []
+                ),
+            },
         )
         return result
 

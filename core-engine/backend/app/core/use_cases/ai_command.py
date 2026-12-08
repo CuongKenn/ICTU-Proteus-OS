@@ -35,6 +35,7 @@ from app.core.domain.ports import AbstractChatOpsPort, AbstractWorkflowEnginePor
 from app.core.use_cases.dsl_dry_run import DSLDryRunEngine
 from app.core.use_cases.dsl_validator import DSLValidationError, DSLValidator
 from app.core.use_cases.hr_ai_bridge import execute_hr_write_action
+from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
 from app.infrastructure.config import settings
 
 
@@ -90,6 +91,7 @@ class AICommandUseCase:
         self.dry_run_engine = DSLDryRunEngine(dry_run_repo=dsl_dry_run_repo)
         self.notification_repo = notification_repo
         self.redis_client = redis_client
+        self._last_approval_error: str | None = None
 
     async def _publish_notification_event(
         self, tenant_id: Any, payload: dict[str, Any]
@@ -988,7 +990,9 @@ class AICommandUseCase:
         )
         return AICommandStatus.PENDING_APPROVAL, msg, dry_run_res
 
-    async def _resolve_approver(self, mm_user_id: str, tenant_id):
+    async def _resolve_approver(
+        self, mm_user_id: str, tenant_id, approver_email: str | None = None
+    ):
         """Map Mattermost user id hoặc UUID nội bộ/Keycloak → UserEntity cùng tenant.
 
         Khi phê duyệt trực tiếp từ Web Notification Center, `mm_user_id` là UUID
@@ -1020,6 +1024,16 @@ class AICommandUseCase:
                     except Exception:
                         pass
 
+        if approver_email and str(approver_email).strip():
+            try:
+                candidate = await self.user_repo.get_by_email(
+                    tenant_id, str(approver_email).strip()
+                )
+                if candidate is not None and candidate.is_active:
+                    return candidate
+            except Exception as e:
+                logger.warning("Lookup approver theo JWT email thất bại", error=str(e))
+
         try:
             mm_user = await self.mattermost_adapter.get_user_by_id(mm_user_id)
         except Exception as e:
@@ -1038,17 +1052,29 @@ class AICommandUseCase:
                 logger.warning("Lookup user theo email thất bại", error=str(e))
         return None
 
-    async def _approver_allowed(self, cmd: dict, approver) -> tuple[bool, str]:
+    async def _approver_allowed(
+        self,
+        cmd: dict,
+        approver,
+        approver_roles: list[str] | None = None,
+    ) -> tuple[bool, str]:
         """Policy duyệt lệnh: đúng người trong tenant + có quyền +
         không tự duyệt + critical cần 2 người khác nhau."""
         from app.core.domain.permissions import (
+            filter_plugin_permissions,
             has_admin_role,
             has_wildcard_permission,
+            plugin_permission_prefixes,
         )
+        from app.core.use_cases.action_catalog import resolve_plugin_code
 
         if approver is None:
             return False, "không xác định được người duyệt trong tổ chức"
-        if not has_admin_role(getattr(approver, "roles", [])):
+        raw_approver_roles = getattr(approver, "roles", None) or []
+        combined_roles = [
+            str(r) for r in raw_approver_roles if isinstance(r, str) and r
+        ] + [str(r) for r in (approver_roles or []) if isinstance(r, str) and r]
+        if not has_admin_role(combined_roles):
             action = cmd.get("action", "")
             parts = action.split(".")
             perms = await self.role_repo.get_user_permissions(
@@ -1059,14 +1085,22 @@ class AICommandUseCase:
             if has_wildcard_permission(perms):
                 pass
             elif len(parts) == 2 and all(parts):
-                if not any(
-                    p.startswith(f"{parts[0]}:") or p.startswith(f"{parts[0]}.")
-                    for p in perms
+                db_plugin_code = resolve_plugin_code(
+                    parts[0], manifest_parser=self.manifest_parser
+                )
+                if not filter_plugin_permissions(
+                    perms, db_plugin_code, action_prefix=parts[0]
                 ):
                     return False, f"thiếu quyền '{parts[0]}:*'"
             elif len(parts) >= 3:
-                req = f"{parts[0]}:{parts[1]}:{parts[2]}"
-                if req not in perms:
+                db_plugin_code = resolve_plugin_code(
+                    parts[0], manifest_parser=self.manifest_parser
+                )
+                prefixes = plugin_permission_prefixes(
+                    db_plugin_code, action_prefix=parts[0]
+                )
+                if not any(f"{pfx}:{parts[1]}:{parts[2]}" in perms for pfx in prefixes):
+                    req = f"{parts[0]}:{parts[1]}:{parts[2]}"
                     return False, f"thiếu quyền '{req}'"
             else:
                 return False, "action không hợp lệ"
@@ -1206,7 +1240,13 @@ class AICommandUseCase:
                 await maybe_coro
 
     async def process_approval(
-        self, cmd_id: str, approver_id: str, action_taken: str
+        self,
+        cmd_id: str,
+        approver_id: str,
+        action_taken: str,
+        *,
+        approver_roles: list[str] | None = None,
+        approver_email: str | None = None,
     ) -> str:
         """Xử lý khi người dùng bấm [Phê duyệt] hoặc [Hủy bỏ].
 
@@ -1223,6 +1263,7 @@ class AICommandUseCase:
         forget sau APPROVED; nếu cần exactly-once, bổ sung bảng ai_command_outbox
         + worker retry (TODO).
         """
+        self._last_approval_error = None
         cmd = await self.ai_command_repo.get_command_by_id(cmd_id, for_update=True)
 
         if not cmd or cmd["status"] != "PENDING_APPROVAL":
@@ -1239,9 +1280,14 @@ class AICommandUseCase:
             return "invalid"
 
         tenant_id = cmd.get("tenant_id")
-        approver = await self._resolve_approver(approver_id, tenant_id)
-        allowed, reason = await self._approver_allowed(cmd, approver)
+        approver = await self._resolve_approver(
+            approver_id, tenant_id, approver_email=approver_email
+        )
+        allowed, reason = await self._approver_allowed(
+            cmd, approver, approver_roles=approver_roles
+        )
         if not allowed:
+            self._last_approval_error = reason
             logger.warning(
                 "Từ chối duyệt lệnh",
                 command_id=str(cmd_id),
@@ -1495,6 +1541,93 @@ class AICommandUseCase:
                 cmd_id,
                 payload={"action": cmd.get("action")},
                 result=self._wrap_execution_result(hr_res),
+                status="success",
+            )
+            return "approved"
+
+        # Đồng bộ Studio plugin trực tiếp vào PostgreSQL tenant_<id> khi HITL duyệt,
+        # và bắn webhook n8n best-effort (tránh lỗi 404/500 từ n8n chặn phê duyệt).
+        try:
+            studio_handled, studio_res = await execute_studio_write_action(
+                self.ai_command_repo,
+                self.manifest_parser,
+                cmd.get("action", ""),
+                tenant_id,
+                params,
+            )
+        except Exception as studio_err:
+            logger.error(
+                "Studio write bridge failed after approval",
+                command_id=str(cmd_id),
+                error=str(studio_err),
+            )
+            await self.ai_command_repo.rollback()
+            await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
+            await self.ai_command_repo.commit()
+            await self._audit(
+                tenant_id,
+                "SYSTEM",
+                "ai.command.failed",
+                cmd_id,
+                payload={"action": cmd.get("action"), "error": str(studio_err)},
+                status="failed",
+            )
+            raise
+
+        if studio_handled and studio_res is not None:
+            try:
+                webhook_url = self._resolve_action_url(
+                    cmd["action"], tenant_id=cmd.get("tenant_id")
+                )
+                envelope = {
+                    **params,
+                    **studio_res,
+                    "tenant_id": str(tenant_id),
+                    "user_id": str(
+                        cmd.get("issued_by_user_id")
+                        or cmd.get("requested_by")
+                        or cmd.get("user_id")
+                        or ""
+                    ),
+                    "plugin": studio_res.get("plugin", ""),
+                    "action": cmd["action"],
+                    "idempotency_key": str(cmd_id),
+                }
+                await self.n8n_adapter.trigger_webhook(
+                    webhook_url=webhook_url, payload=envelope
+                )
+            except Exception as wf_err:
+                logger.warning(
+                    "Best-effort n8n trigger sau Studio DB write thất bại: %s",
+                    wf_err,
+                )
+
+            await self._complete_approved_command(
+                cmd_id, studio_res, status=AICommandStatus.COMPLETED
+            )
+            if self.notification_repo is not None:
+                try:
+                    synced = await self.notification_repo.sync_ai_command_status(
+                        tenant_id=tenant_id,
+                        command_id=str(cmd_id),
+                        action_status="APPROVED",
+                        acted_by=approver.id,
+                    )
+                    for item in synced:
+                        await self._publish_notification_event(tenant_id, item)
+                except Exception as sync_err:
+                    logger.warning(
+                        "Đồng bộ notification APPROVED thất bại (best-effort): %s",
+                        sync_err,
+                    )
+            await self.ai_command_repo.commit()
+            await self._audit(
+                tenant_id,
+                "SYSTEM",
+                "ai.command.executed",
+                cmd_id,
+                payload={"action": cmd.get("action")},
+                result=self._wrap_execution_result(studio_res),
                 status="success",
             )
             return "approved"

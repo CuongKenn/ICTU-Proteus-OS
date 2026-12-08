@@ -380,6 +380,7 @@ async def get_current_tenant_context(
     await set_session_tenant(db, tenant_id)
 
     # Kiểm tra trạng thái is_active của user trong DB (#743)
+    db_user = None
     try:
         user_repo = SQLAlchemyUserRepository(session=db)
         db_user = await user_repo.get_by_keycloak_id(user_id)
@@ -400,7 +401,16 @@ async def get_current_tenant_context(
         logger.warning("Không thể kiểm tra is_active từ DB: %s", exc)
 
     realm_access = payload.get("realm_access", {})
-    roles = realm_access.get("roles", [])
+    jwt_roles = realm_access.get("roles", [])
+    roles: list[str] = [
+        r
+        for r in (jwt_roles if isinstance(jwt_roles, list) else [])
+        if isinstance(r, str) and r
+    ]
+    raw_db_roles = getattr(db_user, "roles", None) if db_user is not None else None
+    if isinstance(raw_db_roles, (list, tuple, set)):
+        roles.extend(r for r in raw_db_roles if isinstance(r, str) and r)
+    roles = list(dict.fromkeys(roles))
     name_claim = payload.get("name")
     pref_username = payload.get("preferred_username")
     full_name = name_claim or pref_username or "Unknown"
