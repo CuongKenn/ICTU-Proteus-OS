@@ -306,3 +306,113 @@ async def test_catalog_disambiguates_multiple_runtime_plugins_with_same_first_se
     action_names = {c.action for c in catalog}
     assert any(a.startswith("quan-ly-phong-kham.") for a in action_names)
     assert any(a.startswith("quan-ly-kho-vat-tu.") for a in action_names)
+
+
+@pytest.mark.asyncio
+async def test_multi_segment_plugin_permission_allowed_across_ai_and_records(tmp_path):
+    """Role dạng training_internal_manager (training_internal:*:write) không bị từ chối khi action là training.*."""
+    from app.core.domain.entities import PluginStatus, TenantContext
+    from app.core.domain.exceptions import InsufficientPermissionsError
+    from app.core.use_cases.dsl_validator import DSLPermissionDeniedError, DSLValidator
+    from app.core.use_cases.plugin_records import PluginRecordsUseCase
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    plugin_dir = runtime_dir / "training-internal-module"
+    plugin_dir.mkdir()
+    (plugin_dir / "manifest.yaml").write_text(
+        """
+name: "training-internal-module"
+display_name: "Đào tạo Nội bộ"
+version: "1.0.0"
+description: "Đào tạo"
+author: "Proteus AI"
+license: "AGPL-3.0-or-later"
+category: "Operations"
+compatibility:
+  proteus_os_min_version: "1.0.0"
+database:
+  tables:
+    - "training_internal_enrollments"
+workflows:
+  - id: "wf_training_internal_enrollments_create"
+    file: "workflows/enrollments_create.json"
+    name: "Tạo đăng ký"
+    trigger: "webhook"
+""".strip() + "\n",
+        encoding="utf-8",
+    )
+
+    tid = uuid.uuid4()
+    uid = uuid.uuid4()
+    plugin_repo = AsyncMock()
+    plugin_repo.get_tenant_plugin_status_by_code.return_value = PluginStatus.ACTIVE
+    role_repo = AsyncMock()
+
+    # 1. Manager có training_internal:*:write -> PASS
+    role_repo.get_user_permissions.return_value = [
+        "training_internal:*:read",
+        "training_internal:*:write",
+    ]
+    validator = DSLValidator(
+        plugin_repo=plugin_repo,
+        role_repo=role_repo,
+        tenant_id=str(tid),
+        user_id=str(uid),
+        manifest_parser=parser,
+        roles=["user"],
+    )
+    await validator._validate_plugin_workflow_action(
+        "training.wf_training_internal_enrollments_create", {}
+    )
+
+    # 2. Viewer chỉ có read -> REJECT write (#684)
+    role_repo.get_user_permissions.return_value = ["training_internal:*:read"]
+    with pytest.raises(DSLPermissionDeniedError):
+        await validator._validate_plugin_workflow_action(
+            "training.wf_training_internal_enrollments_create", {}
+        )
+
+    # 3. User khác plugin (hr:*) -> REJECT
+    role_repo.get_user_permissions.return_value = ["hr:*:write"]
+    with pytest.raises(DSLPermissionDeniedError, match="training:\\*"):
+        await validator._validate_plugin_workflow_action(
+            "training.wf_training_internal_enrollments_create", {}
+        )
+
+    # 4. PluginActionUseCase & PluginRecordsUseCase đều chấp nhận training_internal:*:write
+    ctx = TenantContext(tenant_id=tid, user_id=uid, roles=["user"])
+    role_repo.get_user_permissions.return_value = ["training_internal:*:write"]
+    action_uc = PluginActionUseCase(
+        plugin_repo=plugin_repo,
+        manifest_parser=parser,
+        n8n_adapter=AsyncMock(),
+        role_repo=role_repo,
+    )
+    await action_uc._require_action_permission(
+        ctx,
+        "training-internal-module",
+        "wf_training_internal_enrollments_create",
+        SimpleNamespace(name="Tạo đăng ký"),
+    )
+
+    records_uc = PluginRecordsUseCase(
+        plugin_repo=plugin_repo,
+        manifest_parser=parser,
+        role_repo=role_repo,
+        session=AsyncMock(),
+    )
+    await records_uc._require_table_permission(
+        ctx, "training-internal-module", "training_internal_enrollments", "write"
+    )
+    role_repo.get_user_permissions.return_value = ["hr:*:write"]
+    with pytest.raises(InsufficientPermissionsError):
+        await records_uc._require_table_permission(
+            ctx, "training-internal-module", "training_internal_enrollments", "write"
+        )
