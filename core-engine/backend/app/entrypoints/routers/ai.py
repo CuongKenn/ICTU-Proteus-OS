@@ -20,6 +20,7 @@ from fastapi import (
     status,
 )
 
+from app.adapters.external.n8n_adapter import N8nAdapterError
 from app.adapters.external.qdrant_adapter import QdrantAdapter
 from app.core.domain.entities import AICommandStatus, TenantContext
 from app.core.use_cases.ai_chat import AIChatDTO, AIChatUseCase
@@ -456,13 +457,29 @@ async def approve_ai_command(
     ctx: TenantContext = Depends(get_current_tenant_context),
     use_case: AICommandUseCase = Depends(get_ai_command_use_case),
 ):
-    outcome = await use_case.process_approval(
-        str(command_id), str(ctx.user_id), "approve"
-    )
+    try:
+        outcome = await use_case.process_approval(
+            str(command_id),
+            str(ctx.user_id),
+            "approve",
+            approver_roles=ctx.roles,
+            approver_email=ctx.email,
+        )
+    except (N8nAdapterError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Phê duyệt đã ghi nhận nhưng thực thi workflow thất bại: {exc}",
+        ) from exc
     if outcome == "denied":
+        reason = getattr(use_case, "_last_approval_error", None)
+        detail = (
+            f"Bạn không có quyền phê duyệt lệnh AI này ({reason})."
+            if isinstance(reason, str) and reason
+            else "Bạn không có quyền phê duyệt lệnh AI này."
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn không có quyền phê duyệt lệnh AI này.",
+            detail=detail,
         )
     if outcome == "invalid":
         raise HTTPException(
@@ -492,13 +509,29 @@ async def reject_ai_command(
     ctx: TenantContext = Depends(get_current_tenant_context),
     use_case: AICommandUseCase = Depends(get_ai_command_use_case),
 ):
-    outcome = await use_case.process_approval(
-        str(command_id), str(ctx.user_id), "reject"
-    )
+    try:
+        outcome = await use_case.process_approval(
+            str(command_id),
+            str(ctx.user_id),
+            "reject",
+            approver_roles=ctx.roles,
+            approver_email=ctx.email,
+        )
+    except (N8nAdapterError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Từ chối đã ghi nhận nhưng thực thi workflow thất bại: {exc}",
+        ) from exc
     if outcome == "denied":
+        reason = getattr(use_case, "_last_approval_error", None)
+        detail = (
+            f"Bạn không có quyền từ chối lệnh AI này ({reason})."
+            if isinstance(reason, str) and reason
+            else "Bạn không có quyền từ chối lệnh AI này."
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn không có quyền từ chối lệnh AI này.",
+            detail=detail,
         )
     if outcome == "invalid":
         raise HTTPException(

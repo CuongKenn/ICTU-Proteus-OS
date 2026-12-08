@@ -1355,23 +1355,23 @@ def _build_create_workflow(
         expr_base = f"$json.body.parameters?.{key} ?? $json.body.{key}"
         if ftype == "number":
             placeholders.append(f"COALESCE(NULLIF(${idx}::text, '')::numeric, 0)")
-            replacements.append(f"={{{{({expr_base}) ?? ''}}}}")
+            replacements.append(f"({expr_base} ?? '')")
         elif ftype == "date":
             placeholders.append(f"NULLIF(${idx}::text, '')::date")
-            replacements.append(f"={{{{({expr_base}) ?? ''}}}}")
+            replacements.append(f"({expr_base} ?? '')")
         elif key == "name":
             placeholders.append(f"COALESCE(NULLIF(${idx}::text, ''), 'Bản ghi mới')")
             replacements.append(
-                f"={{{{($json.body.parameters?.name || $json.body.name || $json.body.parameters?.raw_input || $json.body.raw_input || 'Bản ghi {singular}').toString().slice(0, 200)}}}}"
+                f"(($json.body.parameters?.name || $json.body.name || $json.body.parameters?.raw_input || $json.body.raw_input || 'Bản ghi {singular}').toString().slice(0, 200))"
             )
         elif key == "status":
             placeholders.append(
                 f"COALESCE(NULLIF(${idx}::text, ''), '{default_status}')"
             )
-            replacements.append(f"={{{{({expr_base}) || '{default_status}'}}}}")
+            replacements.append(f"(({expr_base}) || '{default_status}')")
         else:
             placeholders.append(f"NULLIF(${idx}::text, '')")
-            replacements.append(f"={{{{({expr_base}) ?? ''}}}}")
+            replacements.append(f"({expr_base} ?? '')")
 
     hook_path = (
         f"{code_name}-items-sync"
@@ -1406,7 +1406,9 @@ def _build_create_workflow(
                 "parameters": {
                     "operation": "executeQuery",
                     "query": insert_sql,
-                    "options": {"queryReplacement": ",".join(replacements)},
+                    "options": {
+                        "queryReplacement": f"={{{{[{', '.join(replacements)}]}}}}"
+                    },
                 },
                 "name": "Insert Record",
                 "type": "n8n-nodes-base.postgres",

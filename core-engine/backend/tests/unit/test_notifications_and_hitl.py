@@ -253,7 +253,11 @@ async def test_notifications_endpoints_and_in_app_hitl_actions():
             assert res_act_ai.json()["status"] == "approved"
             assert res_act_ai.json()["notification"]["action_status"] == "APPROVED"
             fake_ai_uc.process_approval.assert_awaited_once_with(
-                str(cmd_id), str(user_id), "approve"
+                str(cmd_id),
+                str(user_id),
+                "approve",
+                approver_roles=ctx.roles,
+                approver_email=ctx.email,
             )
 
             res_act_plugin = await client.post(
@@ -275,3 +279,313 @@ async def test_notifications_endpoints_and_in_app_hitl_actions():
             assert res_ai_direct.json()["status"] == "approved"
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_notification_resolve_effective_roles_grants_wildcard_director_access():
+    from unittest.mock import patch
+
+    from app.adapters.repositories.notification_repo import (
+        SQLAlchemyNotificationRepository,
+    )
+
+    tenant_id = uuid.uuid4()
+    director_id = uuid.uuid4()
+    staff_id = uuid.uuid4()
+
+    repo = SQLAlchemyNotificationRepository(session=AsyncMock())
+
+    with (
+        patch(
+            "app.adapters.repositories.user_repo.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(
+                return_value=SimpleNamespace(
+                    id=director_id,
+                    tenant_id=tenant_id,
+                    is_active=True,
+                    roles=["general_manager"],
+                )
+            ),
+        ),
+        patch(
+            "app.adapters.repositories.role_repo.RoleRepository.get_user_permissions",
+            new=AsyncMock(return_value=["*"]),
+        ),
+    ):
+        director_roles = await repo.resolve_effective_roles(
+            tenant_id, director_id, ["user"]
+        )
+    assert "general_manager" in director_roles
+    assert "tenant_admin" in director_roles
+    assert is_notification_visible_to_user(
+        {"user_id": None, "target_role": "tenant_admin"},
+        director_id,
+        director_roles,
+    )
+
+    with (
+        patch(
+            "app.adapters.repositories.user_repo.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(
+                return_value=SimpleNamespace(
+                    id=staff_id,
+                    tenant_id=tenant_id,
+                    is_active=True,
+                    roles=["staff"],
+                )
+            ),
+        ),
+        patch(
+            "app.adapters.repositories.role_repo.RoleRepository.get_user_permissions",
+            new=AsyncMock(return_value=["hr:leave_requests:read"]),
+        ),
+    ):
+        staff_roles = await repo.resolve_effective_roles(tenant_id, staff_id, ["user"])
+    assert "tenant_admin" not in staff_roles
+    assert not is_notification_visible_to_user(
+        {"user_id": None, "target_role": "tenant_admin"},
+        staff_id,
+        staff_roles,
+    )
+
+
+@pytest.mark.asyncio
+async def test_notifications_action_returns_reason_on_403_and_502_on_n8n_error():
+    from app.adapters.external.n8n_adapter import N8nAdapterError
+
+    tenant_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    notif_id = uuid.uuid4()
+    cmd_id = uuid.uuid4()
+
+    ctx = TenantContext(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        roles=["general_manager"],
+        email="giamdoc@example.com",
+        full_name="Giám đốc",
+    )
+    ai_notif = {
+        "id": str(notif_id),
+        "tenant_id": str(tenant_id),
+        "user_id": None,
+        "target_role": "tenant_admin",
+        "category": "AI_APPROVAL",
+        "action_type": "ai_command_approval",
+        "action_payload": {"command_id": str(cmd_id)},
+        "action_status": "PENDING",
+        "is_read": False,
+    }
+    fake_repo = AsyncMock()
+    fake_repo.get_by_id.return_value = ai_notif
+    fake_repo.resolve_effective_roles.return_value = ["general_manager", "tenant_admin"]
+
+    fake_ai_uc = AsyncMock()
+    fake_ai_uc.process_approval.return_value = "denied"
+    fake_ai_uc._last_approval_error = "không được tự duyệt lệnh của chính mình"
+
+    app.dependency_overrides[get_current_tenant_context] = lambda: ctx
+    app.dependency_overrides[get_notification_repo_write] = lambda: fake_repo
+    app.dependency_overrides[get_ai_command_use_case] = lambda: fake_ai_uc
+    app.dependency_overrides[get_plugin_records_use_case] = lambda: AsyncMock()
+    app.dependency_overrides[get_audit_log_repo] = lambda: AsyncMock()
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            res_403 = await client.post(
+                f"/api/v1/notifications/{notif_id}/action",
+                json={"decision": "approve"},
+            )
+            assert res_403.status_code == 403
+            assert "không được tự duyệt" in res_403.json()["detail"]
+
+            fake_ai_uc.process_approval.side_effect = N8nAdapterError(
+                "HTTP 404 webhook not registered"
+            )
+            res_502 = await client.post(
+                f"/api/v1/notifications/{notif_id}/action",
+                json={"decision": "approve"},
+            )
+            assert res_502.status_code == 502
+            assert "thực thi workflow thất bại" in res_502.json()["detail"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_process_approval_director_roles_wildcard_and_multi_segment(tmp_path):
+    from app.adapters.external.local_manifest_parser import LocalManifestParser
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    plugin_dir = runtime_dir / "training-internal-module"
+    plugin_dir.mkdir()
+    (plugin_dir / "manifest.yaml").write_text(
+        """
+name: "training-internal-module"
+display_name: "Đào tạo Nội bộ"
+version: "1.0.0"
+description: "Đào tạo"
+author: "Proteus AI"
+license: "AGPL-3.0-or-later"
+category: "Operations"
+compatibility:
+  proteus_os_min_version: "1.0.0"
+workflows:
+  - id: "wf_training_internal_enrollments_create"
+    file: "workflows/enrollments_create.json"
+    name: "Tạo đăng ký"
+    trigger: "webhook"
+""".strip() + "\n",
+        encoding="utf-8",
+    )
+    wf_dir = plugin_dir / "workflows"
+    wf_dir.mkdir()
+    (wf_dir / "enrollments_create.json").write_text(
+        '{"nodes": [{"type": "n8n-nodes-base.webhook", "parameters": {"path": "training-enroll"}}]}',
+        encoding="utf-8",
+    )
+
+    tenant_id = uuid.uuid4()
+    requester_id = uuid.uuid4()
+    approver_id = uuid.uuid4()
+    cmd_id = uuid.uuid4()
+
+    ai_repo = AsyncMock()
+    ai_repo.update_command_approval.return_value = 1
+    role_repo = AsyncMock()
+    user_repo = AsyncMock()
+    n8n_adapter = AsyncMock()
+    n8n_adapter.trigger_webhook.return_value = {"ok": True}
+
+    uc = AICommandUseCase(
+        plugin_repo=AsyncMock(),
+        ai_command_repo=ai_repo,
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=role_repo,
+        mattermost_adapter=AsyncMock(),
+        n8n_adapter=n8n_adapter,
+        manifest_parser=parser,
+        user_repo=user_repo,
+    )
+    uc.mattermost_adapter.get_user_by_id = AsyncMock(return_value=None)
+
+    base_cmd = {
+        "id": cmd_id,
+        "tenant_id": tenant_id,
+        "issued_by_user_id": requester_id,
+        "status": "PENDING_APPROVAL",
+        "effect": "write",
+        "action": "training.wf_training_internal_enrollments_create",
+        "parameters": {"name": "Nguyễn Thành Trung"},
+        "approved_by_user_id": None,
+    }
+
+    # 1. Giám đốc chỉ có role JWT tenant_admin (approver.roles rỗng trong DB)
+    ai_repo.get_command_by_id.return_value = dict(base_cmd)
+    user_repo.get_by_keycloak_id = AsyncMock(
+        return_value=SimpleNamespace(
+            id=approver_id, tenant_id=tenant_id, roles=[], is_active=True
+        )
+    )
+    role_repo.get_user_permissions.return_value = []
+    assert (
+        await uc.process_approval(
+            str(cmd_id),
+            str(approver_id),
+            "approve",
+            approver_roles=["tenant_admin"],
+        )
+        == "approved"
+    )
+
+    # 2. Giám đốc mang role DB general_manager với quyền wildcard ["*"]
+    ai_repo.get_command_by_id.return_value = dict(base_cmd)
+    user_repo.get_by_keycloak_id = AsyncMock(
+        return_value=SimpleNamespace(
+            id=approver_id,
+            tenant_id=tenant_id,
+            roles=["general_manager"],
+            is_active=True,
+        )
+    )
+    role_repo.get_user_permissions.return_value = ["*"]
+    assert (
+        await uc.process_approval(str(cmd_id), str(approver_id), "approve")
+        == "approved"
+    )
+
+    # 3. Quản lý phân hệ multi-segment (training_internal:*:write) duyệt lệnh training.*
+    ai_repo.get_command_by_id.return_value = dict(base_cmd)
+    role_repo.get_user_permissions.return_value = ["training_internal:*:write"]
+    assert (
+        await uc.process_approval(str(cmd_id), str(approver_id), "approve")
+        == "approved"
+    )
+
+    # 4. Người tự duyệt vẫn bị chặn và lưu _last_approval_error rõ ràng
+    ai_repo.get_command_by_id.return_value = {
+        **base_cmd,
+        "issued_by_user_id": approver_id,
+    }
+    assert (
+        await uc.process_approval(
+            str(cmd_id),
+            str(approver_id),
+            "approve",
+            approver_roles=["tenant_admin"],
+        )
+        == "denied"
+    )
+    assert uc._last_approval_error == "không được tự duyệt lệnh của chính mình"
+
+
+@pytest.mark.asyncio
+async def test_get_current_tenant_context_merges_db_roles():
+    from unittest.mock import patch
+
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.domain.entities import UserEntity
+    from app.entrypoints.dependencies import get_current_tenant_context
+
+    tenant_id = uuid.uuid4()
+    user_sub = uuid.uuid4()
+    mock_kc = AsyncMock()
+    mock_kc.verify_and_decode_token = AsyncMock(
+        return_value={
+            "tenant_id": str(tenant_id),
+            "sub": str(user_sub),
+            "realm_access": {"roles": ["user", "uma_authorization"]},
+            "email": "giamdoc@example.com",
+            "name": "Giám Đốc",
+        }
+    )
+    db_user = UserEntity(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        keycloak_id=user_sub,
+        email="giamdoc@example.com",
+        full_name="Giám Đốc",
+        roles=["general_manager", "user"],
+        is_active=True,
+    )
+    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="tok")
+    with (
+        patch("app.infrastructure.database.set_session_tenant", new=AsyncMock()),
+        patch(
+            "app.entrypoints.dependencies.SQLAlchemyUserRepository.get_by_keycloak_id",
+            new=AsyncMock(return_value=db_user),
+        ),
+    ):
+        ctx = await get_current_tenant_context(
+            creds, keycloak_adapter=mock_kc, db=AsyncMock()
+        )
+    assert ctx.roles == ["user", "uma_authorization", "general_manager"]

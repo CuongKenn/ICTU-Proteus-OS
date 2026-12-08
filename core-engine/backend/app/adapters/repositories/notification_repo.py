@@ -13,7 +13,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.domain.permissions import has_admin_role
+from app.core.domain.permissions import has_admin_role, has_wildcard_permission
 from app.infrastructure.models import NotificationModel
 
 
@@ -149,6 +149,70 @@ class SQLAlchemyNotificationRepository:
         await self.session.flush()
         return _serialize_notification(model)
 
+    async def resolve_effective_roles(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        roles: list[str] | None,
+    ) -> list[str]:
+        """Hợp nhất JWT roles với DB roles và quyền wildcard (`*`) của user.
+
+        Giúp Giám đốc / Ban Giám đốc có role DB `general_manager`, `director`,
+        `principal` (`permissions: ["*"]`) xem và duyệt thông báo `target_role="tenant_admin"`.
+        """
+        clean_roles = list(
+            dict.fromkeys(
+                str(r) for r in (roles or []) if isinstance(r, str) and r.strip()
+            )
+        )
+        if has_admin_role(clean_roles):
+            return clean_roles
+
+        db_user = None
+        try:
+            from app.adapters.repositories.user_repo import SQLAlchemyUserRepository
+
+            u_repo = SQLAlchemyUserRepository(session=self.session)
+            db_user = await u_repo.get_by_keycloak_id(user_id)
+            if db_user is None:
+                db_user = await u_repo.get(user_id)
+            if (
+                db_user is not None
+                and str(getattr(db_user, "tenant_id", "")) == str(tenant_id)
+                and getattr(db_user, "is_active", True)
+            ):
+                raw_db_roles = getattr(db_user, "roles", None)
+                if isinstance(raw_db_roles, (list, tuple, set)):
+                    for r in raw_db_roles:
+                        if isinstance(r, str) and r.strip() and r not in clean_roles:
+                            clean_roles.append(r)
+        except Exception:
+            db_user = None
+
+        if has_admin_role(clean_roles):
+            return clean_roles
+
+        try:
+            from app.adapters.repositories.role_repo import RoleRepository
+
+            r_repo = RoleRepository(session=self.session)
+            lookup_ids: list[uuid.UUID] = []
+            if db_user is not None and getattr(db_user, "id", None) is not None:
+                lookup_ids.append(db_user.id)
+            if user_id not in lookup_ids:
+                lookup_ids.append(user_id)
+
+            for lid in lookup_ids:
+                perms = await r_repo.get_user_permissions(lid, tenant_id=tenant_id)
+                if perms and has_wildcard_permission([str(p) for p in perms]):
+                    if "tenant_admin" not in clean_roles:
+                        clean_roles.append("tenant_admin")
+                    break
+        except Exception:
+            pass
+
+        return clean_roles
+
     async def list_for_user(
         self,
         tenant_id: uuid.UUID,
@@ -161,9 +225,10 @@ class SQLAlchemyNotificationRepository:
         pending_only: bool = False,
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 100))
+        effective_roles = await self.resolve_effective_roles(tenant_id, user_id, roles)
         stmt = select(NotificationModel).where(
             NotificationModel.tenant_id == tenant_id,
-            _visibility_filter(user_id, roles),
+            _visibility_filter(user_id, effective_roles),
         )
         if unread_only:
             stmt = stmt.where(NotificationModel.is_read.is_(False))
@@ -182,10 +247,11 @@ class SQLAlchemyNotificationRepository:
         user_id: uuid.UUID,
         roles: list[str] | None,
     ) -> int:
+        effective_roles = await self.resolve_effective_roles(tenant_id, user_id, roles)
         stmt = select(func.count(NotificationModel.id)).where(
             NotificationModel.tenant_id == tenant_id,
             NotificationModel.is_read.is_(False),
-            _visibility_filter(user_id, roles),
+            _visibility_filter(user_id, effective_roles),
         )
         res = await self.session.execute(stmt)
         return int(res.scalar() or 0)
@@ -196,10 +262,11 @@ class SQLAlchemyNotificationRepository:
         user_id: uuid.UUID,
         roles: list[str] | None,
     ) -> int:
+        effective_roles = await self.resolve_effective_roles(tenant_id, user_id, roles)
         stmt = select(func.count(NotificationModel.id)).where(
             NotificationModel.tenant_id == tenant_id,
             NotificationModel.action_status == "PENDING",
-            _visibility_filter(user_id, roles),
+            _visibility_filter(user_id, effective_roles),
         )
         res = await self.session.execute(stmt)
         return int(res.scalar() or 0)
@@ -225,12 +292,13 @@ class SQLAlchemyNotificationRepository:
         roles: list[str] | None,
     ) -> bool:
         now = datetime.now(UTC)
+        effective_roles = await self.resolve_effective_roles(tenant_id, user_id, roles)
         stmt = (
             update(NotificationModel)
             .where(
                 NotificationModel.tenant_id == tenant_id,
                 NotificationModel.id == notification_id,
-                _visibility_filter(user_id, roles),
+                _visibility_filter(user_id, effective_roles),
             )
             .values(is_read=True, read_at=now, updated_at=now)
         )
@@ -244,12 +312,13 @@ class SQLAlchemyNotificationRepository:
         roles: list[str] | None,
     ) -> int:
         now = datetime.now(UTC)
+        effective_roles = await self.resolve_effective_roles(tenant_id, user_id, roles)
         stmt = (
             update(NotificationModel)
             .where(
                 NotificationModel.tenant_id == tenant_id,
                 NotificationModel.is_read.is_(False),
-                _visibility_filter(user_id, roles),
+                _visibility_filter(user_id, effective_roles),
             )
             .values(is_read=True, read_at=now, updated_at=now)
         )

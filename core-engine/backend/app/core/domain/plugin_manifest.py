@@ -283,6 +283,8 @@ class PluginManifest(BaseModel):
     # ─── Metadata tùy chọn ────────────────────────────────────
     icon_url: str | None = None
     is_official: bool = False
+    synthesized: bool = False
+    reviewed: bool = False
     homepage_url: str | None = None
     category: str = "Utilities"
     """Danh mục plugin: HR | CRM | Finance | Analytics | Communication |
