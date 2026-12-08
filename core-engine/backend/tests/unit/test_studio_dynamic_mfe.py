@@ -893,3 +893,466 @@ async def test_synthesize_and_publish_enforce_spec_32_table_prefix(tmp_path):
         parser=parser,
     )
     assert published["status"] == "published"
+
+
+def _setup_training_plugin(tmp_path):
+    ui_schema = {
+        "display_name": "Đào tạo Nội bộ",
+        "description": "Quản lý đào tạo nội bộ",
+        "kpis": [],
+        "tabs": [
+            {
+                "id": "courses",
+                "label": "Khóa học",
+                "table": "training_internal_courses",
+                "singular": "Khóa học",
+                "status_field": "status",
+                "statuses": [
+                    {"value": "ACTIVE", "label": "Đang mở", "tone": "success"}
+                ],
+                "columns": [
+                    {"key": "name", "label": "Tên khóa học", "type": "text"},
+                    {"key": "status", "label": "Trạng thái", "type": "select"},
+                ],
+            },
+            {
+                "id": "enrollments",
+                "label": "Đăng ký học",
+                "table": "training_internal_enrollments",
+                "singular": "Học viên",
+                "status_field": "status",
+                "statuses": [
+                    {"value": "ACTIVE", "label": "Đang học", "tone": "info"},
+                    {"value": "COMPLETED", "label": "Hoàn thành", "tone": "success"},
+                ],
+                "columns": [
+                    {
+                        "key": "name",
+                        "label": "Học viên",
+                        "type": "text",
+                        "required": True,
+                    },
+                    {
+                        "key": "course_name",
+                        "label": "Khóa học",
+                        "type": "text",
+                        "required": True,
+                    },
+                    {
+                        "key": "progress",
+                        "label": "Tiến độ (%)",
+                        "type": "number",
+                        "required": False,
+                    },
+                    {
+                        "key": "status",
+                        "label": "Trạng thái",
+                        "type": "select",
+                        "required": True,
+                    },
+                ],
+            },
+        ],
+    }
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir(exist_ok=True)
+    runtime_dir.mkdir(exist_ok=True)
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    plugin_dir = runtime_dir / "training-internal-module"
+    plugin_dir.mkdir(parents=True, exist_ok=True)
+    (plugin_dir / "ui_schema.json").write_text(
+        json.dumps(ui_schema, ensure_ascii=False), encoding="utf-8"
+    )
+    m_yaml, _ = build_manifest_and_sql_from_ui_schema(
+        code_name="training-internal-module",
+        display_name="Đào tạo Nội bộ",
+        description="Quản lý đào tạo nội bộ",
+        ui_schema=ui_schema,
+    )
+    (plugin_dir / "manifest.yaml").write_text(m_yaml, encoding="utf-8")
+    return parser, ui_schema
+
+
+@pytest.mark.asyncio
+async def test_studio_write_bridge_updates_record_even_when_misrouted_to_create(
+    tmp_path,
+):
+    """Lệnh sửa tiến độ không bao giờ INSERT thành dòng mới ngay cả khi AI chọn *_create."""
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
+
+    parser, _ = _setup_training_plugin(tmp_path)
+    tid = uuid.uuid4()
+    row_security = {
+        "id": uuid.uuid4(),
+        "name": "Nguyễn Thành Trung",
+        "course_name": "An toàn bảo mật thông tin",
+        "progress": 20,
+        "status": "ACTIVE",
+        "updated_at": "2026-12-08T00:00:00",
+    }
+    row_onboarding = {
+        "id": uuid.uuid4(),
+        "name": "Nguyễn Thành Trung",
+        "course_name": "Đào tạo hội nhập nhân viên mới",
+        "progress": 10,
+        "status": "ACTIVE",
+        "updated_at": "2026-12-08T00:00:00",
+    }
+    course_row = {
+        "id": uuid.uuid4(),
+        "name": "Đào tạo hội nhập nhân viên mới",
+        "status": "ACTIVE",
+    }
+
+    executed_calls: list[tuple[str, dict]] = []
+    fake_session = MagicMock(spec=AsyncSession)
+
+    async def fake_execute(sql_stmt, params=None):
+        sql_str = str(sql_stmt)
+        pdict = dict(params or {})
+        executed_calls.append((sql_str, pdict))
+        result = MagicMock()
+        if "SELECT * FROM" in sql_str and "training_internal_enrollments" in sql_str:
+            result.mappings.return_value.all.return_value = [
+                row_security,
+                row_onboarding,
+            ]
+        elif "SELECT * FROM" in sql_str and "training_internal_courses" in sql_str:
+            result.mappings.return_value.all.return_value = [course_row]
+        elif "UPDATE " in sql_str:
+            result.mappings.return_value.first.return_value = {
+                **row_onboarding,
+                "progress": pdict.get("u_0"),
+            }
+        else:
+            result.mappings.return_value.all.return_value = []
+            result.mappings.return_value.first.return_value = None
+        return result
+
+    fake_session.execute = AsyncMock(side_effect=fake_execute)
+    ai_repo = AsyncMock()
+    ai_repo._session = fake_session
+
+    prompt = "sửa tiến độ học khóa đào tạo nhân viên mới của Nguyễn Thành Trung lên 60%"
+    handled, res = await execute_studio_write_action(
+        ai_repo,
+        parser,
+        "training.wf_training_internal_enrollments_create",
+        tid,
+        {"raw_input": prompt},
+    )
+    assert handled is True
+    assert res is not None and res["ok"] is True
+    assert res["operation"] == "update"
+    assert res["table"] == "training_internal_enrollments"
+    assert res["record"]["id"] == str(row_onboarding["id"])
+    assert res["record"]["progress"] == 60
+    assert any("UPDATE " in sql for sql, _ in executed_calls)
+    assert not any("INSERT INTO" in sql for sql, _ in executed_calls)
+
+
+@pytest.mark.asyncio
+async def test_virtual_record_update_catalog_validation_and_approval_skips_n8n(
+    tmp_path,
+):
+    """Catalog expose `<prefix>.wf_record_update`, DSLValidator kiểm soát RBAC và approval không gọi n8n."""
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.core.domain.entities import PluginStatus
+    from app.core.use_cases.ai_command import AICommandUseCase
+    from app.core.use_cases.dsl_validator import DSLPermissionDeniedError, DSLValidator
+
+    parser, _ = _setup_training_plugin(tmp_path)
+    tid = uuid.uuid4()
+    uid = uuid.uuid4()
+
+    plugin_repo = AsyncMock()
+    plugin_repo.list_installed.return_value = (
+        [SimpleNamespace(code_name="training-internal-module")],
+        1,
+    )
+    plugin_repo.get_tenant_plugin_status_by_code.return_value = PluginStatus.ACTIVE
+
+    catalog = await build_catalog_for_tenant(plugin_repo, parser, tid)
+    update_actions = [a for a in catalog if a.action == "training.wf_record_update"]
+    assert len(update_actions) == 1
+    assert update_actions[0].effect_hint == "write"
+    assert "progress=Tiến độ (%)" in update_actions[0].description
+
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["training_internal:*:write"]
+    validator = DSLValidator(
+        plugin_repo=plugin_repo,
+        role_repo=role_repo,
+        tenant_id=str(tid),
+        user_id=str(uid),
+        manifest_parser=parser,
+        roles=["user"],
+    )
+    assert await validator.validate(
+        {
+            "dsl_version": "1.0",
+            "action": "training.wf_record_update",
+            "parameters": {
+                "raw_input": "cập nhật tiến độ Nguyễn Thành Trung lên 100%",
+                "target_name": "Nguyễn Thành Trung",
+                "updates": {"progress": 100, "status": "COMPLETED"},
+            },
+        }
+    )
+
+    # Read-only viewer bị chặn
+    role_repo.get_user_permissions.return_value = ["training_internal:*:read"]
+    with pytest.raises(DSLPermissionDeniedError):
+        await validator.validate(
+            {
+                "dsl_version": "1.0",
+                "action": "training.wf_record_update",
+                "parameters": {"raw_input": "sửa tiến độ"},
+            }
+        )
+
+    # Role plugin khác bị chặn
+    role_repo.get_user_permissions.return_value = ["hr:*:write"]
+    with pytest.raises(DSLPermissionDeniedError):
+        await validator.validate(
+            {
+                "dsl_version": "1.0",
+                "action": "training.wf_record_update",
+                "parameters": {"raw_input": "sửa tiến độ"},
+            }
+        )
+
+    # End-to-end approval cập nhật DB và KHÔNG gọi n8n webhook
+    rec_id = uuid.uuid4()
+    existing = {
+        "id": rec_id,
+        "name": "Nguyễn Thành Trung",
+        "course_name": "Đào tạo hội nhập nhân viên mới",
+        "progress": 60,
+        "status": "ACTIVE",
+        "updated_at": "2026-12-08T00:00:00",
+    }
+    fake_session = MagicMock(spec=AsyncSession)
+
+    async def fake_execute(sql_stmt, params=None):
+        sql_str = str(sql_stmt)
+        pdict = dict(params or {})
+        result = MagicMock()
+        if "SELECT * FROM" in sql_str and "training_internal_enrollments" in sql_str:
+            result.mappings.return_value.all.return_value = [existing]
+        elif "UPDATE " in sql_str:
+            result.mappings.return_value.first.return_value = {
+                **existing,
+                "progress": pdict.get("u_0"),
+                "status": pdict.get("u_1"),
+            }
+        else:
+            result.mappings.return_value.all.return_value = []
+        return result
+
+    fake_session.execute = AsyncMock(side_effect=fake_execute)
+    cmd_id = uuid.uuid4()
+    requester_id = uuid.uuid4()
+    approver_id = uuid.uuid4()
+    ai_repo = AsyncMock()
+    ai_repo._session = fake_session
+    ai_repo.update_command_approval.return_value = 1
+    ai_repo.get_command_by_id.return_value = {
+        "id": cmd_id,
+        "tenant_id": tid,
+        "issued_by_user_id": requester_id,
+        "status": "PENDING_APPROVAL",
+        "effect": "write",
+        "action": "training.wf_record_update",
+        "parameters": {
+            "raw_input": "cập nhật tiến độ Nguyễn Thành Trung lên 100% và trạng thái Hoàn thành",
+            "target_name": "Nguyễn Thành Trung",
+            "updates": {"progress": 100, "status": "COMPLETED"},
+        },
+        "approved_by_user_id": None,
+    }
+    n8n_adapter = AsyncMock()
+    user_repo = AsyncMock()
+    user_repo.get_by_keycloak_id = AsyncMock(
+        return_value=SimpleNamespace(
+            id=approver_id,
+            tenant_id=tid,
+            roles=["training_internal_manager"],
+            is_active=True,
+        )
+    )
+    role_repo.get_user_permissions.return_value = ["training_internal:*:write"]
+
+    uc = AICommandUseCase(
+        plugin_repo=plugin_repo,
+        ai_command_repo=ai_repo,
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=role_repo,
+        mattermost_adapter=AsyncMock(),
+        n8n_adapter=n8n_adapter,
+        manifest_parser=parser,
+        user_repo=user_repo,
+    )
+    outcome = await uc.process_approval(
+        str(cmd_id),
+        str(approver_id),
+        "approve",
+        approver_roles=["training_internal_manager"],
+    )
+    assert outcome == "approved"
+    n8n_adapter.trigger_webhook.assert_not_awaited()
+    saved_res = ai_repo.update_execution_result.call_args[0][1]
+    assert saved_res["record"]["progress"] == 100
+    assert saved_res["record"]["status"] == "COMPLETED"
+
+
+@pytest.mark.asyncio
+async def test_studio_write_bridge_update_intent_missing_record_never_inserts(tmp_path):
+    """Nếu yêu cầu sửa không tìm thấy bản ghi khớp, trả ok=False và không bao giờ INSERT."""
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
+
+    parser, _ = _setup_training_plugin(tmp_path)
+    executed_calls: list[str] = []
+    fake_session = MagicMock(spec=AsyncSession)
+
+    async def fake_execute(sql_stmt, params=None):
+        sql_str = str(sql_stmt)
+        executed_calls.append(sql_str)
+        result = MagicMock()
+        result.mappings.return_value.all.return_value = [
+            {
+                "id": uuid.uuid4(),
+                "name": "Trần Văn An",
+                "course_name": "Kỹ năng mềm",
+                "progress": 40,
+                "status": "ACTIVE",
+            }
+        ]
+        return result
+
+    fake_session.execute = AsyncMock(side_effect=fake_execute)
+    ai_repo = AsyncMock()
+    ai_repo._session = fake_session
+
+    handled, res = await execute_studio_write_action(
+        ai_repo,
+        parser,
+        "training.wf_training_internal_enrollments_create",
+        uuid.uuid4(),
+        {"raw_input": "sửa tiến độ của Bùi Văn Không Tồn Tại lên 80%"},
+    )
+    assert handled is True
+    assert res is not None and res["ok"] is False
+    assert res["operation"] == "update"
+    assert not any("INSERT INTO" in s for s in executed_calls)
+    assert not any("UPDATE " in s for s in executed_calls)
+
+
+@pytest.mark.asyncio
+async def test_official_plugin_virtual_record_update_via_information_schema(tmp_path):
+    """Plugin chính thức (không có ui_schema.json) dùng information_schema cho `<prefix>.wf_record_update`."""
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    asset_dir = official_dir / "asset-module"
+    asset_dir.mkdir()
+    (asset_dir / "manifest.yaml").write_text(
+        """
+name: "asset-module"
+display_name: "Quản lý Tài sản"
+version: "1.0.0"
+description: "Quản lý thiết bị"
+author: "Proteus"
+license: "AGPL-3.0-or-later"
+compatibility:
+  proteus_os_min_version: "1.0.0"
+database:
+  tables:
+    - "asset_items"
+""".strip() + "\n",
+        encoding="utf-8",
+    )
+
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    tid = uuid.uuid4()
+    item_id = uuid.uuid4()
+    item_row = {
+        "id": item_id,
+        "tenant_id": tid,
+        "name": "Máy chiếu Sony VPL",
+        "quantity": 3,
+        "status": "ACTIVE",
+        "updated_at": "2026-12-08T00:00:00",
+    }
+    captured_update: dict = {}
+    fake_session = MagicMock(spec=AsyncSession)
+
+    async def fake_execute(sql_stmt, params=None):
+        sql_str = str(sql_stmt)
+        pdict = dict(params or {})
+        result = MagicMock()
+        if "information_schema.columns" in sql_str:
+            result.all.return_value = [
+                ("id", "uuid"),
+                ("tenant_id", "uuid"),
+                ("name", "character varying"),
+                ("quantity", "integer"),
+                ("status", "character varying"),
+                ("updated_at", "timestamp with time zone"),
+            ]
+        elif "SELECT * FROM" in sql_str and "asset_items" in sql_str:
+            result.mappings.return_value.all.return_value = [item_row]
+        elif "UPDATE " in sql_str:
+            captured_update["sql"] = sql_str
+            captured_update["params"] = pdict
+            result.mappings.return_value.first.return_value = {
+                **item_row,
+                "quantity": pdict.get("u_0"),
+            }
+        return result
+
+    fake_session.execute = AsyncMock(side_effect=fake_execute)
+    ai_repo = AsyncMock()
+    ai_repo._session = fake_session
+
+    handled, res = await execute_studio_write_action(
+        ai_repo,
+        parser,
+        "asset.wf_record_update",
+        tid,
+        {
+            "raw_input": "cập nhật số lượng Máy chiếu Sony VPL lên 5",
+            "updates": {"quantity": 5, "tenant_id": str(uuid.uuid4())},
+        },
+    )
+    assert handled is True
+    assert res is not None and res["ok"] is True
+    assert res["record"]["quantity"] == 5
+    assert "tenant_id =" not in captured_update["sql"]
+    assert captured_update["params"]["u_0"] == 5

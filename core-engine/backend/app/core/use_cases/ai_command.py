@@ -2131,32 +2131,44 @@ class AICommandUseCase:
             raise
 
         if studio_handled and studio_res is not None:
-            try:
-                webhook_url = self._resolve_action_url(
-                    cmd["action"], tenant_id=cmd.get("tenant_id")
+            from app.core.use_cases.action_catalog import VIRTUAL_RECORD_UPDATE_ACTION
+
+            action_str = str(cmd.get("action") or "")
+            skip_n8n = (
+                action_str.endswith(f".{VIRTUAL_RECORD_UPDATE_ACTION}")
+                or studio_res.get("ok") is False
+                or (
+                    studio_res.get("operation") == "update"
+                    and action_str.endswith("_create")
                 )
-                envelope = {
-                    **params,
-                    **studio_res,
-                    "tenant_id": str(tenant_id),
-                    "user_id": str(
-                        cmd.get("issued_by_user_id")
-                        or cmd.get("requested_by")
-                        or cmd.get("user_id")
-                        or ""
-                    ),
-                    "plugin": studio_res.get("plugin", ""),
-                    "action": cmd["action"],
-                    "idempotency_key": str(cmd_id),
-                }
-                await self.n8n_adapter.trigger_webhook(
-                    webhook_url=webhook_url, payload=envelope
-                )
-            except Exception as wf_err:
-                logger.warning(
-                    "Best-effort n8n trigger sau Studio DB write thất bại: %s",
-                    wf_err,
-                )
+            )
+            if not skip_n8n:
+                try:
+                    webhook_url = self._resolve_action_url(
+                        cmd["action"], tenant_id=cmd.get("tenant_id")
+                    )
+                    envelope = {
+                        **params,
+                        **studio_res,
+                        "tenant_id": str(tenant_id),
+                        "user_id": str(
+                            cmd.get("issued_by_user_id")
+                            or cmd.get("requested_by")
+                            or cmd.get("user_id")
+                            or ""
+                        ),
+                        "plugin": studio_res.get("plugin", ""),
+                        "action": cmd["action"],
+                        "idempotency_key": str(cmd_id),
+                    }
+                    await self.n8n_adapter.trigger_webhook(
+                        webhook_url=webhook_url, payload=envelope
+                    )
+                except Exception as wf_err:
+                    logger.warning(
+                        "Best-effort n8n trigger sau Studio DB write thất bại: %s",
+                        wf_err,
+                    )
 
             await self._complete_approved_command(
                 cmd_id, studio_res, status=AICommandStatus.COMPLETED
