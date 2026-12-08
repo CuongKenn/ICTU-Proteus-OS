@@ -432,6 +432,212 @@ function deriveEntityType(codeName: string): string {
   return effective.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("") + "Item";
 }
 
+function escapeYamlDoubleQuoted(val: string): string {
+  return val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function buildProcessAndSlaYaml(codeName: string, uiSchema: StudioUISchema): string {
+  const prefix = prefixFromCode(codeName);
+  const managerRole = `${prefix}_manager`;
+  const pendingBucket = new Set(["PENDING", "PENDING_APPROVAL", "DRAFT", "NEW", "QUEUED"]);
+  const doneBucket = new Set([
+    "COMPLETED",
+    "APPROVED",
+    "DONE",
+    "RESOLVED",
+    "CLOSED",
+    "PAID",
+    "RETURNED",
+  ]);
+  const archiveBucket = new Set([
+    "ARCHIVED",
+    "REJECTED",
+    "CANCELLED",
+    "CANCELED",
+    "INACTIVE",
+    "EXPIRED",
+    "SUSPENDED",
+  ]);
+
+  const seenTables = new Set<string>();
+  const pendingTables: string[] = [];
+  const entityLines: string[] = [];
+  const entityTables: string[] = [];
+
+  uiSchema.tabs.forEach((tab, idx) => {
+    const tbl = ensureTablePrefix(tab.table, codeName, `tbl_${idx + 1}`);
+    if (seenTables.has(tbl)) return;
+    seenTables.add(tbl);
+    entityTables.push(tbl);
+
+    const statusField = sanitizeSqlIdentifier(tab.status_field || "status", "status");
+    const statusLabels = new Map<string, string>();
+    const states: string[] = [];
+    for (const st of tab.statuses || DEFAULT_STATUSES) {
+      const val = String(st.value || "").trim();
+      if (!val || statusLabels.has(val)) continue;
+      states.push(val);
+      statusLabels.set(val, String(st.label || val).trim() || val);
+    }
+    if (states.length === 0) {
+      for (const st of DEFAULT_STATUSES) {
+        states.push(st.value);
+        statusLabels.set(st.value, st.label);
+      }
+    }
+
+    const initialState = states.includes("PENDING") ? "PENDING" : states[0];
+
+    const requiredFields: string[] = [];
+    const colLabels = new Map<string, string>();
+    const allColKeys: string[] = [];
+    for (const col of tab.columns || []) {
+      const key = sanitizeSqlIdentifier(col.key, "field_col");
+      if (!key || key === statusField) continue;
+      allColKeys.push(key);
+      colLabels.set(key, String(col.label || key).trim() || key);
+      if (col.required && !requiredFields.includes(key)) {
+        requiredFields.push(key);
+      }
+    }
+    if (requiredFields.length === 0 && allColKeys.includes("name")) {
+      requiredFields.push("name");
+    }
+    const reqLabelText = requiredFields.map((k) => colLabels.get(k) || k).join(", ");
+
+    const pendingStates = states.filter((s) => pendingBucket.has(s.toUpperCase()));
+    const doneStates = states.filter((s) => doneBucket.has(s.toUpperCase()));
+    const archiveStates = states.filter((s) => archiveBucket.has(s.toUpperCase()));
+    const activeStates = states.filter(
+      (s) => !pendingStates.includes(s) && !doneStates.includes(s) && !archiveStates.includes(s)
+    );
+
+    if (pendingStates.length > 0) {
+      pendingTables.push(tbl);
+    }
+
+    interface TransitionSpec {
+      from: string;
+      to: string;
+      requiredFields: string[];
+      allowedRoles: string[];
+      errorMessage: string | null;
+    }
+    const trMap = new Map<string, TransitionSpec>();
+    const addTransition = (
+      fromSt: string,
+      toSt: string,
+      enforceRequired: boolean,
+      allowedRoles: string[] = []
+    ) => {
+      if (!fromSt || !toSt || fromSt === toSt) return;
+      const mapKey = `${fromSt}->${toSt}`;
+      if (trMap.has(mapKey)) return;
+      const reqList = enforceRequired ? [...requiredFields] : [];
+      const toLabel = statusLabels.get(toSt) || toSt;
+      let errMsg: string | null = null;
+      if (reqList.length > 0) {
+        errMsg = `Vui lòng điền đầy đủ thông tin bắt buộc (${reqLabelText}) trước khi chuyển sang trạng thái '${toLabel}'.`;
+      } else if (allowedRoles.length > 0) {
+        errMsg = `Chỉ quản trị viên phân hệ (${allowedRoles.join(", ")}) mới được phép chuyển sang trạng thái '${toLabel}'.`;
+      }
+      trMap.set(mapKey, {
+        from: fromSt,
+        to: toSt,
+        requiredFields: reqList,
+        allowedRoles: [...allowedRoles],
+        errorMessage: errMsg,
+      });
+    };
+
+    for (const pSt of pendingStates) {
+      for (const aSt of activeStates) addTransition(pSt, aSt, true);
+      for (const dSt of doneStates) addTransition(pSt, dSt, true, [managerRole]);
+      for (const arSt of archiveStates) addTransition(pSt, arSt, false, [managerRole]);
+    }
+    for (const aSt of activeStates) {
+      for (const dSt of doneStates) addTransition(aSt, dSt, true);
+      for (const pSt of pendingStates) addTransition(aSt, pSt, false);
+      for (const arSt of archiveStates) addTransition(aSt, arSt, true, [managerRole]);
+    }
+    for (const dSt of doneStates) {
+      for (const arSt of archiveStates) addTransition(dSt, arSt, false, [managerRole]);
+    }
+    const reopenTarget = activeStates[0] || pendingStates[0] || states[0];
+    for (const arSt of archiveStates) {
+      addTransition(arSt, reopenTarget, true, [managerRole]);
+    }
+    if (archiveStates.length === 0) {
+      for (const dSt of doneStates) {
+        addTransition(dSt, reopenTarget, true, [managerRole]);
+      }
+    }
+    if (trMap.size === 0 && states.length >= 2) {
+      for (let i = 0; i < states.length - 1; i += 1) {
+        addTransition(states[i], states[i + 1], true);
+      }
+      addTransition(states[states.length - 1], states[0], true, [managerRole]);
+    }
+
+    entityLines.push(`    - table: "${tbl}"`);
+    entityLines.push(`      status_field: "${statusField}"`);
+    entityLines.push(`      initial_state: "${initialState}"`);
+    entityLines.push(`      states:`);
+    for (const s of states) {
+      entityLines.push(`        - "${escapeYamlDoubleQuoted(s)}"`);
+    }
+    entityLines.push(`      transitions:`);
+    for (const tr of Array.from(trMap.values())) {
+      entityLines.push(`        - from: "${escapeYamlDoubleQuoted(tr.from)}"`);
+      entityLines.push(`          to: "${escapeYamlDoubleQuoted(tr.to)}"`);
+      if (tr.requiredFields.length > 0) {
+        entityLines.push(`          required_fields:`);
+        for (const f of tr.requiredFields) {
+          entityLines.push(`            - "${escapeYamlDoubleQuoted(f)}"`);
+        }
+      }
+      if (tr.requiredFields.length > 0 || tr.allowedRoles.length > 0) {
+        entityLines.push(`          guard:`);
+        if (tr.requiredFields.length > 0) {
+          entityLines.push(`            required_fields:`);
+          for (const f of tr.requiredFields) {
+            entityLines.push(`              - "${escapeYamlDoubleQuoted(f)}"`);
+          }
+        }
+        if (tr.allowedRoles.length > 0) {
+          entityLines.push(`            allowed_roles:`);
+          for (const r of tr.allowedRoles) {
+            entityLines.push(`              - "${escapeYamlDoubleQuoted(r)}"`);
+          }
+        }
+        if (tr.errorMessage) {
+          entityLines.push(`            error_message: "${escapeYamlDoubleQuoted(tr.errorMessage)}"`);
+        }
+      }
+    }
+  });
+
+  const slaLines: string[] = ["sla:", "  business_hours_only: true", "  rules:"];
+  if (entityTables.length > 0) {
+    const primaryTbl = entityTables[0];
+    slaLines.push(`    - table: "${primaryTbl}"`);
+    slaLines.push(`      response_hours: 4`);
+    slaLines.push(`      resolve_hours: 24`);
+    slaLines.push(`      escalate_to_role: "${managerRole}"`);
+    slaLines.push(`      warning_threshold_pct: 80`);
+    const secondaryPending = pendingTables.find((t) => t !== primaryTbl);
+    if (secondaryPending) {
+      slaLines.push(`    - table: "${secondaryPending}"`);
+      slaLines.push(`      response_hours: 4`);
+      slaLines.push(`      resolve_hours: 24`);
+      slaLines.push(`      escalate_to_role: "${managerRole}"`);
+      slaLines.push(`      warning_threshold_pct: 80`);
+    }
+  }
+
+  return `process:\n  entities:\n${entityLines.join("\n")}\n\n${slaLines.join("\n")}`;
+}
+
 export function buildStudioWorkflowsPreview(
   codeName: string,
   displayName: string,
@@ -647,6 +853,8 @@ ${extraLine}`;
     })
     .join("\n");
 
+  const processAndSlaYaml = buildProcessAndSlaYaml(codeName, effectiveUi);
+
   const manifestYaml = `# Copyright (c) 2026 CuongKenn & ICTU Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Sinh tự động bởi Proteus AI Plugin Studio (Trạng thái: ${reviewed ? "reviewed" : "pending_review"} #689)
@@ -707,6 +915,8 @@ ngsi:
       attributes:
 ${ngsiAttributesYaml}
       relationships: []
+
+${processAndSlaYaml}
 `;
 
   const sqlChunks: string[] = [

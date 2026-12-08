@@ -20,6 +20,9 @@ describe("studioBlueprint", () => {
     expect(bp.workflows.length).toBe(8);
     expect(bp.manifestYaml).toContain('name: "quan-ly-phong-kham-module"');
     expect(bp.manifestYaml).toContain("workflows/status_update.json");
+    expect(bp.manifestYaml).toContain("process:");
+    expect(bp.manifestYaml).toContain("required_fields:");
+    expect(bp.manifestYaml).toContain("sla:");
     expect(bp.seedSql).toContain("CREATE TABLE IF NOT EXISTS");
     expect(bp.seedSql).toContain("INSERT INTO");
   });

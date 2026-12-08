@@ -1469,3 +1469,168 @@ workflows:
     assert "chỉ có quyền xem dữ liệu" in msg2
     assert "Quản lý Hợp đồng" in msg2
     assert str(uid) not in msg2
+
+
+@pytest.mark.asyncio
+async def test_studio_manifest_includes_poka_yoke_process_and_sla_from_required_columns(
+    tmp_path,
+):
+    from app.core.use_cases.poka_yoke import enforce_transition_guard
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    bp = choose_domain_blueprint(
+        "Tên phân hệ: Quản lý Thư viện. Mô tả nghiệp vụ: Sách và bạn đọc"
+    )
+    manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        ui_schema=bp["ui_schema"],
+        seed_rows=bp["seed_rows"],
+    )
+    assert "process:" in manifest_yaml
+    assert "sla:" in manifest_yaml
+
+    repo = AsyncMock()
+    repo.get_by_code_name.return_value = SimpleNamespace(id=uuid.uuid4())
+    res = await publish_studio_plugin(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        manifest_yaml=manifest_yaml,
+        seed_sql=seed_sql,
+        ui_schema=bp["ui_schema"],
+        reviewed=True,
+        plugin_repo=repo,
+        parser=parser,
+    )
+    assert res["status"] == "published"
+
+    parsed = parser.parse(bp["code_name"])
+    assert parsed.process is not None
+    assert len(parsed.process.entities) == len(bp["ui_schema"]["tabs"])
+    assert parsed.sla is not None
+    assert len(parsed.sla.rules) >= 1
+
+    first_tab = bp["ui_schema"]["tabs"][0]
+    first_tbl = first_tab["table"]
+    first_entity = next(e for e in parsed.process.entities if e.table == first_tbl)
+    required_cols = [
+        c["key"]
+        for c in first_tab["columns"]
+        if c.get("required") and c["key"] != first_entity.status_field
+    ]
+    assert required_cols
+    assert any(
+        set(required_cols).issubset(set(tr.required_fields))
+        for tr in first_entity.transitions
+    )
+
+    with pytest.raises(Exception, match="Thiếu|bắt buộc"):
+        enforce_transition_guard(
+            parsed,
+            table=first_tbl,
+            current_record={"status": "PENDING", "name": ""},
+            update_payload={"status": "ACTIVE"},
+            user_roles=["tenant_admin"],
+        )
+
+
+@pytest.mark.asyncio
+async def test_legacy_studio_plugin_infers_poka_yoke_and_enforces_guard(tmp_path):
+    """Plugin Studio đã cài từ trước (manifest.yaml thiếu `process:`) vẫn tự suy diễn Poka-Yoke."""
+    import yaml
+
+    from app.core.domain.exceptions import DSLInvalidParametersError
+    from app.core.use_cases.poka_yoke import (
+        enforce_transition_guard,
+        resolve_effective_process_and_sla,
+        with_effective_process,
+    )
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    bp = choose_domain_blueprint(
+        "Tên phân hệ: Quản lý Đào Tạo Nội Bộ. Mô tả nghiệp vụ: Khóa học và giảng viên"
+    )
+    manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        ui_schema=bp["ui_schema"],
+        seed_rows=bp["seed_rows"],
+    )
+    # Strip process & sla để giả lập plugin Studio cài trước bản nâng cấp
+    raw_manifest = yaml.safe_load(manifest_yaml)
+    raw_manifest.pop("process", None)
+    raw_manifest.pop("sla", None)
+    legacy_yaml = yaml.safe_dump(raw_manifest, allow_unicode=True, sort_keys=False)
+
+    repo = AsyncMock()
+    repo.get_by_code_name.return_value = SimpleNamespace(id=uuid.uuid4())
+    await publish_studio_plugin(
+        code_name=bp["code_name"],
+        display_name=bp["display_name"],
+        description=bp["description"],
+        manifest_yaml=legacy_yaml,
+        seed_sql=seed_sql,
+        ui_schema=bp["ui_schema"],
+        reviewed=True,
+        plugin_repo=repo,
+        parser=parser,
+    )
+
+    parsed_legacy = parser.parse(bp["code_name"])
+    assert parsed_legacy.process is None
+    assert parsed_legacy.sla is None
+
+    proc, sla = resolve_effective_process_and_sla(
+        parsed_legacy, manifest_parser=parser, plugin_code=bp["code_name"]
+    )
+    assert proc is not None and len(proc.entities) >= 1
+    assert sla is not None and len(sla.rules) >= 1
+
+    effective_manifest = with_effective_process(
+        parsed_legacy, manifest_parser=parser, plugin_code=bp["code_name"]
+    )
+    first_tab = bp["ui_schema"]["tabs"][0]
+    first_tbl = first_tab["table"]
+    req_vals = {
+        c["key"]: "Giá trị mẫu" if c["type"] != "number" else 5
+        for c in first_tab["columns"]
+        if c.get("required") and c["key"] != "status"
+    }
+
+    with pytest.raises(DSLInvalidParametersError):
+        enforce_transition_guard(
+            effective_manifest,
+            table=first_tbl,
+            current_record={"status": "PENDING"},
+            update_payload={"status": "ACTIVE"},
+            user_roles=["tenant_admin"],
+        )
+
+    matched = enforce_transition_guard(
+        effective_manifest,
+        table=first_tbl,
+        current_record={"status": "PENDING", **req_vals},
+        update_payload={"status": "ACTIVE"},
+        user_roles=["tenant_admin"],
+    )
+    assert matched is not None
+    assert matched.to_state == "ACTIVE"

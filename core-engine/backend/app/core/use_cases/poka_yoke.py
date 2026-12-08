@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import json
+import logging
+from pathlib import Path
 from typing import Any
 
 from app.core.domain.exceptions import (
@@ -13,10 +16,98 @@ from app.core.domain.exceptions import (
 )
 from app.core.domain.permissions import has_admin_role
 from app.core.domain.plugin_manifest import (
+    ManifestProcess,
     ManifestProcessEntity,
     ManifestProcessTransition,
+    ManifestSLA,
     PluginManifest,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def resolve_effective_process_and_sla(
+    manifest: PluginManifest | None,
+    *,
+    manifest_parser: Any = None,
+    plugin_code: str | None = None,
+) -> tuple[ManifestProcess | None, ManifestSLA | None]:
+    """Trả về `process` & `sla` từ manifest hoặc tự suy diễn từ `ui_schema.json`."""
+    if manifest is None:
+        return None, None
+
+    proc: ManifestProcess | None = getattr(manifest, "process", None)
+    sla: ManifestSLA | None = getattr(manifest, "sla", None)
+    has_proc = proc is not None and bool(getattr(proc, "entities", None))
+    has_sla = sla is not None and bool(getattr(sla, "rules", None))
+    if has_proc and has_sla:
+        return proc, sla
+
+    if manifest_parser is None or not hasattr(manifest_parser, "resolve_plugin_dir"):
+        return proc, sla
+
+    code = str(plugin_code or getattr(manifest, "name", "") or "").strip()
+    if not code:
+        return proc, sla
+
+    try:
+        plugin_dir = manifest_parser.resolve_plugin_dir(code)
+    except Exception:
+        return proc, sla
+
+    if plugin_dir is None:
+        return proc, sla
+
+    ui_schema_file = Path(plugin_dir) / "ui_schema.json"
+    if not ui_schema_file.is_file():
+        return proc, sla
+
+    try:
+        ui_schema = json.loads(ui_schema_file.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.debug("Không đọc được ui_schema.json của plugin %s: %s", code, exc)
+        return proc, sla
+
+    if not isinstance(ui_schema, dict) or not ui_schema.get("tabs"):
+        return proc, sla
+
+    from app.ai.studio_blueprint import build_process_and_sla_from_ui_schema
+
+    try:
+        inferred_proc, inferred_sla = build_process_and_sla_from_ui_schema(
+            code, ui_schema
+        )
+        if not has_proc and inferred_proc.get("entities"):
+            proc = ManifestProcess.model_validate(inferred_proc)
+        if not has_sla and inferred_sla.get("rules"):
+            sla = ManifestSLA.model_validate(inferred_sla)
+    except Exception as exc:
+        logger.debug(
+            "Không thể suy diễn Poka-Yoke từ ui_schema.json cho %s: %s", code, exc
+        )
+
+    return proc, sla
+
+
+def with_effective_process(
+    manifest: PluginManifest | None,
+    *,
+    manifest_parser: Any = None,
+    plugin_code: str | None = None,
+) -> PluginManifest | None:
+    """Trả về bản sao manifest đã bổ sung `process`/`sla` suy diễn (nếu thiếu)."""
+    if manifest is None:
+        return None
+    proc, sla = resolve_effective_process_and_sla(
+        manifest,
+        manifest_parser=manifest_parser,
+        plugin_code=plugin_code,
+    )
+    if proc is getattr(manifest, "process", None) and sla is getattr(
+        manifest, "sla", None
+    ):
+        return manifest
+    return manifest.model_copy(update={"process": proc, "sla": sla})
 
 
 def _is_missing_or_empty(value: Any) -> bool:

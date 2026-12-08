@@ -881,6 +881,56 @@ function RecordFormModal(props: {
         setErrMsg(`Vui lòng nhập trường "${col.label}".`);
         return;
       }
+      if (col.type === 'number' && formValues[col.key]?.trim()) {
+        const num = Number(formValues[col.key]);
+        if (!Number.isFinite(num)) {
+          setErrMsg(`Trường "${col.label}" phải là số hợp lệ.`);
+          return;
+        }
+        const isPct =
+          col.key.endsWith('_pct') ||
+          col.key.endsWith('_percent') ||
+          col.key === 'progress' ||
+          col.key === 'completion_rate';
+        const isStrictPos = [
+          'duration_days',
+          'days',
+          'attendees',
+          'participant_count',
+          'passengers',
+          'requested_qty',
+          'borrow_qty',
+          'order_qty',
+          'copies_requested',
+        ].includes(col.key);
+        if (isPct && (num < 0 || num > 100)) {
+          setErrMsg(`Trường "${col.label}" phải nằm trong khoảng từ 0 đến 100.`);
+          return;
+        }
+        if (isStrictPos && num <= 0) {
+          setErrMsg(`Trường "${col.label}" phải lớn hơn 0.`);
+          return;
+        }
+        if (num < 0) {
+          setErrMsg(`Trường "${col.label}" không được nhỏ hơn 0.`);
+          return;
+        }
+      }
+    }
+    const datePairs: Array<[string, string]> = [
+      ['start_date', 'end_date'],
+      ['from_date', 'to_date'],
+      ['issue_date', 'due_date'],
+      ['borrow_date', 'due_date'],
+      ['check_in_date', 'check_out_date'],
+    ];
+    for (const [sKey, eKey] of datePairs) {
+      const sVal = formValues[sKey]?.trim();
+      const eVal = formValues[eKey]?.trim();
+      if (sVal && eVal && eVal < sVal) {
+        setErrMsg(`Ngày kết thúc (${eVal}) không được nhỏ hơn ngày bắt đầu (${sVal}).`);
+        return;
+      }
     }
     const payload: Record<string, unknown> = {};
     for (const col of props.tab.columns) {
@@ -956,6 +1006,16 @@ function RecordFormModal(props: {
               ) : (
                 <input
                   type={col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}
+                  min={col.type === 'number' ? 0 : undefined}
+                  max={
+                    col.type === 'number' &&
+                    (col.key.endsWith('_pct') ||
+                      col.key.endsWith('_percent') ||
+                      col.key === 'progress' ||
+                      col.key === 'completion_rate')
+                      ? 100
+                      : undefined
+                  }
                   className="mfe-input"
                   placeholder={col.placeholder || `Nhập ${col.label.toLowerCase()}...`}
                   value={formValues[col.key] ?? ''}

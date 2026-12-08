@@ -12,7 +12,7 @@ import math
 import re
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -37,6 +37,137 @@ logger = structlog.get_logger(__name__)
 
 CRITICAL_BUDGET_THRESHOLD = 50_000_000.0
 _TIME_ONLY_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
+
+_CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        "inventory_qty_bounds",
+        (
+            "requested_qty",
+            "borrow_qty",
+            "order_qty",
+            "issue_qty",
+            "copies_requested",
+            "quantity",
+            "qty",
+            "count",
+        ),
+        (
+            "available_qty",
+            "stock_qty",
+            "stock",
+            "remaining_qty",
+            "remaining_stock",
+            "available_copies",
+            "copies",
+            "max_quantity",
+            "remaining_quota",
+            "quota_limit",
+        ),
+    ),
+    (
+        "leave_duration_bounds",
+        ("days", "duration_days"),
+        ("remaining_leave_balance", "remaining_days", "max_days"),
+    ),
+    (
+        "capacity_bounds",
+        (
+            "attendees",
+            "participant_count",
+            "passengers",
+            "enrolled_count",
+            "seats_requested",
+        ),
+        (
+            "room_capacity",
+            "capacity",
+            "max_capacity",
+            "max_seats",
+            "seats",
+            "available_seats",
+        ),
+    ),
+    (
+        "budget_cap_bounds",
+        (
+            "amount",
+            "total_amount",
+            "estimated_amount",
+            "estimated_cost",
+            "cost",
+            "total_cost",
+            "contract_value",
+            "spend_amount",
+        ),
+        (
+            "remaining_budget",
+            "available_budget",
+            "budget_limit",
+            "max_budget",
+            "credit_limit",
+        ),
+    ),
+)
+
+_POSITIVE_NUMERIC_KEYS: tuple[str, ...] = (
+    "requested_qty",
+    "borrow_qty",
+    "order_qty",
+    "issue_qty",
+    "copies_requested",
+    "seats_requested",
+    "quantity",
+    "qty",
+    "duration_days",
+    "days",
+    "hours",
+    "worked_hours",
+    "attendees",
+    "participant_count",
+    "passengers",
+)
+
+_NON_NEGATIVE_NUMERIC_KEYS: tuple[str, ...] = (
+    "amount",
+    "total_amount",
+    "estimated_amount",
+    "estimated_cost",
+    "cost",
+    "total_cost",
+    "price",
+    "unit_price",
+    "purchase_price",
+    "budget",
+    "allocated_amount",
+    "spent_amount",
+    "value",
+    "estimated_value",
+    "salary",
+    "base_salary",
+    "allowance",
+    "stock",
+    "stock_qty",
+    "available_qty",
+    "copies",
+    "capacity",
+    "max_capacity",
+    "seats",
+    "available_seats",
+    "annual_leave_balance",
+    "remaining_days",
+    "remaining_budget",
+    "available_budget",
+    "book_value_remaining",
+    "score",
+)
+
+_DATE_ORDER_PAIRS: tuple[tuple[str, str], ...] = (
+    ("start_date", "end_date"),
+    ("from_date", "to_date"),
+    ("issue_date", "due_date"),
+    ("borrow_date", "due_date"),
+    ("check_in_date", "check_out_date"),
+)
 
 
 class Z3VerificationError(Exception):
@@ -82,6 +213,26 @@ class Z3FormalVerifier:
         if isinstance(raw, float):
             return int(raw) if raw.is_integer() else raw
         return int(parsed) if parsed.is_integer() else parsed
+
+    def _parse_date_ord(self, field: str, value: Any) -> int:
+        """Chuyển ngày ISO-8601 sang ordinal nguyên để chứng minh thứ tự thời gian."""
+        if isinstance(value, datetime):
+            return value.date().toordinal()
+        if isinstance(value, date):
+            return value.toordinal()
+        if isinstance(value, bool | dict | list | int | float):
+            raise DSLInvalidParametersError(
+                f"Tham số '{field}' phải là ngày hợp lệ (YYYY-MM-DD)."
+            )
+        raw = str(value).strip()
+        if not raw:
+            raise DSLInvalidParametersError(f"Tham số '{field}' không được để trống.")
+        try:
+            return date.fromisoformat(raw[:10]).toordinal()
+        except ValueError as exc:
+            raise DSLInvalidParametersError(
+                f"Tham số '{field}' phải là ngày hợp lệ (YYYY-MM-DD)."
+            ) from exc
 
     def _parse_time_value(self, field: str, value: Any) -> float:
         """Chuyển ISO-8601, HH:MM[:SS] hoặc số giờ/epoch sang giây để so sánh SMT."""
@@ -159,6 +310,8 @@ class Z3FormalVerifier:
         invariants_checked: list[str] = []
         tracked_meta: list[tuple[Any, str, dict[str, Any]]] = []
         escalated_to_critical = False
+        asserted_fields: set[str] = set()
+        checked_pairs: set[tuple[str, str]] = set()
 
         def _track(expr: Any, label: str, violated_expr: str, cex: dict[str, Any]):
             idx = len(tracked_meta)
@@ -250,6 +403,8 @@ class Z3FormalVerifier:
                         f"0 < days ({days_disp}) "
                         f"<= remaining_leave_balance ({rem_disp})"
                     )
+                    asserted_fields.update({days_key, rem_key})
+                    checked_pairs.add((days_key, rem_key))
                     _track(
                         And(days_var > 0, days_var <= rem_var),
                         "hr_leave_bounds: 0 < days <= remaining_leave_balance",
@@ -260,6 +415,7 @@ class Z3FormalVerifier:
                         },
                     )
                 else:
+                    asserted_fields.add(days_key)
                     _track(
                         days_var > 0,
                         "hr_leave_positive: days > 0",
@@ -274,6 +430,7 @@ class Z3FormalVerifier:
                     sal_disp = self._display_num(sal_raw, sal_val)
                     sal_var = Real(sal_field)
                     solver.add(sal_var == self._real_val(sal_val))
+                    asserted_fields.add(sal_field)
                     _track(
                         sal_var > 0,
                         f"hr_{sal_field}_positive: {sal_field} > 0",
@@ -295,6 +452,7 @@ class Z3FormalVerifier:
                 end_var = Real("end_time")
                 solver.add(start_var == self._real_val(start_sec))
                 solver.add(end_var == self._real_val(end_sec))
+                checked_pairs.add(("start_time", "end_time"))
                 _track(
                     start_var < end_var,
                     "meeting_time_order: start_time < end_time",
@@ -331,6 +489,7 @@ class Z3FormalVerifier:
                     att_var = Real("attendees")
                     solver.add(att_var == self._real_val(att_val))
 
+                asserted_fields.add(att_key)
                 _track(
                     att_var > 0,
                     "meeting_attendees_positive: attendees > 0",
@@ -348,6 +507,8 @@ class Z3FormalVerifier:
                     else:
                         cap_var = Real("room_capacity")
                         solver.add(cap_var == self._real_val(cap_val))
+                    asserted_fields.add(cap_key)
+                    checked_pairs.add((att_key, cap_key))
                     _track(
                         att_var <= cap_var,
                         "meeting_room_capacity: attendees <= room_capacity",
@@ -371,6 +532,7 @@ class Z3FormalVerifier:
                 amount_disp = self._display_num(amount_raw, amount_val)
                 amount_var = Real("amount")
                 solver.add(amount_var == self._real_val(amount_val))
+                asserted_fields.add(amount_key)
                 _track(
                     amount_var > 0,
                     f"finance_amount_positive: {amount_key} > 0",
@@ -388,6 +550,8 @@ class Z3FormalVerifier:
                         f"{amount_key} ({amount_disp}) "
                         f"<= remaining_budget ({budget_disp})"
                     )
+                    asserted_fields.add("remaining_budget")
+                    checked_pairs.add((amount_key, "remaining_budget"))
                     _track(
                         amount_var <= budget_var,
                         f"budget_cap: {amount_key} <= remaining_budget",
@@ -415,6 +579,7 @@ class Z3FormalVerifier:
                 else:
                     qty_var = Real("quantity")
                     solver.add(qty_var == self._real_val(qty_val))
+                asserted_fields.add("quantity")
                 _track(
                     qty_var > 0,
                     "procurement_quantity_positive: quantity > 0",
@@ -428,6 +593,7 @@ class Z3FormalVerifier:
                 up_disp = self._display_num(up_raw, up_val)
                 up_var = Real("unit_price")
                 solver.add(up_var == self._real_val(up_val))
+                asserted_fields.add("unit_price")
                 _track(
                     up_var >= 0,
                     "procurement_unit_price_non_negative: unit_price >= 0",
@@ -465,6 +631,7 @@ class Z3FormalVerifier:
                 to_var = String("to_location")
                 solver.add(from_var == StringVal(from_str))
                 solver.add(to_var == StringVal(to_str))
+                checked_pairs.add(("from_location", "to_location"))
                 _track(
                     from_var != to_var,
                     "asset_transfer_distinct_locations: from_location != to_location",
@@ -474,6 +641,168 @@ class Z3FormalVerifier:
                         "to_location": str(to_loc_val),
                     },
                 )
+
+        # 6. Bất biến Phổ quát cho MỌI Plugin (Official & AI Studio hiện có / mới sinh)
+        # 6a. Ràng buộc ngưỡng tối đa: 0 < requested <= available (tồn kho, sức chứa, ngân sách, phép)
+        for group_name, req_candidates, cap_candidates in _CAP_GROUPS:
+            req_key = next(
+                (k for k in req_candidates if params.get(k) is not None), None
+            )
+            cap_key = next(
+                (k for k in cap_candidates if params.get(k) is not None), None
+            )
+            if (
+                req_key is not None
+                and cap_key is not None
+                and req_key != cap_key
+                and (req_key, cap_key) not in checked_pairs
+            ):
+                req_raw = params[req_key]
+                cap_raw = params[cap_key]
+                req_val = self._to_float(req_key, req_raw)
+                cap_val = self._to_float(cap_key, cap_raw)
+                req_disp = self._display_num(req_raw, req_val)
+                cap_disp = self._display_num(cap_raw, cap_val)
+                u_req_var = Real(f"u_req_{group_name}")
+                u_cap_var = Real(f"u_cap_{group_name}")
+                solver.add(u_req_var == self._real_val(req_val))
+                solver.add(u_cap_var == self._real_val(cap_val))
+                asserted_fields.update({req_key, cap_key})
+                checked_pairs.add((req_key, cap_key))
+                _track(
+                    And(u_req_var > 0, u_req_var <= u_cap_var),
+                    f"{group_name}: 0 < {req_key} <= {cap_key}",
+                    f"0 < {req_key} ({req_disp}) <= {cap_key} ({cap_disp})",
+                    {
+                        req_key: req_disp,
+                        cap_key: cap_disp,
+                        "requested": req_disp,
+                        "available": cap_disp,
+                    },
+                )
+
+        # 6b. Tham số số học dương (> 0) cho số lượng / thời lượng yêu cầu
+        for pos_key in _POSITIVE_NUMERIC_KEYS:
+            if pos_key in asserted_fields or params.get(pos_key) is None:
+                continue
+            pos_raw = params[pos_key]
+            pos_val = self._to_float(pos_key, pos_raw)
+            pos_disp = self._display_num(pos_raw, pos_val)
+            pos_var = Real(f"u_pos_{pos_key}")
+            solver.add(pos_var == self._real_val(pos_val))
+            asserted_fields.add(pos_key)
+            _track(
+                pos_var > 0,
+                f"positive_value: {pos_key} > 0",
+                f"{pos_key} ({pos_disp}) > 0",
+                {pos_key: pos_disp},
+            )
+
+        # 6c. Tham số số học không âm (>= 0) cho tiền tệ / tồn kho / hạn mức
+        for nn_key in _NON_NEGATIVE_NUMERIC_KEYS:
+            if nn_key in asserted_fields or params.get(nn_key) is None:
+                continue
+            nn_raw = params[nn_key]
+            nn_val = self._to_float(nn_key, nn_raw)
+            nn_disp = self._display_num(nn_raw, nn_val)
+            nn_var = Real(f"u_nn_{nn_key}")
+            solver.add(nn_var == self._real_val(nn_val))
+            asserted_fields.add(nn_key)
+            _track(
+                nn_var >= 0,
+                f"non_negative_value: {nn_key} >= 0",
+                f"{nn_key} ({nn_disp}) >= 0",
+                {nn_key: nn_disp},
+            )
+
+        # 6d. Phần trăm / tiến độ hợp lệ trong [0, 100]
+        for p_key, p_raw in params.items():
+            if p_raw is None or p_key in asserted_fields or p_key == "tax_rate":
+                continue
+            if p_key.endswith(("_pct", "_percent")) or p_key in {
+                "progress",
+                "completion_rate",
+                "discount_percent",
+            }:
+                p_val = self._to_float(p_key, p_raw)
+                p_disp = self._display_num(p_raw, p_val)
+                p_var = Real(f"u_pct_{p_key}")
+                solver.add(p_var == self._real_val(p_val))
+                asserted_fields.add(p_key)
+                _track(
+                    And(p_var >= 0, p_var <= 100),
+                    f"percentage_bounds: 0 <= {p_key} <= 100",
+                    f"0 <= {p_key} ({p_disp}) <= 100",
+                    {p_key: p_disp},
+                )
+
+        # 6e. Thứ tự ngày hợp lệ (start_date <= end_date, borrow_date <= due_date...)
+        for s_key, e_key in _DATE_ORDER_PAIRS:
+            s_raw = params.get(s_key)
+            e_raw = params.get(e_key)
+            if (
+                s_raw is not None
+                and e_raw is not None
+                and (s_key, e_key) not in checked_pairs
+            ):
+                s_ord = self._parse_date_ord(s_key, s_raw)
+                e_ord = self._parse_date_ord(e_key, e_raw)
+                s_var = Int(f"u_d_{s_key}")
+                e_var = Int(f"u_d_{e_key}")
+                solver.add(s_var == IntVal(s_ord))
+                solver.add(e_var == IntVal(e_ord))
+                checked_pairs.add((s_key, e_key))
+                _track(
+                    s_var <= e_var,
+                    f"date_order: {s_key} <= {e_key}",
+                    f"{s_key} ({s_raw}) <= {e_key} ({e_raw})",
+                    {s_key: str(s_raw), e_key: str(e_raw)},
+                )
+
+        # 6f. Thứ tự giờ cho mọi plugin (khi chưa check ở meeting.*)
+        if (
+            params.get("start_time") is not None
+            and params.get("end_time") is not None
+            and ("start_time", "end_time") not in checked_pairs
+        ):
+            st_raw = params["start_time"]
+            et_raw = params["end_time"]
+            st_sec = self._parse_time_value("start_time", st_raw)
+            et_sec = self._parse_time_value("end_time", et_raw)
+            st_var = Real("u_start_time")
+            et_var = Real("u_end_time")
+            solver.add(st_var == self._real_val(st_sec))
+            solver.add(et_var == self._real_val(et_sec))
+            checked_pairs.add(("start_time", "end_time"))
+            _track(
+                st_var < et_var,
+                "time_order: start_time < end_time",
+                f"start_time ({st_raw}) < end_time ({et_raw})",
+                {"start_time": st_raw, "end_time": et_raw},
+            )
+
+        # 6g. Điều chuyển khác vị trí cho mọi plugin
+        if (
+            params.get("from_location") is not None
+            and params.get("to_location") is not None
+            and ("from_location", "to_location") not in checked_pairs
+        ):
+            fl_val = params["from_location"]
+            tl_val = params["to_location"]
+            if isinstance(fl_val, dict | list) or isinstance(tl_val, dict | list):
+                raise DSLInvalidParametersError(
+                    "Tham số 'from_location'/'to_location' phải là chuỗi."
+                )
+            fl_var = String("u_from_location")
+            tl_var = String("u_to_location")
+            solver.add(fl_var == StringVal(str(fl_val).strip()))
+            solver.add(tl_var == StringVal(str(tl_val).strip()))
+            _track(
+                fl_var != tl_var,
+                "transfer_distinct_locations: from_location != to_location",
+                f"from_location ('{fl_val}') != to_location ('{tl_val}')",
+                {"from_location": str(fl_val), "to_location": str(tl_val)},
+            )
 
         result = solver.check()
         solve_time_ms = round((time.perf_counter() - t0) * 1000, 2)
