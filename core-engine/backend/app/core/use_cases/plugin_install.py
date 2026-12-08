@@ -9,6 +9,7 @@ import json
 import re
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -258,6 +259,16 @@ class PluginInstallUseCase:
         # ─ Install steps log (mược lướu theo từng execute() call)
         self._steps_log: list[dict[str, Any]] = []
         self._credential_ids: list[dict[str, str]] = []
+
+    def _resolve_plugin_root(self, plugin_code_name: str) -> Path:
+        """Tìm thư mục plugin (hỗ trợ cả PLUGINS_DIR và RUNTIME_PLUGINS_DIR)."""
+        resolver = getattr(self.manifest_parser, "resolve_plugin_dir", None)
+        if callable(resolver):
+            resolved = resolver(plugin_code_name)
+            if isinstance(resolved, Path):
+                return resolved.resolve()
+        plugins_base = Path(self.manifest_parser.plugins_dir).resolve()
+        return (plugins_base / plugin_code_name).resolve()
 
     async def _is_own_install(
         self,
@@ -628,16 +639,16 @@ class PluginInstallUseCase:
                     or not _SEED_FILE_PATTERN.match(seed_rel)
                 ):
                     raise PluginInstallError(f"Seed file path không hợp lệ: {seed_rel}")
-                plugins_base = self.manifest_parser.plugins_dir.resolve()
-                seed_path = (plugins_base / plugin_code_name / seed_rel).resolve()
+                plugin_root = self._resolve_plugin_root(plugin_code_name)
+                seed_path = (plugin_root / seed_rel).resolve()
                 try:
-                    if not seed_path.is_relative_to(plugins_base):
+                    if not seed_path.is_relative_to(plugin_root):
                         raise PluginInstallError(
                             "Seed file path vượt ngoài plugins_dir."
                         )
                 except AttributeError:
                     # Python < 3.9 fallback
-                    if plugins_base not in seed_path.parents:
+                    if plugin_root not in seed_path.parents:
                         raise PluginInstallError(
                             "Seed file path vượt ngoài plugins_dir."
                         ) from None
@@ -967,17 +978,17 @@ class PluginInstallUseCase:
             except Exception as e:
                 logger.warning("Không resolve được alerts channel: %s", e)
 
-        plugins_base = self.manifest_parser.plugins_dir.resolve()
+        plugin_root = self._resolve_plugin_root(plugin_code_name)
         for wf in manifest.workflows:
             wf_rel = wf.file or ""
             if ".." in wf_rel or wf_rel.startswith("/"):
                 logger.warning("Bỏ qua workflow path không hợp lệ", path=wf_rel)
                 continue
-            wf_path = (plugins_base / plugin_code_name / wf_rel).resolve()
+            wf_path = (plugin_root / wf_rel).resolve()
             try:
-                _inside = wf_path.is_relative_to(plugins_base)
+                _inside = wf_path.is_relative_to(plugin_root)
             except AttributeError:
-                _inside = plugins_base in wf_path.parents
+                _inside = plugin_root in wf_path.parents
             if not _inside:
                 logger.warning("Bỏ qua workflow vượt ngoài plugins_dir", path=wf_rel)
                 continue
@@ -1135,17 +1146,17 @@ class PluginInstallUseCase:
         """Import dashboards vào Metabase."""
         dashboard_ids = []
         tenant_schema = f"tenant_{str(context.tenant_id).replace('-', '_')}"
-        plugins_base = self.manifest_parser.plugins_dir.resolve()
+        plugin_root = self._resolve_plugin_root(plugin_code_name)
         for db in manifest.dashboards:
             db_rel = db.file or ""
             if ".." in db_rel or db_rel.startswith("/"):
                 logger.warning("Bỏ qua dashboard path không hợp lệ", path=db_rel)
                 continue
-            db_path = (plugins_base / plugin_code_name / db_rel).resolve()
+            db_path = (plugin_root / db_rel).resolve()
             try:
-                _inside = db_path.is_relative_to(plugins_base)
+                _inside = db_path.is_relative_to(plugin_root)
             except AttributeError:
-                _inside = plugins_base in db_path.parents
+                _inside = plugin_root in db_path.parents
             if not _inside:
                 logger.warning("Bỏ qua dashboard vượt ngoài plugins_dir", path=db_rel)
                 continue

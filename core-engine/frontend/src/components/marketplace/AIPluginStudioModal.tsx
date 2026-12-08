@@ -1,8 +1,7 @@
 // Copyright (c) 2026 CuongKenn & ICTU Team
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// AIPluginStudioModal — AI-Assisted Plugin Blueprint Synthesizer (#876)
-// Hỗ trợ gọi POST /api/proxy/v1/plugins/synthesize kèm chế độ sinh mẫu Offline tức thì (No-GPU Demo).
+// AIPluginStudioModal — AI-Assisted Plugin Architect + Interactive UI Designer + Admin HITL Publish (#876, #967)
 
 "use client";
 
@@ -20,199 +19,44 @@ import {
   Loader2,
   UserCheck,
   Zap,
+  LayoutGrid,
+  Plus,
+  Trash2,
+  Rocket,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import { clsx } from "clsx";
+import {
+  buildDeterministicBlueprint,
+  DEFAULT_STATUSES,
+  prefixFromCode,
+  rebuildArtifactsFromUiSchema,
+  sanitizeSqlIdentifier,
+  slugifyPluginCode,
+  type StudioColumn,
+  type StudioFieldType,
+  type StudioTab,
+  type StudioUISchema,
+  type SynthesizedBlueprint,
+} from "./studioBlueprint";
+
+export { buildDeterministicBlueprint } from "./studioBlueprint";
 
 export interface AIPluginStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
   canInstall?: boolean;
+  onPublished?: (published: { codeName: string; displayName: string }) => void;
 }
 
-interface SynthesizedBlueprint {
-  codeName: string;
-  displayName: string;
-  statusMessage: string;
-  sourceMode: "backend_ai" | "offline_instant";
-  manifestYaml: string;
-  seedSql: string;
-}
-
-function slugifyPluginCode(rawName: string): string {
-  const normalized = rawName
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "d")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  const nonEmpty = normalized || "custom-ops";
-  const alphaStart = /^[a-z]/.test(nonEmpty) ? nonEmpty : `mod-${nonEmpty}`;
-  const trimmed = alphaStart.slice(0, 56).replace(/-+$/g, "");
-  return trimmed.endsWith("-module") ? trimmed : `${trimmed}-module`;
-}
-
-function deriveEntityType(codeName: string): string {
-  const words = codeName
-    .split("-")
-    .filter((w) => Boolean(w) && w !== "module");
-  const effective = words.length > 0 ? words : ["Custom"];
-  return (
-    effective
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join("") + "Item"
-  );
-}
-
-export function buildDeterministicBlueprint(
-  pluginTitle: string,
-  businessDesc: string,
-  overrideCodeName?: string,
-  customMessage?: string,
-  sourceMode: "backend_ai" | "offline_instant" = "offline_instant"
-): SynthesizedBlueprint {
-  const displayName = pluginTitle.trim() || "Quản lý Thiết bị Phòng Lab";
-  const safeYamlDisplayName = displayName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  const codeName = overrideCodeName || slugifyPluginCode(displayName);
-  const rawPrefix = codeName.split("-")[0] || "ops";
-  const prefix = /^[a-z]/.test(rawPrefix) ? rawPrefix : `mod_${rawPrefix}`;
-  const tableName = `${prefix}_items`;
-  const webhookPath = `${codeName}-items-sync`;
-  const workflowId = `wf_${prefix}_items_sync`;
-  const entityType = deriveEntityType(codeName);
-  const cleanDesc =
-    businessDesc.trim() ||
-    `Phân hệ ${displayName} quản lý danh mục, trạng thái vận hành và luồng phê duyệt tự động.`;
-  const safeSqlDisplayName = displayName.replace(/'/g, "''");
-  const safeSqlDesc = cleanDesc.replace(/'/g, "''");
-
-  const manifestYaml = `# Copyright (c) 2026 CuongKenn & ICTU Team
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Sinh tự động bởi Proteus AI Plugin Studio (Trạng thái: pending_review #689)
-
-name: "${codeName}"
-display_name: "${safeYamlDisplayName}"
-version: "1.0.0"
-description: |
-  ${cleanDesc.replace(/\n/g, "\n  ")}
-author: "Proteus AI Studio"
-license: "AGPL-3.0-or-later"
-category: "Operations"
-is_official: false
-tags:
-  - "${prefix}"
-  - "proteus-sdk"
-  - "ai-synthesized"
-credentials_schema: []
-
-compatibility:
-  proteus_os_min_version: "1.0.0"
-  dsl_spec_version: "1.0"
-
-database:
-  tables:
-    - "${tableName}"
-  seed_file: "db/seed_data.sql"
-  default_config:
-    require_hitl_approval: true
-
-workflows:
-  - id: "${workflowId}"
-    file: "workflows/sample_webhook.json"
-    name: "${safeYamlDisplayName} Sync Webhook"
-    description: "Luồng xử lý đồng bộ bản ghi qua n8n webhook"
-    trigger: "webhook"
-    webhook_path: "${webhookPath}"
-
-ui:
-  external_url: "\${PLUGINS_MFE_URL}/${codeName}"
-
-roles:
-  - name: "${prefix}_manager"
-    display_name: "${safeYamlDisplayName} Manager"
-    description: "Quản trị viên phân hệ ${safeYamlDisplayName}"
-    permissions:
-      - "${prefix}:items:read"
-      - "${prefix}:items:write"
-      - "${prefix}:items:approve"
-  - name: "${prefix}_viewer"
-    display_name: "${safeYamlDisplayName} Viewer"
-    description: "Quyền tra cứu chỉ đọc trên phân hệ ${safeYamlDisplayName}"
-    permissions:
-      - "${prefix}:items:read"
-
-ngsi:
-  entities:
-    - table: "${tableName}"
-      type: "${entityType}"
-      id_pattern: "urn:ngsi-ld:${entityType}:{tenant}:{id}"
-      attributes:
-        - column: "name"
-          target: "name"
-          type: "Property"
-        - column: "description"
-          target: "description"
-          type: "Property"
-        - column: "status"
-          target: "status"
-          type: "Property"
-        - column: "latitude"
-          target: "latitude"
-          type: "Property"
-        - column: "longitude"
-          target: "longitude"
-          type: "Property"
-      relationships: []
-`;
-
-  const seedSql = `-- Copyright (c) 2026 CuongKenn & ICTU Team
--- SPDX-License-Identifier: AGPL-3.0-or-later
--- PostgreSQL Multi-Tenant Schema cho ${codeName} (RLS Ready)
-
-CREATE TABLE IF NOT EXISTS ${tableName} (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id UUID NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    description TEXT,
-    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
-    latitude DOUBLE PRECISION,
-    longitude DOUBLE PRECISION,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-INSERT INTO ${tableName} (id, tenant_id, name, description, status, latitude, longitude)
-VALUES (
-    '20000000-0000-4000-8000-000000000001',
-    current_setting('app.current_tenant_id')::uuid,
-    'Hồ sơ khởi tạo mẫu — ${safeSqlDisplayName}',
-    '${safeSqlDesc}',
-    'ACTIVE',
-    21.5858,
-    105.8058
-)
-ON CONFLICT (id) DO NOTHING;
-`;
-
-  return {
-    codeName,
-    displayName,
-    statusMessage:
-      customMessage ||
-      `Đã tổng hợp bản thiết kế Plugin '${codeName}'. Chờ quản trị viên kiểm duyệt & ký số (#689) trước khi nạp vào runtime.`,
-    sourceMode,
-    manifestYaml,
-    seedSql,
-  };
-}
-
-type PreviewTab = "manifest" | "sql" | "cli";
+type PreviewTab = "designer" | "manifest" | "sql" | "cli";
 
 export const AIPluginStudioModal: React.FC<AIPluginStudioModalProps> = ({
   isOpen,
   onClose,
   canInstall = true,
+  onPublished,
 }) => {
   const [pluginName, setPluginName] = useState("Quản lý Thiết bị Phòng Lab");
   const [businessPrompt, setBusinessPrompt] = useState(
@@ -221,8 +65,15 @@ export const AIPluginStudioModal: React.FC<AIPluginStudioModalProps> = ({
   const [instantDemoMode, setInstantDemoMode] = useState<boolean>(false);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [blueprint, setBlueprint] = useState<SynthesizedBlueprint | null>(null);
-  const [activeTab, setActiveTab] = useState<PreviewTab>("manifest");
+  const [activeTab, setActiveTab] = useState<PreviewTab>("designer");
+  const [selectedDesignerTabIdx, setSelectedDesignerTabIdx] = useState<number>(0);
   const [copied, setCopied] = useState<boolean>(false);
+
+  // Admin HITL Publish states (#689)
+  const [humanReviewed, setHumanReviewed] = useState<boolean>(false);
+  const [isPublishing, setIsPublishing] = useState<boolean>(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishedSuccess, setPublishedSuccess] = useState<string | null>(null);
 
   const cliGuideText = useMemo(() => {
     const code = blueprint?.codeName || slugifyPluginCode(pluginName);
@@ -235,11 +86,34 @@ PYTHONPATH=sdk python -m proteus_sdk init ${code} \\
 # 2. Chạy trình kiểm định Hợp đồng, SQL, Webhook & PII Gatekeeper
 PYTHONPATH=sdk python -m proteus_sdk validate plugins/${code}
 
-# 3. Sau khi Admin review & ký số (#689), đồng bộ lên Marketplace
+# 3. Đồng bộ lên Marketplace (hoặc bấm trực tiếp nút Phê duyệt & Xuất bản bên dưới)
 curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
   }, [blueprint, pluginName]);
 
   if (!isOpen) return null;
+
+  const updateBlueprintUiSchema = (updater: (prev: StudioUISchema) => StudioUISchema) => {
+    setBlueprint((prev) => {
+      if (!prev) return prev;
+      const nextUi = updater(prev.uiSchema);
+      const { manifestYaml, seedSql } = rebuildArtifactsFromUiSchema(
+        prev.codeName,
+        nextUi,
+        undefined,
+        humanReviewed
+      );
+      return {
+        ...prev,
+        displayName: nextUi.display_name,
+        description: nextUi.description,
+        uiSchema: nextUi,
+        manifestYaml,
+        seedSql,
+      };
+    });
+    setPublishedSuccess(null);
+    setPublishError(null);
+  };
 
   const handleSynthesize = async () => {
     const trimmedTitle = pluginName.trim();
@@ -248,17 +122,21 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
 
     setIsGenerating(true);
     setCopied(false);
+    setHumanReviewed(false);
+    setPublishError(null);
+    setPublishedSuccess(null);
+    setSelectedDesignerTabIdx(0);
 
     if (instantDemoMode) {
       const generated = buildDeterministicBlueprint(
         trimmedTitle,
         trimmedPrompt,
         undefined,
-        "Đã sinh mẫu cấu trúc Plugin tức thì (Offline Blueprint Mode — không yêu cầu GPU).",
+        "Đã sinh Blueprint đa tab tức thì (Offline Mode). Hãy tinh chỉnh tab/cột ở thẻ Thiết kế UI hoặc xác nhận kiểm duyệt để xuất bản.",
         "offline_instant"
       );
       setBlueprint(generated);
-      setActiveTab("manifest");
+      setActiveTab("designer");
       setIsGenerating(false);
       return;
     }
@@ -279,7 +157,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
 
     try {
       const combinedPrompt = `Tên phân hệ: ${trimmedTitle}. Mô tả nghiệp vụ: ${trimmedPrompt}`;
-      const res = await fetch("/api/proxy/v1/plugins/synthesize", {
+      const res = await fetch("/api/proxy/v1/plugins/studio/synthesize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: combinedPrompt }),
@@ -290,70 +168,98 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
           message?: string;
           plugin_code_name?: string;
           code_name?: string;
-          status?: string;
+          display_name?: string;
+          description?: string;
           manifest_yaml?: string;
           seed_sql?: string;
+          ui_schema?: StudioUISchema;
         };
         const returnedCode =
-          typeof data.plugin_code_name === "string" && data.plugin_code_name
-            ? data.plugin_code_name
-            : typeof data.code_name === "string" && data.code_name
-              ? data.code_name
-              : slugifyPluginCode(trimmedTitle);
+          data.code_name || data.plugin_code_name || slugifyPluginCode(trimmedTitle);
         const base = buildDeterministicBlueprint(
-          trimmedTitle,
-          trimmedPrompt,
+          data.display_name || trimmedTitle,
+          data.description || trimmedPrompt,
           returnedCode,
           data.message,
-          "backend_ai"
+          "backend_ai",
+          data.ui_schema && Array.isArray(data.ui_schema.tabs) && data.ui_schema.tabs.length > 0
+            ? data.ui_schema
+            : undefined
         );
         setBlueprint({
           ...base,
           manifestYaml: data.manifest_yaml || base.manifestYaml,
           seedSql: data.seed_sql || base.seedSql,
         });
-      } else if (res.status === 401 || res.status === 403) {
-        const fallback = buildDeterministicBlueprint(
-          trimmedTitle,
-          trimmedPrompt,
-          undefined,
-          "Tài khoản hiện tại thiếu quyền plugins.install trên máy chủ — AI Plugin Studio đã sinh Blueprint chuẩn Proteus SDK cục bộ.",
-          "offline_instant"
-        );
-        setBlueprint(fallback);
-      } else if (res.status === 429) {
-        const fallback = buildDeterministicBlueprint(
-          trimmedTitle,
-          trimmedPrompt,
-          undefined,
-          "Đã đạt giới hạn tần suất gọi AI Synthesizer trên máy chủ — đã chuyển sang sinh Blueprint chuẩn Proteus SDK cục bộ.",
-          "offline_instant"
-        );
-        setBlueprint(fallback);
       } else {
-        // Fallback mượt sang chế độ Offline Blueprint khi LLM local chưa bật hoặc Read-Only FS
         const fallback = buildDeterministicBlueprint(
           trimmedTitle,
           trimmedPrompt,
           undefined,
-          "LLM Local chưa kích hoạt hoặc thư mục Read-Only — đã chuyển mượt sang trình tổng hợp Blueprint chuẩn SDK.",
+          "Đã chuyển sang trình tổng hợp Blueprint chuẩn Proteus SDK — sẵn sàng chỉnh sửa giao diện và xuất bản.",
           "offline_instant"
         );
         setBlueprint(fallback);
       }
-      setActiveTab("manifest");
+      setActiveTab("designer");
     } catch {
       const fallback = buildDeterministicBlueprint(
         trimmedTitle,
         trimmedPrompt,
         undefined,
-        "Chế độ Offline khả dụng — đã sinh bản nháp hợp đồng Plugin chuẩn Proteus SDK.",
+        "Chế độ Offline khả dụng — đã sinh Blueprint chuẩn Proteus SDK.",
         "offline_instant"
       );
       setBlueprint(fallback);
-      setActiveTab("manifest");
+      setActiveTab("designer");
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (!blueprint || !humanReviewed || canInstall === false) return;
+    setIsPublishing(true);
+    setPublishError(null);
+    setPublishedSuccess(null);
+
+    try {
+      const res = await fetch("/api/proxy/v1/plugins/studio/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code_name: blueprint.codeName,
+          display_name: blueprint.displayName,
+          description: blueprint.description,
+          manifest_yaml: blueprint.manifestYaml,
+          seed_sql: blueprint.seedSql,
+          ui_schema: blueprint.uiSchema,
+          reviewed: true,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+        detail?: string;
+      } | null;
+
+      if (!res.ok) {
+        throw new Error(data?.detail || `Xuất bản thất bại (${res.status})`);
+      }
+
+      setPublishedSuccess(
+        data?.message ||
+          `Đã xuất bản '${blueprint.displayName}' lên Marketplace. Bấm "Đóng & Cài đặt ngay" để cài và sử dụng!`
+      );
+      onPublished?.({
+        codeName: blueprint.codeName,
+        displayName: blueprint.displayName,
+      });
+    } catch (err) {
+      setPublishError(
+        err instanceof Error ? err.message : "Không thể xuất bản plugin lên Marketplace."
+      );
+    } finally {
+      setIsPublishing(false);
     }
   };
 
@@ -365,23 +271,34 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
       : cliGuideText;
 
   const handleCopy = async () => {
-    if (!currentTabContent) return;
+    const content =
+      activeTab === "designer"
+        ? JSON.stringify(blueprint?.uiSchema || {}, null, 2)
+        : currentTabContent;
+    if (!content) return;
     try {
-      await navigator.clipboard.writeText(currentTabContent);
+      await navigator.clipboard.writeText(content);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Ignore clipboard permission failure
+      /* ignore */
     }
   };
 
   const handleDownloadDraft = () => {
     if (!blueprint) return;
     const isSql = activeTab === "sql";
+    const isDesigner = activeTab === "designer";
     const filename = isSql
       ? `${blueprint.codeName}-seed_data.sql`
+      : isDesigner
+      ? `${blueprint.codeName}-ui_schema.json`
       : `${blueprint.codeName}-manifest.yaml`;
-    const content = isSql ? blueprint.seedSql : blueprint.manifestYaml;
+    const content = isSql
+      ? blueprint.seedSql
+      : isDesigner
+      ? JSON.stringify(blueprint.uiSchema, null, 2)
+      : blueprint.manifestYaml;
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -393,6 +310,109 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
     URL.revokeObjectURL(url);
   };
 
+  const activeDesignerTab: StudioTab | undefined =
+    blueprint?.uiSchema.tabs[selectedDesignerTabIdx] || blueprint?.uiSchema.tabs[0];
+
+  const handleAddTab = () => {
+    if (!blueprint) return;
+    const nextIdx = blueprint.uiSchema.tabs.length + 1;
+    const prefix = prefixFromCode(blueprint.codeName);
+    const tableName = sanitizeSqlIdentifier(`${prefix}_tab_${nextIdx}`, `${prefix}_records_${nextIdx}`);
+    const newTab: StudioTab = {
+      id: `tab-${nextIdx}`,
+      label: `Danh mục ${nextIdx}`,
+      table: tableName,
+      singular: `Mục ${nextIdx}`,
+      search_placeholder: "Tìm kiếm bản ghi...",
+      status_field: "status",
+      statuses: [...DEFAULT_STATUSES],
+      columns: [
+        { key: "name", label: "Tên gọi", type: "text", required: true },
+        { key: "description", label: "Ghi chú", type: "textarea", required: false },
+        { key: "status", label: "Trạng thái", type: "select", required: true },
+      ],
+    };
+    updateBlueprintUiSchema((prev) => ({
+      ...prev,
+      tabs: [...prev.tabs, newTab],
+    }));
+    setSelectedDesignerTabIdx(blueprint.uiSchema.tabs.length);
+  };
+
+  const handleRemoveTab = (idx: number) => {
+    if (!blueprint || blueprint.uiSchema.tabs.length <= 1) return;
+    updateBlueprintUiSchema((prev) => ({
+      ...prev,
+      tabs: prev.tabs.filter((_, i) => i !== idx),
+    }));
+    setSelectedDesignerTabIdx(0);
+  };
+
+  const handleRenameTab = (idx: number, label: string) => {
+    updateBlueprintUiSchema((prev) => ({
+      ...prev,
+      tabs: prev.tabs.map((t, i) => (i === idx ? { ...t, label, singular: label } : t)),
+    }));
+  };
+
+  const handleAddColumn = (tabIdx: number) => {
+    updateBlueprintUiSchema((prev) => ({
+      ...prev,
+      tabs: prev.tabs.map((t, i) => {
+        if (i !== tabIdx) return t;
+        const n = t.columns.length + 1;
+        const newCol: StudioColumn = {
+          key: sanitizeSqlIdentifier(`field_${n}`, `field_${n}`),
+          label: `Trường ${n}`,
+          type: "text",
+          required: false,
+        };
+        return { ...t, columns: [...t.columns, newCol] };
+      }),
+    }));
+  };
+
+  const handleUpdateColumn = (
+    tabIdx: number,
+    colIdx: number,
+    patch: Partial<StudioColumn>
+  ) => {
+    updateBlueprintUiSchema((prev) => ({
+      ...prev,
+      tabs: prev.tabs.map((t, i) => {
+        if (i !== tabIdx) return t;
+        return {
+          ...t,
+          columns: t.columns.map((c, ci) => {
+            if (ci !== colIdx) return c;
+            const next = { ...c, ...patch };
+            if (patch.label !== undefined && c.key !== "name" && c.key !== "status") {
+              next.key = sanitizeSqlIdentifier(patch.label, c.key);
+            }
+            return next;
+          }),
+        };
+      }),
+    }));
+  };
+
+  const handleRemoveColumn = (tabIdx: number, colIdx: number) => {
+    updateBlueprintUiSchema((prev) => ({
+      ...prev,
+      tabs: prev.tabs.map((t, i) => {
+        if (i !== tabIdx) return t;
+        return { ...t, columns: t.columns.filter((_, ci) => ci !== colIdx) };
+      }),
+    }));
+  };
+
+  const handleUpdateKpiLabel = (kpiIdx: number, label: string) => {
+    updateBlueprintUiSchema((prev) => ({
+      ...prev,
+      kpis: prev.kpis.map((k, i) => (i === kpiIdx ? { ...k, label } : k)),
+    }));
+  };
+
   return (
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] animate-fade-in"
@@ -400,7 +420,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
       aria-modal="true"
       aria-labelledby="ai-plugin-studio-title"
     >
-      <div className="w-full max-w-3xl max-h-[90vh] bg-paper-white border border-line-hi rounded-2xl shadow-modal flex flex-col overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[92vh] bg-paper-white border border-line-hi rounded-2xl shadow-modal flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-line bg-paper-raised flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
@@ -415,10 +435,10 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                 id="ai-plugin-studio-title"
                 className="text-base font-heading font-bold text-ink"
               >
-                AI Plugin Studio
+                AI Plugin Studio — Kiến trúc & Giao diện Động
               </h2>
               <p className="text-xs text-muted">
-                Tổng hợp cấu trúc phân hệ chuẩn Open-Source SDK từ mô tả tiếng Việt
+                Sinh tự động cấu trúc SDK + Giao diện Swiss Slate chuẩn Proteus & Xuất bản trực tiếp lên Marketplace
               </p>
             </div>
           </div>
@@ -448,7 +468,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                 type="text"
                 value={pluginName}
                 onChange={(e) => setPluginName(e.target.value)}
-                placeholder="VD: Quản lý Thiết bị Phòng Lab"
+                placeholder="VD: Quản lý Phòng Khám"
                 className="w-full px-3.5 py-2 rounded-lg bg-paper border border-line focus:border-accent outline-none text-sm text-ink"
               />
             </div>
@@ -462,10 +482,10 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
               </label>
               <textarea
                 id="studio-plugin-prompt"
-                rows={3}
+                rows={2}
                 value={businessPrompt}
                 onChange={(e) => setBusinessPrompt(e.target.value)}
-                placeholder="Mô tả quy trình, các trường dữ liệu cần quản lý và sự kiện..."
+                placeholder="Mô tả quy trình, các tab màn hình và dữ liệu cần quản lý..."
                 className="w-full px-3.5 py-2 rounded-lg bg-paper border border-line focus:border-accent outline-none text-sm text-ink resize-none"
               />
             </div>
@@ -491,7 +511,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                 {isGenerating ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Đang tổng hợp cấu trúc…
+                    Đang thiết kế phân hệ…
                   </>
                 ) : (
                   <>
@@ -503,7 +523,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
             </div>
           </div>
 
-          {/* Synthesized Result & Verification Badges */}
+          {/* Synthesized Result & Interactive UI Designer */}
           {blueprint && (
             <div className="space-y-4 pt-2 border-t border-line">
               {/* Safety & Governance Badges */}
@@ -549,10 +569,23 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                 {blueprint.statusMessage}
               </div>
 
-              {/* Preview Tabs */}
+              {/* Preview & Designer Tabs */}
               <div className="border border-line rounded-xl overflow-hidden bg-paper">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-paper-raised border-b border-line">
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("designer")}
+                      className={clsx(
+                        "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
+                        activeTab === "designer"
+                          ? "bg-paper-white text-accent border border-line shadow-sm"
+                          : "text-muted hover:text-ink"
+                      )}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      Thiết kế UI ({blueprint.uiSchema.tabs.length} tab)
+                    </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab("manifest")}
@@ -623,9 +656,262 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                   </div>
                 </div>
 
-                <pre className="p-4 text-xs font-mono text-ink overflow-x-auto max-h-[260px] overflow-y-auto leading-relaxed">
-                  <code>{currentTabContent}</code>
-                </pre>
+                {activeTab === "designer" ? (
+                  <div className="p-4 space-y-4">
+                    {/* Live Header + Tabs Mini-Preview (matches built-in Swiss Slate MFE) */}
+                    <div className="p-3.5 rounded-xl border border-line bg-paper-white space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-heading font-bold text-ink">
+                            {blueprint.displayName}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            {blueprint.description}
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-mono text-dim px-2 py-0.5 rounded bg-paper-subtle border border-line">
+                          /plugins/{blueprint.codeName}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-paper-subtle border border-line">
+                        <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-paper-white text-accent border border-line">
+                          Tổng quan
+                        </span>
+                        {blueprint.uiSchema.tabs.map((t, idx) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setSelectedDesignerTabIdx(idx)}
+                            className={clsx(
+                              "px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors",
+                              selectedDesignerTabIdx === idx
+                                ? "bg-paper-white text-ink border border-line shadow-sm"
+                                : "text-muted hover:text-ink"
+                            )}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                        {blueprint.uiSchema.tabs.length < 5 && (
+                          <button
+                            type="button"
+                            onClick={handleAddTab}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-accent hover:bg-paper-white cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Thêm tab
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* KPI Cards Editor */}
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-ink">
+                        4 thẻ KPI trang Tổng quan
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {blueprint.uiSchema.kpis.map((kpi, idx) => (
+                          <input
+                            key={idx}
+                            type="text"
+                            value={kpi.label}
+                            onChange={(e) => handleUpdateKpiLabel(idx, e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg bg-paper-white border border-line text-xs text-ink focus:border-accent outline-none"
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Active Tab & Columns Editor */}
+                    {activeDesignerTab && (
+                      <div className="space-y-2.5 pt-2 border-t border-line">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-ink">
+                              Tên tab:
+                            </span>
+                            <input
+                              type="text"
+                              value={activeDesignerTab.label}
+                              onChange={(e) =>
+                                handleRenameTab(selectedDesignerTabIdx, e.target.value)
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-paper-white border border-line text-xs text-ink focus:border-accent outline-none"
+                            />
+                            <span className="text-[11px] font-mono text-dim">
+                              Bảng: {activeDesignerTab.table}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleAddColumn(selectedDesignerTabIdx)}
+                              className="btn-ghost btn-sm text-xs"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              Thêm cột
+                            </button>
+                            {blueprint.uiSchema.tabs.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTab(selectedDesignerTabIdx)}
+                                className="btn-ghost btn-sm text-xs text-rose-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Xóa tab
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {activeDesignerTab.columns.map((col, colIdx) => {
+                            const locked = col.key === "name" || col.key === "status";
+                            return (
+                              <div
+                                key={`${col.key}-${colIdx}`}
+                                className="grid grid-cols-12 gap-2 items-center bg-paper-white px-2.5 py-1.5 rounded-lg border border-line"
+                              >
+                                <input
+                                  type="text"
+                                  value={col.label}
+                                  onChange={(e) =>
+                                    handleUpdateColumn(selectedDesignerTabIdx, colIdx, {
+                                      label: e.target.value,
+                                    })
+                                  }
+                                  className="col-span-5 px-2 py-1 rounded bg-paper border border-line text-xs text-ink"
+                                />
+                                <span className="col-span-3 text-[11px] font-mono text-dim truncate">
+                                  {col.key}
+                                </span>
+                                <select
+                                  value={col.type}
+                                  disabled={locked}
+                                  onChange={(e) =>
+                                    handleUpdateColumn(selectedDesignerTabIdx, colIdx, {
+                                      type: e.target.value as StudioFieldType,
+                                    })
+                                  }
+                                  className="col-span-3 px-2 py-1 rounded bg-paper border border-line text-xs text-ink"
+                                >
+                                  <option value="text">Văn bản (text)</option>
+                                  <option value="number">Số (number)</option>
+                                  <option value="date">Ngày (date)</option>
+                                  <option value="select">Trạng thái (select)</option>
+                                  <option value="textarea">Đoạn văn (textarea)</option>
+                                </select>
+                                <div className="col-span-1 flex justify-end">
+                                  {!locked && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleRemoveColumn(selectedDesignerTabIdx, colIdx)
+                                      }
+                                      aria-label={`Xóa cột ${col.label}`}
+                                      className="p-1 text-dim hover:text-rose-600 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <pre className="p-4 text-xs font-mono text-ink overflow-x-auto max-h-[260px] overflow-y-auto leading-relaxed">
+                    <code>{currentTabContent}</code>
+                  </pre>
+                )}
+              </div>
+
+              {/* Admin HITL Approval & Direct Publish Bar (#689) */}
+              <div className="p-4 rounded-xl border border-line bg-paper-raised space-y-3">
+                <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={humanReviewed}
+                    onChange={(e) => setHumanReviewed(e.target.checked)}
+                    className="mt-0.5 rounded border-line text-accent focus:ring-accent"
+                  />
+                  <span>
+                    <strong>Xác nhận kiểm duyệt (Admin HITL #689):</strong> Tôi đã rà soát{" "}
+                    <code className="font-mono">manifest.yaml</code>,{" "}
+                    <code className="font-mono">seed_data.sql</code> và bố cục{" "}
+                    <strong>{blueprint.uiSchema.tabs.length} tab</strong> cho phân hệ{" "}
+                    <code className="font-mono">{blueprint.codeName}</code>.
+                  </span>
+                </label>
+
+                {publishError && (
+                  <div
+                    className="flex items-center gap-2 text-xs px-3 py-2 rounded-lg border"
+                    style={{
+                      background: "var(--rose-fill)",
+                      borderColor: "rgba(190, 18, 60, 0.25)",
+                      color: "var(--rose)",
+                    }}
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{publishError}</span>
+                  </div>
+                )}
+
+                {publishedSuccess && (
+                  <div
+                    className="flex items-center justify-between gap-3 text-xs px-3 py-2.5 rounded-lg border"
+                    style={{
+                      background: "var(--emerald-fill)",
+                      borderColor: "rgba(5, 150, 105, 0.3)",
+                      color: "var(--emerald)",
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      {publishedSuccess}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="btn-accent text-xs px-3 py-1.5 shrink-0"
+                    >
+                      Đóng & Cài đặt ngay
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-dim">
+                    {canInstall === false
+                      ? "Tài khoản cần quyền plugins:install để xuất bản lên máy chủ."
+                      : "Lưu an toàn vào Runtime Sandbox (không sửa mã nguồn core)."}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handlePublish}
+                    disabled={!humanReviewed || isPublishing || canInstall === false}
+                    className="btn-accent text-xs px-4 py-2 disabled:opacity-50"
+                  >
+                    {isPublishing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Đang xuất bản…
+                      </>
+                    ) : (
+                      <>
+                        <Rocket className="w-4 h-4" />
+                        Phê duyệt & Xuất bản lên Marketplace
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           )}

@@ -35,6 +35,7 @@ export const MarketplaceClient: React.FC = () => {
   const {
     plugins: availablePlugins,
     isLoading: isLoadingAvailable,
+    refetch: refetchMarketplace,
     installingId,
     installProgress,
     installStatus,
@@ -394,6 +395,12 @@ export const MarketplaceClient: React.FC = () => {
         isOpen={isStudioOpen}
         onClose={() => setIsStudioOpen(false)}
         canInstall={canInstall}
+        onPublished={({ displayName }) => {
+          refetchMarketplace();
+          refetchInstalled();
+          setSelectedCategory("All");
+          setSearchQuery(displayName);
+        }}
       />
     </div>
   );

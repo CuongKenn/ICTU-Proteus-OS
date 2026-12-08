@@ -212,6 +212,26 @@ class PluginSynthesizeRequest(BaseModel):
     )
 
 
+class PluginStudioPublishRequest(BaseModel):
+    """Payload xuất bản Plugin đã được Admin kiểm duyệt từ AI Plugin Studio (#689)."""
+
+    code_name: str = Field(..., min_length=2, max_length=64)
+    display_name: str = Field(..., min_length=1, max_length=120)
+    description: str = ""
+    manifest_yaml: str = Field(..., min_length=10)
+    seed_sql: str = Field(..., min_length=10)
+    ui_schema: dict[str, Any] = Field(default_factory=dict)
+    reviewed: bool = False
+
+
+class PluginStudioPublishResponse(BaseModel):
+    status: str
+    code_name: str
+    display_name: str
+    plugin_id: str | None = None
+    message: str
+
+
 class PluginCredentialPayload(BaseModel):
     """Dùng cho endpoint standalone /credentials (configure sau khi install)."""
 
