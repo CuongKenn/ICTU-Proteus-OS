@@ -138,6 +138,68 @@ def _prefix_from_code(code_name: str) -> str:
     return ident[:18].strip("_") or "ops"
 
 
+def ensure_table_prefix(
+    raw_table: str,
+    code_name: str,
+    fallback_suffix: str = "items",
+) -> str:
+    """Bảo đảm tên bảng luôn bắt đầu bằng `code_name.split('-')[0] + '_'` theo đặc tả §3.2."""
+    first_seg = _safe_sql_ident(code_name.split("-")[0].lower(), "mod")
+    required_prefix = f"{first_seg}_"
+    ident = _safe_sql_ident(raw_table, f"{required_prefix}{fallback_suffix}")
+    if ident.startswith(required_prefix):
+        return ident
+
+    stripped = ident
+    if "_" in ident:
+        head, tail = ident.split("_", 1)
+        if tail and (len(head) <= 4 or head == first_seg):
+            stripped = tail
+    prefixed = _safe_sql_ident(
+        f"{required_prefix}{stripped}", f"{required_prefix}{fallback_suffix}"
+    )
+    if not prefixed.startswith(required_prefix):
+        prefixed = f"{required_prefix}{fallback_suffix}"[:42].rstrip("_")
+    return prefixed
+
+
+def remap_seed_rows_for_ui_schema(
+    seed_rows: dict[str, Any] | None,
+    raw_ui: dict[str, Any] | None,
+    norm_ui: dict[str, Any],
+) -> dict[str, Any]:
+    """Ánh xạ seed_rows từ tên bảng LLM (VD `cm_contracts`) sang tên bảng chuẩn §3.2."""
+    if not isinstance(seed_rows, dict) or not seed_rows:
+        return {}
+    remapped: dict[str, Any] = {}
+    norm_tabs = norm_ui.get("tabs") or []
+    raw_tabs = (raw_ui.get("tabs") or []) if isinstance(raw_ui, dict) else []
+
+    # 1. Khớp theo thứ tự tab giữa raw_ui và norm_ui
+    raw_to_norm: dict[str, str] = {}
+    for idx, norm_tab in enumerate(norm_tabs):
+        norm_tbl = str(norm_tab.get("table") or "")
+        if idx < len(raw_tabs) and isinstance(raw_tabs[idx], dict):
+            raw_tbl = str(raw_tabs[idx].get("table") or "").strip()
+            if raw_tbl and norm_tbl:
+                raw_to_norm[raw_tbl] = norm_tbl
+                raw_to_norm[_safe_sql_ident(raw_tbl, norm_tbl)] = norm_tbl
+
+    code_hint = "-".join(
+        (norm_tabs[0]["table"].split("_")[:1] if norm_tabs else ["mod"])
+    )
+    for raw_key, rows_val in seed_rows.items():
+        if not isinstance(rows_val, list):
+            continue
+        target_tbl = raw_to_norm.get(str(raw_key)) or raw_to_norm.get(
+            _safe_sql_ident(str(raw_key), "items")
+        )
+        if not target_tbl:
+            target_tbl = ensure_table_prefix(str(raw_key), code_hint, "items")
+        remapped[target_tbl] = rows_val
+    return remapped
+
+
 def _sql_type_for_column(field_type: str, col_key: str) -> str:
     if field_type == "number":
         if any(
@@ -1015,6 +1077,8 @@ def validate_and_normalize_ui_schema(
 
     norm_tabs: list[dict[str, Any]] = []
     seen_tab_ids: set[str] = set()
+    seen_tables: set[str] = set()
+    table_rename_map: dict[str, str] = {}
     allowed_set = set(allowed_tables) if allowed_tables else None
 
     for idx, raw_tab in enumerate((schema.get("tabs") or [])[:6]):
@@ -1028,12 +1092,27 @@ def validate_and_normalize_ui_schema(
         seen_tab_ids.add(tab_id)
 
         raw_table = str(raw_tab.get("table") or f"{prefix}_{tab_id.replace('-', '_')}")
-        table_name = _safe_sql_ident(raw_table, f"{prefix}_tbl_{idx + 1}")
-        if allowed_set is not None and table_name not in allowed_set:
-            if allowed_tables:
-                table_name = allowed_tables[min(idx, len(allowed_tables) - 1)]
-            else:
-                table_name = fallback_table
+        if allowed_set is not None:
+            table_name = _safe_sql_ident(raw_table, f"{prefix}_tbl_{idx + 1}")
+            if table_name not in allowed_set:
+                if allowed_tables:
+                    table_name = allowed_tables[min(idx, len(allowed_tables) - 1)]
+                else:
+                    table_name = fallback_table
+        else:
+            table_name = ensure_table_prefix(
+                raw_table, code_name, tab_id.replace("-", "_") or f"tbl_{idx + 1}"
+            )
+            if table_name in seen_tables:
+                table_name = ensure_table_prefix(
+                    f"{table_name}_{idx + 1}",
+                    code_name,
+                    f"tbl_{idx + 1}",
+                )
+        seen_tables.add(table_name)
+        if raw_table.strip():
+            table_rename_map[raw_table.strip()] = table_name
+            table_rename_map[_safe_sql_ident(raw_table, table_name)] = table_name
 
         raw_statuses = raw_tab.get("statuses") or _DEFAULT_STATUSES
         norm_statuses: list[dict[str, str]] = []
@@ -1168,7 +1247,11 @@ def validate_and_normalize_ui_schema(
     for raw_kpi in (schema.get("kpis") or [])[:4]:
         if not isinstance(raw_kpi, dict) or not raw_kpi.get("label"):
             continue
-        tbl = _safe_sql_ident(str(raw_kpi.get("table") or tab_tables[0]), tab_tables[0])
+        raw_kpi_tbl = str(raw_kpi.get("table") or tab_tables[0]).strip()
+        tbl = table_rename_map.get(raw_kpi_tbl) or _safe_sql_ident(
+            raw_kpi_tbl, tab_tables[0]
+        )
+        tbl = table_rename_map.get(tbl, tbl)
         if tbl not in tab_tables:
             tbl = tab_tables[0]
         agg = str(raw_kpi.get("agg") or "count")
@@ -2064,6 +2147,13 @@ async def publish_studio_plugin(
             db_section = {"seed_file": "db/seed_data.sql"}
         db_section["tables"] = ui_tables
         raw_manifest["database"] = db_section
+        ngsi_section = raw_manifest.get("ngsi")
+        if isinstance(ngsi_section, dict) and isinstance(
+            ngsi_section.get("entities"), list
+        ):
+            for ent in ngsi_section["entities"]:
+                if isinstance(ent, dict) and ent.get("table") not in ui_tables:
+                    ent["table"] = ui_tables[0]
 
     effective_display_name = str(
         raw_manifest.get("display_name") or manifest.display_name

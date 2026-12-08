@@ -152,9 +152,15 @@ export function validateStudioBlueprint(bp: SynthesizedBlueprint): string[] {
   if (!bp.uiSchema.tabs.length) {
     errors.push("Cần ít nhất 1 tab nghiệp vụ trong Giao diện.");
   }
+  const requiredPrefix = `${prefixFromCode(bp.codeName)}_`;
   bp.uiSchema.tabs.forEach((tab, idx) => {
     if (!tab.label.trim()) {
       errors.push(`Tab #${idx + 1} chưa có tên hiển thị.`);
+    }
+    if (!tab.table.startsWith(requiredPrefix)) {
+      errors.push(
+        `Bảng '${tab.table}' của tab "${tab.label || idx + 1}" phải bắt đầu bằng '${requiredPrefix}'.`
+      );
     }
     if (!tab.columns.some((c) => c.key === "name")) {
       errors.push(`Tab "${tab.label || idx + 1}" bắt buộc có cột khóa 'name'.`);
@@ -296,6 +302,91 @@ export function sanitizeSqlIdentifier(raw: string, fallback = "field_col"): stri
 export function prefixFromCode(codeName: string): string {
   const firstSegment = codeName.split("-")[0] || "ops";
   return sanitizeSqlIdentifier(firstSegment, "ops").slice(0, 18).replace(/_+$/g, "") || "ops";
+}
+
+export function ensureTablePrefix(
+  rawTable: string,
+  codeName: string,
+  fallbackSuffix = "items"
+): string {
+  const prefix = prefixFromCode(codeName);
+  const requiredPrefix = `${prefix}_`;
+  const ident = sanitizeSqlIdentifier(rawTable, `${requiredPrefix}${fallbackSuffix}`);
+  if (ident.startsWith(requiredPrefix)) {
+    return ident;
+  }
+  let stripped = ident;
+  const underscoreIdx = ident.indexOf("_");
+  if (underscoreIdx > 0 && underscoreIdx < ident.length - 1) {
+    const head = ident.slice(0, underscoreIdx);
+    const tail = ident.slice(underscoreIdx + 1);
+    if (head.length <= 4 || head === prefix) {
+      stripped = tail;
+    }
+  }
+  const prefixed = sanitizeSqlIdentifier(
+    `${requiredPrefix}${stripped}`,
+    `${requiredPrefix}${fallbackSuffix}`
+  );
+  if (prefixed.startsWith(requiredPrefix)) {
+    return prefixed;
+  }
+  return `${requiredPrefix}${fallbackSuffix}`.slice(0, 42).replace(/_+$/g, "");
+}
+
+export function normalizeUiSchemaTables(
+  codeName: string,
+  uiSchema: StudioUISchema,
+  seedRowsByTable?: Record<string, Array<Record<string, unknown>>>
+): {
+  uiSchema: StudioUISchema;
+  seedRowsByTable?: Record<string, Array<Record<string, unknown>>>;
+} {
+  const renameMap = new Map<string, string>();
+  const seenTables = new Set<string>();
+  const normalizedTabs = uiSchema.tabs.map((tab, idx) => {
+    const suffix = sanitizeSqlIdentifier(tab.id || `tbl_${idx + 1}`, `tbl_${idx + 1}`);
+    let cleanTable = ensureTablePrefix(tab.table, codeName, suffix);
+    if (seenTables.has(cleanTable)) {
+      cleanTable = ensureTablePrefix(`${cleanTable}_${idx + 1}`, codeName, `tbl_${idx + 1}`);
+    }
+    seenTables.add(cleanTable);
+    if (tab.table) {
+      renameMap.set(tab.table, cleanTable);
+      renameMap.set(sanitizeSqlIdentifier(tab.table, cleanTable), cleanTable);
+    }
+    return { ...tab, table: cleanTable };
+  });
+
+  const tabTables = normalizedTabs.map((t) => t.table);
+  const primaryTable = tabTables[0] || `${prefixFromCode(codeName)}_items`;
+  const normalizedKpis = uiSchema.kpis.map((kpi) => {
+    const mapped = renameMap.get(kpi.table) || renameMap.get(sanitizeSqlIdentifier(kpi.table, primaryTable));
+    const table = mapped && tabTables.includes(mapped)
+      ? mapped
+      : tabTables.includes(kpi.table)
+      ? kpi.table
+      : primaryTable;
+    return { ...kpi, table };
+  });
+
+  let nextSeedRows = seedRowsByTable;
+  if (seedRowsByTable) {
+    const remappedSeed: Record<string, Array<Record<string, unknown>>> = {};
+    for (const [rawTbl, rows] of Object.entries(seedRowsByTable)) {
+      const targetTbl =
+        renameMap.get(rawTbl) ||
+        renameMap.get(sanitizeSqlIdentifier(rawTbl, primaryTable)) ||
+        ensureTablePrefix(rawTbl, codeName, "items");
+      remappedSeed[targetTbl] = rows;
+    }
+    nextSeedRows = remappedSeed;
+  }
+
+  return {
+    uiSchema: { ...uiSchema, tabs: normalizedTabs, kpis: normalizedKpis },
+    seedRowsByTable: nextSeedRows,
+  };
 }
 
 function sqlTypeForCol(col: StudioColumn): string {
@@ -483,18 +574,22 @@ export function rebuildArtifactsFromUiSchema(
   reviewed = false,
   category = "Operations"
 ): { manifestYaml: string; seedSql: string; workflows: StudioWorkflowSummary[] } {
-  const displayName = uiSchema.display_name.trim() || "Phân hệ Tùy chỉnh";
+  const normalizedInput = normalizeUiSchemaTables(codeName, uiSchema, seedRowsByTable);
+  const effectiveUi = normalizedInput.uiSchema;
+  const effectiveSeed = normalizedInput.seedRowsByTable;
+
+  const displayName = effectiveUi.display_name.trim() || "Phân hệ Tùy chỉnh";
   const safeCategory = category.trim() || "Operations";
   const description =
-    uiSchema.description.trim() ||
+    effectiveUi.description.trim() ||
     `Phân hệ ${displayName} đồng bộ dữ liệu theo chuẩn Proteus OS.`;
   const safeYamlDisplayName = displayName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const prefix = prefixFromCode(codeName);
   const entityType = deriveEntityType(codeName);
 
   const tableCols = new Map<string, StudioColumn[]>();
-  for (const tab of uiSchema.tabs) {
-    const tbl = sanitizeSqlIdentifier(tab.table, `${prefix}_items`);
+  for (const tab of effectiveUi.tabs) {
+    const tbl = ensureTablePrefix(tab.table, codeName, "items");
     const existing = tableCols.get(tbl) ?? [];
     const seen = new Set(existing.map((c) => c.key));
     for (const col of tab.columns) {
@@ -534,7 +629,7 @@ export function rebuildArtifactsFromUiSchema(
     )
     .join("\n");
 
-  const workflows = buildStudioWorkflowsPreview(codeName, displayName, uiSchema);
+  const workflows = buildStudioWorkflowsPreview(codeName, displayName, effectiveUi);
   const workflowsYaml = workflows
     .map((wf) => {
       const safeWfName = wf.name.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -628,9 +723,9 @@ ${ngsiAttributesYaml}
     colLines.push("    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()");
     sqlChunks.push(`CREATE TABLE IF NOT EXISTS ${tbl} (\n${colLines.join(",\n")}\n);`);
 
-    let rows = seedRowsByTable?.[tbl] ?? [];
+    let rows = effectiveSeed?.[tbl] ?? [];
     if (rows.length === 0) {
-      const matchingTab = uiSchema.tabs.find((t) => sanitizeSqlIdentifier(t.table) === tbl);
+      const matchingTab = effectiveUi.tabs.find((t) => ensureTablePrefix(t.table, codeName, "items") === tbl);
       const firstStatus = matchingTab?.statuses[0]?.value || "ACTIVE";
       const sampleRow: Record<string, unknown> = {};
       for (const col of cols) {
@@ -930,8 +1025,13 @@ export function buildDeterministicBlueprint(
     `Phân hệ ${displayName} quản lý danh mục, trạng thái vận hành và luồng phê duyệt tự động.`;
 
   const preset = domainPreset(displayName, cleanDesc, codeName);
-  const uiSchema = overrideUiSchema || preset.uiSchema;
-  const effectiveSeedRows = overrideSeedRows || preset.seedRows;
+  const normalized = normalizeUiSchemaTables(
+    codeName,
+    overrideUiSchema || preset.uiSchema,
+    overrideSeedRows || preset.seedRows
+  );
+  const uiSchema = normalized.uiSchema;
+  const effectiveSeedRows = normalized.seedRowsByTable;
   const { manifestYaml, seedSql, workflows } = rebuildArtifactsFromUiSchema(
     codeName,
     uiSchema,

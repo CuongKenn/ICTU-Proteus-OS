@@ -264,4 +264,61 @@ describe("MarketplaceClient", () => {
       expect(mockDeleteStudioPlugin).toHaveBeenCalledWith("kho-test-module");
     });
   });
+
+  it("normalizes LLM abbreviated table prefixes to §3.2 expected prefix in Studio artifacts", async () => {
+    const { buildDeterministicBlueprint } = await import(
+      "@/components/marketplace/studioBlueprint"
+    );
+    const bp = buildDeterministicBlueprint(
+      "Quản lý Hợp đồng",
+      "Theo dõi hợp đồng và gia hạn",
+      "contract-management-module",
+      undefined,
+      "backend_ai",
+      {
+        display_name: "Quản lý Hợp đồng",
+        description: "Theo dõi hợp đồng",
+        kpis: [{ label: "Tổng hợp đồng", table: "cm_contracts", agg: "count" }],
+        tabs: [
+          {
+            id: "contracts",
+            label: "Hợp đồng",
+            table: "cm_contracts",
+            singular: "Hợp đồng",
+            status_field: "status",
+            statuses: [{ value: "ACTIVE", label: "Hiệu lực", tone: "success" }],
+            columns: [
+              { key: "name", label: "Tên HĐ", type: "text", required: true },
+              { key: "status", label: "Trạng thái", type: "select", required: true },
+            ],
+          },
+          {
+            id: "renewals",
+            label: "Gia hạn",
+            table: "cm_renewals",
+            singular: "Gia hạn",
+            status_field: "status",
+            statuses: [{ value: "PENDING", label: "Chờ", tone: "warning" }],
+            columns: [
+              { key: "name", label: "Đề nghị gia hạn", type: "text", required: true },
+              { key: "status", label: "Trạng thái", type: "select", required: true },
+            ],
+          },
+        ],
+      },
+      "CRM",
+      {
+        cm_contracts: [{ name: "Hợp đồng Mẫu ICTU", status: "ACTIVE" }],
+      }
+    );
+
+    expect(bp.uiSchema.tabs.map((t) => t.table)).toEqual([
+      "contract_contracts",
+      "contract_renewals",
+    ]);
+    expect(bp.uiSchema.kpis[0].table).toBe("contract_contracts");
+    expect(bp.manifestYaml).toContain("contract_contracts");
+    expect(bp.manifestYaml).not.toContain("cm_contracts");
+    expect(bp.seedSql).toContain("Hợp đồng Mẫu ICTU");
+  });
 });

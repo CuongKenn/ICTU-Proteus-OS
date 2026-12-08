@@ -162,9 +162,11 @@ class PluginSynthesizer:
             build_manifest_and_sql_from_ui_schema,
             build_workflows_preview_list,
             choose_domain_blueprint,
+            remap_seed_rows_for_ui_schema,
             sanitize_code_name,
             validate_and_normalize_ui_schema,
         )
+        from app.core.use_cases.manifest_validator import ManifestValidator
 
         fallback = choose_domain_blueprint(prompt)
 
@@ -187,6 +189,7 @@ class PluginSynthesizer:
                 seed_rows=seed_rows,
                 reviewed=False,
             )
+            ManifestValidator().validate_yaml_string(manifest_yaml)
             workflows_preview = build_workflows_preview_list(
                 code_name, display_name, ui_schema
             )
@@ -265,6 +268,7 @@ class PluginSynthesizer:
         }
         Quy tắc:
         - Thiết kế 2 đến 3 tab nghiệp vụ sát thực tế, có cột `name` và `status` ở mỗi bảng.
+        - Tên bảng BẮT BUỘC bắt đầu bằng đoạn đầu tiên của `code_name` + `_` (VD `contract-management-module` -> `contract_contracts`, KHÔNG viết tắt thành `cm_contracts`).
         - type cột chỉ dùng: text | number | date | select | textarea.
         - Mỗi bảng sinh 2-3 dòng `seed_rows` tiếng Việt sát thực tế.
         - Không dùng các tên cột nhạy cảm hoặc từ khóa SQL (`set`, `do`, `update`, `delete`, `lo_`).
@@ -306,7 +310,7 @@ class PluginSynthesizer:
                 description=description,
             )
             raw_seed_rows = parsed.get("seed_rows")
-            seed_rows = raw_seed_rows if isinstance(raw_seed_rows, dict) else None
+            seed_rows = remap_seed_rows_for_ui_schema(raw_seed_rows, raw_ui, norm_ui)
             return _assemble(
                 code_name=code_name,
                 display_name=display_name,
