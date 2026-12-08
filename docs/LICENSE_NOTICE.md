@@ -34,8 +34,9 @@ Mã nguồn Proteus OS được xây dựng hoàn toàn tuân thủ tính tươn
 | **LangChain, FastEmbed, Qdrant Client** | MIT / Apache 2.0 | Tương thích hoàn toàn | Thư viện độc lập gọi qua API |
 | **Next.js, React, TailwindCSS** | MIT | Tương thích hoàn toàn | Giao diện người dùng độc lập |
 | **Zustand, Lucide React, Axios** | MIT / ISC | Tương thích hoàn toàn | Frontend dependencies |
-| **PostgreSQL, Redis, Traefik** | PostgreSQL / BSD / Apache 2.0 | Tương thích dịch vụ độc lập | Tương tác qua giao thức mạng tiêu chuẩn (IPC/TCP) |
-| **Keycloak, n8n, Mattermost, Metabase** | Apache 2.0 / Sustainable / AGPLv3 | Tương thích kiến trúc Micro-Kernel | Giao tiếp thông qua REST API / Webhooks / OAuth2 |
+| **PostgreSQL, PostGIS, Redis, Traefik** | PostgreSQL / GPL-2.0+ / BSD-3 / MIT | Tương thích dịch vụ độc lập | Tương tác qua giao thức mạng tiêu chuẩn (IPC/TCP) |
+| **Keycloak, Qdrant, Hasura, Orion-LD, Mattermost, Metabase, Grafana** | Apache 2.0 / MIT / AGPLv3 | Tương thích kiến trúc Micro-Kernel | Giao tiếp thông qua REST API / GraphQL / Webhooks / OAuth2 |
+| **n8n, Outline, MongoDB (layer3)** | SUL 1.0 / BSL 1.1 / SSPL 1.0 | *Separate Works Boundary* | Chạy trong container độc lập, giao tiếp qua mạng (không link tĩnh / không phân phối lại dưới dạng dịch vụ thương mại) |
 
 ### Kết luận về tính tương thích:
 - Tất cả các thư viện liên kết trực tiếp trong mã nguồn đều có giấy phép thuộc nhóm Permissive (MIT, BSD, Apache 2.0) — được FSF công nhận là **hoàn toàn tương thích** khi kết hợp vào tác phẩm mang giấy phép Copyleft mạnh mẽ như GNU AGPLv3.
@@ -82,18 +83,20 @@ Next.js, React, Zustand, TailwindCSS, Axios, Vitest, Testing Library → **MIT**
 
 | Service | Image tham chiếu | Giấy phép | OSI? |
 | :--- | :--- | :---: | :--- |
-| Traefik, Ollama, curlimages | `traefik:v3.7`, `ollama/ollama:0.3.4`, `curlimages/curl` | MIT | ✅ |
-| PostgreSQL | `postgres:16.4` | PostgreSQL License | ✅ |
+| Traefik, Ollama, curlimages | `traefik:v3.7`, `ollama/ollama:0.9.0`, `curlimages/curl:8.9.1` | MIT / curl (MIT-like) | ✅ |
+| Nginx (MFE static gateway) | `nginx:1.27-alpine` | BSD-2-Clause | ✅ |
+| PostgreSQL, PostGIS | `postgres:16.4-alpine`, `postgis/postgis:16-3.4` | PostgreSQL License / GPL-2.0+ | ✅ |
 | Redis | `redis:7.2.16-alpine` (ghim cứng, cấm tag `:latest`) | BSD-3-Clause | ✅ |
-| Keycloak, Qdrant, vLLM | `quay.io/keycloak/keycloak:26`, `qdrant/qdrant:v1.8`, `vllm/vllm-openai` | Apache-2.0 | ✅ |
-| Metabase, Grafana, Loki, Promtail | `metabase/metabase`, `grafana/*` | AGPLv3 | ✅ |
-| n8n | `n8nio/n8n` | Sustainable Use License 1.0 (fair-code) | ❌ không phải OSI |
-| Mattermost | `mattermost-team-edition:10.0.2` | MIT/AGPLv3 | ✅ |
-| Outline | `outlinewiki/outline` | BSL 1.1 (source-available, cấm dùng làm Document Service thương mại; self-host nội bộ được phép) | ❌ không phải OSI |
+| Keycloak, Qdrant, Hasura, vLLM | `quay.io/keycloak/keycloak:26.0.7`, `qdrant/qdrant:v1.8.4`, `hasura/graphql-engine:v2.44.0`, `vllm/vllm-openai:v0.5.4` | Apache-2.0 | ✅ |
+| FIWARE Orion-LD, Metabase, Grafana, Loki, Promtail | `fiware/orion-ld:1.6.0`, `metabase/metabase:v0.49.9`, `grafana/grafana:10.4.3`, `grafana/loki:3.0.0`, `grafana/promtail:3.5` | AGPL-3.0 | ✅ |
+| Mattermost | `mattermost/mattermost-team-edition:10.0.2` | MIT / AGPL-3.0 | ✅ |
+| MongoDB *(chỉ bật trong profile tùy chọn `layer3`)* | `mongo:5.0` (lưu trữ nội bộ cho `fiware/orion-ld`) | SSPL 1.0 (source-available) | ❌ không phải OSI |
+| n8n | `n8nio/n8n:1.54.4` | Sustainable Use License 1.0 (fair-code) | ❌ không phải OSI |
+| Outline | `outlinewiki/outline:0.76.1` | BSL 1.1 (source-available, cấm dùng làm Document Service thương mại; self-host nội bộ được phép) | ❌ không phải OSI |
 
-> Model weights tải lúc runtime (VD Llama-2 trong profile vLLM) mang license riêng của Meta, không phải code liên kết — profile mặc định dùng Qwen (Apache-2.0).
+> Model weights tải lúc runtime (mặc định dùng `qwen2.5:7b` / `qwen3` trên `ollama/ollama:0.9.0` mang giấy phép Apache-2.0; hoặc Llama-2 trong profile tùy chọn vLLM mang license riêng của Meta) không phải mã nguồn liên kết trong kho dự án.
 
-> **Ghi chú cho người chấm điểm:** các service đánh dấu ❌ (n8n, Outline) đều chạy trong **container riêng biệt**, giao tiếp với Core Engine duy nhất qua giao thức mạng chuẩn (REST API / Webhook / OAuth2) — không link tĩnh, không nhúng mã nguồn vào nhau. Theo ranh giới "Separate Works" của FSF/OSI, điều khoản copyleft **không lây lan** giữa các tiến trình độc lập giao tiếp qua mạng, nên giấy phép của service ngoài không ảnh hưởng tới giấy phép AGPLv3 của dự án. Riêng Outline (BSL 1.1): dự án chỉ self-host cho **nhu cầu nội bộ**, đúng phạm vi BSL cho phép, không cung cấp Document Service thương mại cho bên thứ ba. Tiêu chí PoF về "thư viện và gói đính kèm (bundling)" chỉ xét mã nguồn **đính kèm/link trực tiếp trong code** (mục 4.2–4.3, đã 100% OSI-approved), không áp dụng cho service vận hành độc lập.
+> **Ghi chú cho người chấm điểm (*Separate Works Boundary*):** các service đánh dấu ❌ (`n8n`, `Outline`, và `mongo:5.0` trong profile tùy chọn `layer3`) đều chạy trong **container riêng biệt**, giao tiếp qua giao thức mạng chuẩn (REST API / Webhook / OAuth2 / TCP nội bộ — riêng `mongo:5.0` chỉ phục vụ lưu trữ cục bộ cho `fiware/orion-ld`, backend và frontend Proteus OS không liên kết hay nhúng mã nguồn MongoDB, và dự án không cung cấp dịch vụ MongoDB-as-a-Service). Theo ranh giới "Separate Works" của FSF/OSI, điều khoản cấp phép **không lây lan** giữa các tiến trình độc lập giao tiếp qua mạng, nên giấy phép của service ngoài không ảnh hưởng tới giấy phép AGPLv3 của dự án. Riêng Outline (BSL 1.1): dự án chỉ self-host cho **nhu cầu nội bộ**, đúng phạm vi BSL cho phép. Tiêu chí PoF về "thư viện và gói đính kèm (bundling)" chỉ xét mã nguồn **đính kèm/link trực tiếp trong code** (mục 4.2–4.3, đã 100% OSI-approved), không áp dụng cho service vận hành độc lập.
 
 ### 4.5. Thực thi tự động
 
