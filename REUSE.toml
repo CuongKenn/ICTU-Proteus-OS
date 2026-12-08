@@ -48,6 +48,16 @@ path = [
   "**/.gitignore",
   "**/.gitkeep",
 ]
-precedence = "aggregate"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 CuongKenn & ICTU Team"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = [
+  "core-engine/backend/app/ai/studio_blueprint.py",
+  "core-engine/frontend/src/components/marketplace/studioBlueprint.ts",
+  "core-engine/backend/tests/unit/test_issue_876_proteus_sdk.py",
+]
+precedence = "override"
 SPDX-FileCopyrightText = "2026 CuongKenn & ICTU Team"
 SPDX-License-Identifier = "AGPL-3.0-or-later"

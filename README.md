@@ -124,7 +124,7 @@ Toàn bộ hệ thống **Proteus OS** được module hóa thành **5 phân vù
    * `FIWARE Orion-LD` + `Context Sync Worker` đồng bộ trạng thái thực thể sang Digital Twin với cơ chế **Anti-Sync Loop** (chống bão lặp webhook) và **Dead Letter Queue (DLQ)** (`POST /api/v1/context/outbox/replay-dlq`).
    * `n8n Workflow Engine` điều phối quy trình tự động hóa theo sự kiện từ **Redis Streams** và luồng phê duyệt đa tầng về Mattermost.
 4. **Lưu trữ Dữ liệu & Suy luận AI Nội bộ (Persistence & Local AI):** `PostgreSQL 16 + PostGIS` kích hoạt **`FORCE ROW LEVEL SECURITY`** cho toàn bộ bảng Core & Plugin; `Redis 7` làm Cache & Event Bus (`maxlen=10000`); `Qdrant Vector DB` phục vụ truy xuất ngữ nghĩa RAG; `Ollama 0.9` / `vLLM` suy luận mô hình **Qwen3 / Llama** hoàn toàn tại chỗ.
-5. **Giám sát & Hạ tầng (Observability Stack):** `Prometheus` chủ động pull/scrape metrics (`/metrics`, Outbox lag, DLQ, containers), `Grafana` truy vấn & hiển thị cảnh báo thời gian thực, kết hợp `Grafana Loki` + `Promtail` tập trung log hệ thống.
+5. **Giám sát & Hạ tầng (Observability Stack):** Backend cung cấp endpoint `/metrics` và health probes (theo dõi Outbox lag, DLQ, containers), kết hợp `Grafana` hiển thị dashboard cảnh báo cùng `Grafana Loki` + `Promtail` tập trung log hệ thống.
 
 ---
 
@@ -162,7 +162,7 @@ Dự án thực hiện **chính sách Zero-Bundling** (không nhúng mã nguồn
 | **Formal Guard** | Microsoft `z3-solver` | `MIT` | Kiểm chứng hình thức quy tắc phê duyệt & chuyển trạng thái |
 | **AI & Vector SDK** | LangChain, `qdrant-client`, `fastembed`, `httpx` | `MIT` / `Apache-2.0` / `BSD-3` | Điều phối LLM, embedding nội bộ, Grounded RAG |
 | **Core Frontend** | Next.js `14`, React `18`, TypeScript, TailwindCSS, Zustand | `MIT` / `Apache-2.0` | Launchpad UI, BFF Proxy, Marketplace, MFE Gateway |
-| **Testing & Lint** | `pytest`, `testcontainers`, Vitest, Playwright, `ruff`, `black` | `MIT` / `Apache-2.0` | Kiểm thử tự động Unit, Integration, Contract & E2E |
+| **Testing & Lint** | `pytest`, `testcontainers`, Vitest, Playwright, `ruff` | `MIT` / `Apache-2.0` | Kiểm thử tự động Unit, Integration, Contract & E2E |
 
 ### 5.2. Hạ tầng & Dịch vụ Container Độc lập (*Separate Works Boundary* qua TCP/REST/OAuth2)
 
@@ -176,7 +176,7 @@ Dự án thực hiện **chính sách Zero-Bundling** (không nhúng mã nguồn
 | **Local LLM** | `ollama/ollama:0.9.0` (hoặc `vllm/vllm-openai:v0.5.4`) | `MIT` / `Apache-2.0` | OSI-Approved — Chạy mô hình `qwen3` cục bộ tại máy chủ |
 | **Digital Twin (Lớp 3)** | `fiware/orion-ld:1.6.0`, `hasura/graphql-engine:v2.44.0`, `mongo:5.0` | `AGPL-3.0` / `Apache-2.0` / `SSPL` | Broker chuẩn ETSI NGSI-LD & Realtime GraphQL Subscriptions |
 | **ChatOps & BI** | `mattermost/mattermost-team-edition:10.0.2`, `metabase/metabase:v0.49.9` | `MIT`+`AGPLv3` / `AGPL-3.0` | OSI-Approved — Giao tiếp đội nhóm, ChatOps HITL & Dashboard |
-| **Observability** | `grafana/grafana:10.4.3`, `grafana/loki:3.0.0`, `grafana/promtail:3.5`, `prometheus` | `AGPL-3.0` / `Apache-2.0` | OSI-Approved — Theo dõi metrics, cảnh báo & tập trung log |
+| **Observability** | `grafana/grafana:10.4.3`, `grafana/loki:3.0.0`, `grafana/promtail:3.5` | `AGPL-3.0` | OSI-Approved — Theo dõi metrics, cảnh báo & tập trung log |
 | **Workflow & Wiki** | `n8nio/n8n:1.54.4`, `outlinewiki/outline:0.76.1` | `SUL 1.0` / `BSL 1.1` | Service container riêng giao tiếp qua REST/OIDC; khai báo minh bạch ranh giới *Separate Works* |
 
 ---
@@ -313,8 +313,8 @@ npx playwright test
 
 # 4. Kiểm tra format chuẩn & benchmark Layer 3 Outbox/Context
 cd ../backend
-python -m black --check app/
-python -m isort --check-only app/
+ruff check app/
+ruff format --check app/
 python benchmark_layer3.py
 
 # 5. Diễn tập sao lưu & kiểm chứng phục hồi PostgreSQL + FORCE RLS

@@ -35,7 +35,7 @@ Trước khi code, hãy chắc chắn bạn đã đọc qua toàn bộ hệ th�
 4. Commit code theo **Conventional Commits** (xem §3 bên dưới).
 5. Push branch lên repo đã fork của bạn.
 6. Tạo **Pull Request (PR)** vào nhánh `main` của repo gốc.
-7. **Bắt buộc cập nhật `CHANGELOG.md`** nếu thay đổi của bạn thuộc loại cần ghi nhận (xem bảng trigger tại `AGENTS.md §6`).
+7. **Bắt buộc cập nhật `CHANGELOG.md`** nếu thay đổi của bạn thuộc loại cần ghi nhận (theo chuẩn Keep a Changelog tại `CHANGELOG.md`).
 
 ---
 
@@ -71,7 +71,7 @@ docs(erd): add AI_COMMAND table schema
 ### 4.1. Frontend (Next.js / TypeScript)
 
 - **Linter:** ESLint với config `next/core-web-vitals`. Chạy `npm run lint` trước khi commit.
-- **Formatter:** Prettier. Config được lưu tại `.prettierrc`.
+- **Type Check:** TypeScript strict mode. Chạy `npm run type-check` trước khi commit.
 - **State Management:** Tuyệt đối **không dùng MVVM**. Dùng **Custom Hooks + Zustand** để tách Business Logic khỏi UI.
 - **API Calls:** Không bao giờ gọi trực tiếp từ Browser xuống FastAPI. Mọi request phải đi qua **Next.js API Routes (BFF)**.
 - **Bảo mật:** Không lưu JWT Token, credentials hay bất kỳ thông tin nhạy cảm nào vào Zustand hay localStorage.
@@ -79,9 +79,7 @@ docs(erd): add AI_COMMAND table schema
 
 ### 4.2. Backend (FastAPI / Python)
 
-- **Formatter:** `black` (line length 88). Chạy `black .` trước khi commit.
-- **Import sorter:** `isort`. Chạy `isort .` trước khi commit.
-- **Linter:** `flake8` hoặc `ruff`.
+- **Linter & Formatter:** `ruff` (line length 88, cấu hình tại `core-engine/backend/pyproject.toml`). Chạy `ruff check app/` và `ruff format --check app/` trước khi commit.
 - **Architecture:** Tuân thủ **Hexagonal Architecture** — cấm gọi Database hay thư viện ngoài trực tiếp từ Router. Phải đi qua Use Cases → Adapters.
 - **API Schema:** Mọi Endpoint phải có Pydantic Model cho cả Input và Output (để Swagger tự sinh tài liệu).
 - **Multi-tenancy:** Mọi bảng dữ liệu nghiệp vụ **bắt buộc có cột `tenant_id`**. Logic query phải lấy `tenant_id` từ JWT Token.

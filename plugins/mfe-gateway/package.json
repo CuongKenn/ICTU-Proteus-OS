@@ -1,6 +1,7 @@
 {
   "name": "mfe-gateway",
   "version": "1.0.0",
+  "license": "AGPL-3.0-or-later",
   "description": "",
   "main": "index.js",
   "scripts": {
