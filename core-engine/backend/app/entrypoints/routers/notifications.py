@@ -79,17 +79,23 @@ async def list_notifications(
     unread_only: bool = Query(default=False),
     pending_only: bool = Query(default=False),
     category: str | None = Query(default=None),
+    action_status: str | None = Query(default=None),
     ctx: TenantContext = Depends(get_current_tenant_context),
     repo: SQLAlchemyNotificationRepository = Depends(get_notification_repo),
 ) -> dict[str, Any]:
+    list_kwargs: dict[str, Any] = {
+        "limit": limit,
+        "unread_only": unread_only,
+        "category": category,
+        "pending_only": pending_only,
+    }
+    if action_status:
+        list_kwargs["action_status"] = action_status
     items = await repo.list_for_user(
         ctx.tenant_id,
         ctx.user_id,
         ctx.roles,
-        limit=limit,
-        unread_only=unread_only,
-        category=category,
-        pending_only=pending_only,
+        **list_kwargs,
     )
     unread_count = await repo.count_unread(ctx.tenant_id, ctx.user_id, ctx.roles)
     pending_count = await repo.count_pending_actions(
@@ -113,7 +119,19 @@ async def stream_notifications(
     repo: SQLAlchemyNotificationRepository = Depends(get_notification_repo),
 ):
     effective_roles = list(ctx.roles or [])
-    if not has_admin_role(effective_roles):
+    extra_user_ids: list[uuid.UUID] = [ctx.user_id]
+    resolve_vis = getattr(repo, "_resolve_visibility_context", None)
+    if callable(resolve_vis):
+        try:
+            vis = await resolve_vis(ctx.tenant_id, ctx.user_id, effective_roles)
+            if isinstance(vis, tuple) and len(vis) == 2:
+                if isinstance(vis[0], list):
+                    extra_user_ids = vis[0]
+                if isinstance(vis[1], list):
+                    effective_roles = vis[1]
+        except Exception:
+            pass
+    elif not has_admin_role(effective_roles):
         try:
             resolved = await repo.resolve_effective_roles(
                 ctx.tenant_id, ctx.user_id, effective_roles
@@ -154,7 +172,10 @@ async def stream_notifications(
                         except Exception:
                             parsed = None
                         if isinstance(parsed, dict) and is_notification_visible_to_user(
-                            parsed, ctx.user_id, effective_roles
+                            parsed,
+                            ctx.user_id,
+                            effective_roles,
+                            extra_user_ids=extra_user_ids,
                         ):
                             yield (
                                 "event: notification\n"
@@ -284,6 +305,7 @@ async def act_on_notification(
                 body.decision,
                 approver_roles=ctx.roles,
                 approver_email=ctx.email,
+                reject_reason=body.reason,
             )
         except (N8nAdapterError, ValueError) as exc:
             raise HTTPException(
@@ -302,6 +324,27 @@ async def act_on_notification(
                 detail=detail,
             )
         if outcome == "invalid":
+            fresh_invalid = await repo.get_by_id(ctx.tenant_id, notification_id)
+            if fresh_invalid and fresh_invalid.get("action_status") == "PENDING":
+                from datetime import UTC, datetime
+
+                raw_dl = action_payload.get("approval_deadline")
+                expired_mark = False
+                if isinstance(raw_dl, str) and raw_dl.strip():
+                    try:
+                        dl_dt = datetime.fromisoformat(raw_dl.replace("Z", "+00:00"))
+                        if datetime.now(UTC) > dl_dt:
+                            expired_mark = True
+                    except ValueError:
+                        pass
+                if expired_mark:
+                    exp_upd = await repo.update_action_status(
+                        ctx.tenant_id, notification_id, "EXPIRED", ctx.user_id
+                    )
+                    await repo.commit()
+                    await _publish_notification_best_effort(
+                        request, ctx.tenant_id, exp_upd
+                    )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Lệnh AI không còn ở trạng thái chờ duyệt hoặc đã hết hạn.",
@@ -314,17 +357,25 @@ async def act_on_notification(
         )
         updated = notif
         if new_action_status != "PENDING":
-            updated = (
-                await repo.update_action_status(
-                    ctx.tenant_id,
-                    notification_id,
-                    new_action_status,
-                    ctx.user_id,
+            fresh = await repo.get_by_id(ctx.tenant_id, notification_id)
+            if isinstance(fresh, dict) and fresh.get("action_status") != "PENDING":
+                updated = fresh
+            else:
+                updated = (
+                    await repo.update_action_status(
+                        ctx.tenant_id,
+                        notification_id,
+                        new_action_status,
+                        ctx.user_id,
+                    )
+                    or notif
                 )
-                or notif
-            )
-            await repo.commit()
-            await _publish_notification_best_effort(request, ctx.tenant_id, updated)
+                await repo.commit()
+                await _publish_notification_best_effort(request, ctx.tenant_id, updated)
+        else:
+            fresh = await repo.get_by_id(ctx.tenant_id, notification_id)
+            if isinstance(fresh, dict):
+                updated = fresh
         return {
             "status": outcome,
             "notification": updated,

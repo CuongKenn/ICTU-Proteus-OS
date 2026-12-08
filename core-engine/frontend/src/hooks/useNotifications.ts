@@ -25,27 +25,52 @@ export function useNotifications(enabled: boolean): void {
 
     let es: EventSource | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let lastFocusFetch = 0;
+
+    const stopPollingFallback = () => {
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
 
     const startPollingFallback = () => {
       if (pollTimer !== null) return;
       pollTimer = setInterval(() => {
         void fetchServerNotifications();
-      }, 30_000);
+      }, 12_000);
     };
+
+    const syncOnFocus = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastFocusFetch < 4_000) return;
+      lastFocusFetch = now;
+      void fetchServerNotifications();
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", syncOnFocus);
+      document.addEventListener("visibilitychange", syncOnFocus);
+    }
 
     if (typeof EventSource !== "undefined") {
       try {
         es = new EventSource("/api/notifications/stream");
         es.onopen = () => {
           setStreamConnected(true);
+          stopPollingFallback();
         };
         es.addEventListener("connected", () => {
           setStreamConnected(true);
+          stopPollingFallback();
         });
         es.addEventListener("notification", (evt) => {
           try {
             const parsed = JSON.parse((evt as MessageEvent).data) as ServerNotification;
-            upsertServerNotification(parsed);
+            upsertServerNotification(parsed, { notifyToast: true });
           } catch {
             // ignore malformed SSE event
           }
@@ -64,8 +89,12 @@ export function useNotifications(enabled: boolean): void {
 
     return () => {
       setStreamConnected(false);
+      stopPollingFallback();
       if (es) es.close();
-      if (pollTimer !== null) clearInterval(pollTimer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", syncOnFocus);
+        document.removeEventListener("visibilitychange", syncOnFocus);
+      }
     };
   }, [
     enabled,

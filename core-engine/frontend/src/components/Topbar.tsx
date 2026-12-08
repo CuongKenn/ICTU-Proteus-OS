@@ -23,6 +23,11 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const unreadCount = useNotificationStore((s) => s.unreadCount);
+  const pendingCount = useNotificationStore((s) => s.pendingCount);
+  const fetchServerNotifications = useNotificationStore(
+    (s) => s.fetchServerNotifications
+  );
+  const badgeCount = pendingCount > 0 ? pendingCount : unreadCount;
 
   const handleLogout = async () => {
     try {
@@ -37,6 +42,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
 
   const pageTitle = (() => {
     if (pathname.startsWith("/launchpad")) return "Dashboard";
+    if (pathname.startsWith("/approvals")) return "Trung tâm Phê duyệt";
     if (pathname.startsWith("/digital-twin")) return "Bản sao số (Digital Twin)";
     if (pathname.startsWith("/ai")) return "Proteus AI";
     if (pathname.startsWith("/marketplace")) return "Marketplace";
@@ -86,19 +92,25 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
           <button
             type="button"
             onClick={() => {
-              setShowNotifications((v) => !v);
+              const nextOpen = !showNotifications;
+              setShowNotifications(nextOpen);
               setShowUserMenu(false);
+              if (nextOpen) {
+                void fetchServerNotifications();
+              }
             }}
             className="icon-btn p-2 relative"
             aria-label="Thông báo"
           >
             <Bell className="w-[18px] h-[18px]" />
-            {unreadCount > 0 && (
+            {badgeCount > 0 && (
               <span
                 className="absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[10px] font-semibold text-white rounded-full flex items-center justify-center pointer-events-none tabular-nums"
-                style={{ background: "var(--rose)" }}
+                style={{
+                  background: pendingCount > 0 ? "var(--amber)" : "var(--rose)",
+                }}
               >
-                {unreadCount > 99 ? "99+" : unreadCount}
+                {badgeCount > 99 ? "99+" : badgeCount}
               </span>
             )}
           </button>
@@ -106,7 +118,11 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             <>
               <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)} />
               <div className="absolute right-0 top-full mt-2 z-50">
-                <NotificationPanel onClose={() => setShowNotifications(false)} />
+                <NotificationPanel
+                  onClose={() => setShowNotifications(false)}
+                  currentUserId={(session?.user as { id?: string } | undefined)?.id ?? null}
+                  currentUserEmail={session?.user?.email ?? null}
+                />
               </div>
             </>
           )}

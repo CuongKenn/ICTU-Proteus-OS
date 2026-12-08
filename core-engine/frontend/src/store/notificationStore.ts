@@ -38,6 +38,15 @@ export interface ServerNotification {
   created_at?: string | null;
 }
 
+export interface ResolvedAICommandEvent {
+  commandId: string;
+  status: string;
+  message?: string;
+  reason?: string;
+  actedBy?: string;
+  at: number;
+}
+
 interface NotificationState {
   toasts: ToastMessage[];
   notifications: NotificationItem[];
@@ -46,13 +55,18 @@ interface NotificationState {
   streamConnected: boolean;
   actingIds: Record<string, boolean>;
   unreadCount: number;
+  pendingCount: number;
+  lastResolvedCommand: ResolvedAICommandEvent | null;
   addToast: (type: ToastType, message: any, duration?: number, title?: string) => void;
   removeToast: (id: string) => void;
   markAllAsRead: () => void;
   clearNotifications: () => void;
   setStreamConnected: (connected: boolean) => void;
   fetchServerNotifications: () => Promise<void>;
-  upsertServerNotification: (item: ServerNotification) => void;
+  upsertServerNotification: (
+    item: ServerNotification,
+    opts?: { notifyToast?: boolean }
+  ) => void;
   markServerRead: (id: string) => Promise<void>;
   markAllServerRead: () => Promise<void>;
   actOnNotification: (
@@ -60,6 +74,7 @@ interface NotificationState {
     decision: "approve" | "reject",
     reason?: string
   ) => Promise<boolean>;
+  cancelAiCommand: (notificationId: string, commandId: string) => Promise<boolean>;
 }
 
 function computeTotalUnread(
@@ -72,6 +87,41 @@ function computeTotalUnread(
   );
 }
 
+function computePendingCount(server: ServerNotification[]): number {
+  return server.filter((n) => n.action_status === "PENDING").length;
+}
+
+function extractResolvedEvent(
+  item: ServerNotification
+): ResolvedAICommandEvent | null {
+  const payload = item.action_payload || {};
+  const cmdId =
+    typeof payload.command_id === "string" ? payload.command_id.trim() : "";
+  if (!cmdId) return null;
+
+  const st = String(item.action_status || "").toUpperCase();
+  const isResult = item.category === "AI_RESULT";
+  const isResolvedApproval =
+    item.category === "AI_APPROVAL" &&
+    (st === "APPROVED" || st === "REJECTED" || st === "EXPIRED");
+
+  if (!isResult && !isResolvedApproval) return null;
+
+  return {
+    commandId: cmdId,
+    status: st,
+    message:
+      typeof payload.result_message === "string"
+        ? payload.result_message
+        : item.message,
+    reason:
+      typeof payload.reject_reason === "string" ? payload.reject_reason : undefined,
+    actedBy:
+      typeof payload.acted_by_name === "string" ? payload.acted_by_name : undefined,
+    at: Date.now(),
+  };
+}
+
 export const useNotificationStore = create<NotificationState>((set, get) => ({
   toasts: [],
   notifications: [],
@@ -80,6 +130,8 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   streamConnected: false,
   actingIds: {},
   unreadCount: 0,
+  pendingCount: 0,
+  lastResolvedCommand: null,
 
   addToast: (type, message, duration = 5000, title) => {
     const id =
@@ -136,7 +188,13 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   },
 
   clearNotifications: () =>
-    set({ notifications: [], serverNotifications: [], unreadCount: 0 }),
+    set({
+      notifications: [],
+      serverNotifications: [],
+      unreadCount: 0,
+      pendingCount: 0,
+      lastResolvedCommand: null,
+    }),
 
   setStreamConnected: (connected) => set({ streamConnected: connected }),
 
@@ -144,7 +202,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     if (typeof fetch !== "function") return;
     set({ isLoadingServer: true });
     try {
-      const res = await fetch("/api/proxy/v1/notifications?limit=50", {
+      const res = await fetch("/api/proxy/v1/notifications?limit=100", {
         credentials: "include",
       });
       if (!res || !res.ok) return;
@@ -153,6 +211,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       set((state) => ({
         serverNotifications: items,
         unreadCount: computeTotalUnread(state.notifications, items),
+        pendingCount:
+          typeof data?.pending_count === "number"
+            ? data.pending_count
+            : computePendingCount(items),
       }));
     } catch {
       // Best-effort network fetch
@@ -161,8 +223,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     }
   },
 
-  upsertServerNotification: (item) => {
+  upsertServerNotification: (item, opts) => {
     if (!item?.id) return;
+    const prev = get().serverNotifications.find((n) => n.id === item.id);
+    const resolvedEvt = extractResolvedEvent(item);
+
     set((state) => {
       const exists = state.serverNotifications.some((n) => n.id === item.id);
       const nextServer = exists
@@ -171,8 +236,24 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       return {
         serverNotifications: nextServer,
         unreadCount: computeTotalUnread(state.notifications, nextServer),
+        pendingCount: computePendingCount(nextServer),
+        lastResolvedCommand: resolvedEvt ?? state.lastResolvedCommand,
       };
     });
+
+    if (opts?.notifyToast && !prev) {
+      if (item.action_status === "PENDING") {
+        get().addToast("warning", item.message || item.title, 6000, item.title);
+      } else if (item.category === "AI_RESULT") {
+        const tType: ToastType =
+          item.action_status === "APPROVED"
+            ? "success"
+            : item.action_status === "REJECTED"
+            ? "error"
+            : "info";
+        get().addToast(tType, item.message || item.title, 6000, item.title);
+      }
+    }
   },
 
   markServerRead: async (id) => {
@@ -228,6 +309,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           "error",
           data?.detail || data?.message || "Không thể xử lý yêu cầu phê duyệt."
         );
+        if (res.status === 409) {
+          void get().fetchServerNotifications();
+        }
         return false;
       }
       if (data?.notification) {
@@ -248,6 +332,51 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       set((state) => {
         const next = { ...state.actingIds };
         delete next[id];
+        return { actingIds: next };
+      });
+    }
+  },
+
+  cancelAiCommand: async (notificationId, commandId) => {
+    set((state) => ({
+      actingIds: { ...state.actingIds, [notificationId]: true },
+    }));
+    try {
+      const res = await fetch(`/api/proxy/v1/ai/commands/${commandId}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.cancelled === false) {
+        get().addToast(
+          "error",
+          data?.reason || data?.detail || "Không thể huỷ yêu cầu AI."
+        );
+        void get().fetchServerNotifications();
+        return false;
+      }
+      set((state) => {
+        const nextServer = state.serverNotifications.map((n) =>
+          n.id === notificationId
+            ? { ...n, action_status: "REJECTED", is_read: true }
+            : n
+        );
+        return {
+          serverNotifications: nextServer,
+          unreadCount: computeTotalUnread(state.notifications, nextServer),
+          pendingCount: computePendingCount(nextServer),
+        };
+      });
+      get().addToast("info", "Đã huỷ yêu cầu AI.");
+      return true;
+    } catch (err) {
+      get().addToast("error", extractErrorMessage(err));
+      return false;
+    } finally {
+      set((state) => {
+        const next = { ...state.actingIds };
+        delete next[notificationId];
         return { actingIds: next };
       });
     }
