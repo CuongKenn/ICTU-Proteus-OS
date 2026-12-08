@@ -243,9 +243,7 @@ class LocalLLMProvider(AbstractLLMPort):
         }
         payload = self._build_payload(messages, stream=False, extra=extra)
 
-        logger.info(
-            f"Sending request to LLM at {url} with model {self.model_name}"
-        )
+        logger.info(f"Sending request to LLM at {url} with model {self.model_name}")
 
         async with httpx.AsyncClient(timeout=120.0) as client:
             try:

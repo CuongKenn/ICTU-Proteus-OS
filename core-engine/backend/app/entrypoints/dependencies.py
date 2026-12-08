@@ -618,9 +618,7 @@ def require_permission(permission: str):
 async def get_llm_port() -> AbstractLLMPort | None:
     """Inject LLM Provider qua AbstractLLMPort (hỗ trợ Local LLM & OpenAI API)."""
     provider = (
-        (getattr(settings, "LLM_PROVIDER", "local_llm") or "local_llm")
-        .strip()
-        .lower()
+        (getattr(settings, "LLM_PROVIDER", "local_llm") or "local_llm").strip().lower()
     )
     raw_base_url = (getattr(settings, "LLM_BASE_URL", "") or "").strip()
     raw_model = (getattr(settings, "LLM_MODEL_NAME", "") or "").strip()
@@ -628,9 +626,7 @@ async def get_llm_port() -> AbstractLLMPort | None:
 
     if provider == "openai":
         openai_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
-        api_key = (
-            raw_api_key if raw_api_key and raw_api_key != "dummy" else openai_key
-        )
+        api_key = raw_api_key if raw_api_key and raw_api_key != "dummy" else openai_key
         if not api_key:
             logger.warning(
                 "LLM_PROVIDER=openai nhưng chưa cấu hình OPENAI_API_KEY/LLM_API_KEY, "
