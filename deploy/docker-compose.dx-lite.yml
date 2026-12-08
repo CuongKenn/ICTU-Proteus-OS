@@ -202,6 +202,7 @@ services:
       DX_LITE_MODE: "true"
       DX_LITE_PLUGINS: ${DX_LITE_PLUGINS:-crm-module,it-helpdesk-module}
       LAYER3_ENABLED: "false"
+      PLUGIN_INSTALL_SKIP_SAMPLE_ROWS: ${PLUGIN_INSTALL_SKIP_SAMPLE_ROWS:-true}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
     volumes:

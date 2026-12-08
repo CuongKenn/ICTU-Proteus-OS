@@ -11,6 +11,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { clsx } from "clsx";
 import {
   Activity,
@@ -25,6 +26,7 @@ import {
   Copy,
   Cpu,
   Database,
+  ExternalLink,
   FileText,
   GitFork,
   Layers,
@@ -54,6 +56,7 @@ import {
 } from "@/hooks/useDigitalTwinLive";
 
 type ViewMode = "map" | "grid";
+type CanvasMode = "gps" | "topology";
 type InspectorTab = "overview" | "technical";
 
 const ENTITY_TYPE_LABELS: Record<string, string> = {
@@ -119,6 +122,11 @@ function getEntityDisplayName(entity: DigitalTwinEntity): string {
     p.title,
     p.fullName,
     p.companyName,
+    p.invoiceNumber,
+    p.assetCode,
+    p.roomCode,
+    p.projectCode,
+    p.docCode,
     p.label,
     p.roomName,
     p.code,
@@ -382,6 +390,8 @@ export const DigitalTwinClient: React.FC = () => {
     isLoading,
     isRefreshing,
     isSyncing,
+    lastSyncResult,
+    clearSyncResult,
     error,
     lastUpdatedAt,
     emptyHint,
@@ -391,6 +401,7 @@ export const DigitalTwinClient: React.FC = () => {
   } = useDigitalTwinLive();
 
   const [viewMode, setViewMode] = useState<ViewMode>("map");
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>("gps");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [alertsOnly, setAlertsOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -462,6 +473,14 @@ export const DigitalTwinClient: React.FC = () => {
       setAlertsOnly(false);
     }
   }, [alertCount, alertsOnly]);
+
+  useEffect(() => {
+    if (!lastSyncResult) return;
+    const timer = setTimeout(() => {
+      clearSyncResult();
+    }, 8_000);
+    return () => clearTimeout(timer);
+  }, [clearSyncResult, lastSyncResult]);
 
   const filteredEntities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -594,9 +613,14 @@ export const DigitalTwinClient: React.FC = () => {
     [filteredEntities]
   );
 
-  // Đồ thị Ngữ cảnh Tự động khi thực thể từ Plugin chưa gắn GPS
+  const spatialCount = projectedPins.length;
+  const effectiveCanvasMode: CanvasMode = hasSpatialEntities
+    ? canvasMode
+    : "topology";
+
+  // Đồ thị Ngữ cảnh Toàn bộ (vẽ toàn bộ thực thể theo cụm loại & liên kết)
   const topologyData = useMemo(() => {
-    if (hasSpatialEntities || filteredEntities.length === 0) {
+    if (effectiveCanvasMode !== "topology" || filteredEntities.length === 0) {
       return {
         pins: [] as Array<{
           entity: DigitalTwinEntity;
@@ -722,9 +746,10 @@ export const DigitalTwinClient: React.FC = () => {
     });
 
     return { pins, groups };
-  }, [filteredEntities, hasSpatialEntities]);
+  }, [effectiveCanvasMode, filteredEntities]);
 
-  const canvasPins = hasSpatialEntities ? projectedPins : topologyData.pins;
+  const canvasPins =
+    effectiveCanvasMode === "gps" ? projectedPins : topologyData.pins;
 
   const pinPosById = useMemo(
     () => new Map(canvasPins.map((p) => [p.entity.entity_id, { x: p.x, y: p.y }])),
@@ -1225,6 +1250,52 @@ export const DigitalTwinClient: React.FC = () => {
           </div>
         )}
 
+        {/* Thông báo kết quả đồng bộ từ Plugin */}
+        {lastSyncResult && !error && (
+          <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-semantic-emerald/30 bg-success-light text-xs text-ink animate-scale-in">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-semantic-emerald shrink-0" />
+              <span className="truncate">
+                Đã kiểm tra{" "}
+                <strong className="font-semibold tabular-nums">
+                  {lastSyncResult.plugins_checked}
+                </strong>{" "}
+                plugin · đồng bộ{" "}
+                <strong className="font-semibold tabular-nums">
+                  {lastSyncResult.entities_synced}
+                </strong>{" "}
+                thực thể
+                {lastSyncResult.entities_pruned > 0 && (
+                  <>
+                    {" · đã dọn "}
+                    <strong className="font-semibold tabular-nums">
+                      {lastSyncResult.entities_pruned}
+                    </strong>{" "}
+                    bản ghi cũ
+                  </>
+                )}
+                {lastSyncResult.outbox_processed > 0 && (
+                  <>
+                    {" · xả "}
+                    <strong className="font-semibold tabular-nums">
+                      {lastSyncResult.outbox_processed}
+                    </strong>{" "}
+                    sự kiện outbox
+                  </>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={clearSyncResult}
+              className="icon-btn p-1 shrink-0"
+              aria-label="Đóng thông báo đồng bộ"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Thông báo lỗi hoặc hướng dẫn nạp dữ liệu thật (#925) */}
         {error && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg border border-semantic-amber/30 bg-warning-light text-xs text-ink">
@@ -1285,23 +1356,50 @@ export const DigitalTwinClient: React.FC = () => {
             <div className="card overflow-hidden">
               {/* Thanh công cụ Canvas gọn */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-line bg-paper-subtle/50">
-                <div className="flex items-center gap-2 text-xs text-muted">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted">
                   {hasSpatialEntities ? (
-                    <>
-                      <MapPin className="w-3.5 h-3.5 text-accent" />
-                      <span className="font-medium text-ink">
-                        Bản đồ Không gian
-                      </span>
-                    </>
+                    <div
+                      className="inline-flex rounded-lg p-0.5 bg-paper-white border border-line"
+                      role="tablist"
+                      aria-label="Chế độ bản đồ và đồ thị"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveCanvasMode === "gps"}
+                        onClick={() => setCanvasMode("gps")}
+                        className={clsx(
+                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all tabular-nums",
+                          effectiveCanvasMode === "gps"
+                            ? "bg-accent-solid text-white shadow-sm"
+                            : "text-muted hover:text-ink"
+                        )}
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        Bản đồ GPS ({spatialCount})
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveCanvasMode === "topology"}
+                        onClick={() => setCanvasMode("topology")}
+                        className={clsx(
+                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all tabular-nums",
+                          effectiveCanvasMode === "topology"
+                            ? "bg-accent-solid text-white shadow-sm"
+                            : "text-muted hover:text-ink"
+                        )}
+                      >
+                        <Network className="w-3.5 h-3.5" />
+                        Đồ thị toàn bộ ({filteredEntities.length})
+                      </button>
+                    </div>
                   ) : (
-                    <>
+                    <div className="inline-flex items-center gap-1.5 font-medium text-ink">
                       <Network className="w-3.5 h-3.5 text-accent" />
-                      <span className="font-medium text-ink">
-                        Đồ thị Ngữ cảnh
-                      </span>
-                    </>
+                      <span>Đồ thị toàn bộ ({filteredEntities.length})</span>
+                    </div>
                   )}
-                  <span className="text-dim">•</span>
                   <span className="hidden sm:inline">
                     Di chuột hoặc bấm vào điểm nút để lọc liên kết
                   </span>
@@ -1428,8 +1526,8 @@ export const DigitalTwinClient: React.FC = () => {
                       -SVG_HEIGHT / 2
                     })`}
                   >
-                    {/* Lưới tọa độ WGS84 tinh tế khi có thực thể GPS */}
-                    {hasSpatialEntities && projectedPins.length > 0 && (
+                    {/* Lưới tọa độ WGS84 tinh tế khi ở chế độ Bản đồ GPS */}
+                    {effectiveCanvasMode === "gps" && projectedPins.length > 0 && (
                       <>
                         {lonTicks.map((t) => (
                           <g key={`lon-${t.label}`}>
@@ -1481,8 +1579,8 @@ export const DigitalTwinClient: React.FC = () => {
                       </>
                     )}
 
-                    {/* Khung cụm gọn tiếng Việt ở chế độ Auto Topology */}
-                    {!hasSpatialEntities &&
+                    {/* Khung cụm gọn tiếng Việt ở chế độ Đồ thị toàn bộ */}
+                    {effectiveCanvasMode === "topology" &&
                       topologyData.groups.map((grp) => (
                         <g key={`topo-grp-${grp.type}`}>
                           <rect
@@ -1824,6 +1922,16 @@ export const DigitalTwinClient: React.FC = () => {
             <div className="p-4 max-h-[540px] overflow-y-auto space-y-4">
               {inspectorTab === "overview" ? (
                 <>
+                  {selectedEntity.source_plugin && (
+                    <Link
+                      href={`/plugins/${encodeURIComponent(selectedEntity.source_plugin)}`}
+                      className="w-full btn-accent btn-sm justify-center"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Mở trong phân hệ nghiệp vụ
+                    </Link>
+                  )}
+
                   {/* Thuộc tính chính */}
                   <div className="space-y-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">

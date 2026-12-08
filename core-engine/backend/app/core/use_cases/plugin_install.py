@@ -64,6 +64,19 @@ def _strip_sql_comments(sql: str) -> str:
     return sql
 
 
+_INSERT_TARGET_RE = re.compile(
+    r'^\s*INSERT\s+INTO\s+(?:(?:"?[a-zA-Z0-9_]+"?\.)?"?([a-zA-Z0-9_]+)"?)',
+    re.IGNORECASE,
+)
+
+
+def _extract_insert_target_table(stmt: str) -> str | None:
+    """Trích xuất tên bảng đích từ câu INSERT INTO (bỏ qua comment đầu dòng)."""
+    cleaned = _strip_sql_comments(stmt or "")
+    match = _INSERT_TARGET_RE.match(cleaned)
+    return match.group(1).lower() if match else None
+
+
 def _split_seed_statements_safe(sql: str) -> list[str]:
     """Split seed SQL thành từng statement, tôn trọng $$, quotes, comments.
 
@@ -690,10 +703,28 @@ class PluginInstallUseCase:
                     # khi current_tenant_id contextvar được thiết lập ở background task.
                     # KHÔNG dùng set_config('role', ...) vì 'tenant_admin' chưa có.
 
+                    sample_entity_tables = (
+                        {
+                            ent.table.lower()
+                            for ent in ngsi_entities
+                            if getattr(ent, "table", None)
+                        }
+                        if settings.PLUGIN_INSTALL_SKIP_SAMPLE_ROWS
+                        else set()
+                    )
+
                     # asyncpg không hỗ trợ nhiều statement trong một execute().
                     # Execute từng câu đã validate allowlist.
                     # Dùng SAVEPOINT cho từng câu để lỗi seed không hỏng transaction.
                     for i, stmt in enumerate(statements):
+                        if sample_entity_tables:
+                            target_tbl = _extract_insert_target_table(stmt)
+                            if target_tbl and target_tbl in sample_entity_tables:
+                                logger.info(
+                                    "Skipped sample seed row insert for entity table %s (PLUGIN_INSTALL_SKIP_SAMPLE_ROWS=true)",
+                                    target_tbl,
+                                )
+                                continue
                         sp_name = f"seed_stmt_{i}"
                         if not re.match(r"^[a-zA-Z0-9_]+$", sp_name):
                             raise PluginInstallError("Invalid savepoint name.")

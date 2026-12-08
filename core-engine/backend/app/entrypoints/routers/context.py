@@ -37,6 +37,7 @@ from app.core.domain.entities import TenantContext
 from app.core.domain.geo_utils import parse_ngsi_ld_geoproperty
 from app.core.use_cases.context_auto_sync import (
     FK_ENTITY_TYPE_MAP,
+    get_default_ngsi_registry,
     reconcile_tenant_digital_twin,
 )
 from app.core.use_cases.manifest_validator import _PROHIBITED_NGSI_COLUMNS
@@ -570,6 +571,7 @@ def _serialize_entity_record(
         "entity_id": entity_id,
         "tenant_id": tenant_id,
         "type": entity_type,
+        "source_plugin": get_default_ngsi_registry().get_plugin_code(entity_type),
         "name": display_name,
         "coordinates": coords,
         "longitude": coords[0] if coords else None,
@@ -670,6 +672,7 @@ async def sync_tenant_digital_twin(
         "plugins_checked": stats["plugins_checked"],
         "triggers_ensured": stats["triggers_ensured"],
         "entities_synced": stats["entities_synced"],
+        "entities_pruned": stats.get("entities_pruned", 0),
         "outbox_processed": outbox_processed,
     }
 

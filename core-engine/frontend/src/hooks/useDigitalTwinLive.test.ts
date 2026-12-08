@@ -243,6 +243,7 @@ describe("useDigitalTwinLive (#881)", () => {
               entity_id:
                 "urn:ngsi-ld:Room:11111111-1111-4111-8111-111111111111:room-a1",
               type: "Room",
+              source_plugin: "meeting-module",
               tenant_id: "11111111-1111-4111-8111-111111111111",
               coordinates: null,
               payload: { name: { type: "Property", value: "Phòng Họp Lớn A1" } },
@@ -251,7 +252,14 @@ describe("useDigitalTwinLive (#881)", () => {
         },
       });
     const mockPost = vi.fn().mockResolvedValue({
-      data: { status: "success", entities_synced: 1 },
+      data: {
+        status: "success",
+        plugins_checked: 11,
+        triggers_ensured: 15,
+        entities_synced: 33,
+        entities_pruned: 8,
+        outbox_processed: 2,
+      },
     });
     (api.get as unknown as ReturnType<typeof vi.fn>) = mockGet;
     (api.post as unknown as ReturnType<typeof vi.fn>) = mockPost;
@@ -261,6 +269,7 @@ describe("useDigitalTwinLive (#881)", () => {
       expect(result.current.isLoading).toBe(false);
     });
     expect(result.current.entities).toHaveLength(0);
+    expect(result.current.lastSyncResult).toBeNull();
 
     await act(async () => {
       await result.current.syncFromPlugins();
@@ -269,6 +278,19 @@ describe("useDigitalTwinLive (#881)", () => {
     expect(mockPost).toHaveBeenCalledWith("/v1/context/sync");
     expect(mockGet).toHaveBeenCalledTimes(2);
     expect(result.current.entities).toHaveLength(1);
+    expect(result.current.entities[0].source_plugin).toBe("meeting-module");
     expect(result.current.isSyncing).toBe(false);
+    expect(result.current.lastSyncResult).toMatchObject({
+      plugins_checked: 11,
+      triggers_ensured: 15,
+      entities_synced: 33,
+      entities_pruned: 8,
+      outbox_processed: 2,
+    });
+
+    act(() => {
+      result.current.clearSyncResult();
+    });
+    expect(result.current.lastSyncResult).toBeNull();
   });
 });

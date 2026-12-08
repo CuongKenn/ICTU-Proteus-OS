@@ -29,7 +29,9 @@ from app.core.use_cases.ai_command import AICommandDTO, AICommandUseCase
 from app.core.use_cases.context_auto_sync import (
     ManifestNGSIRegistry,
     backfill_plugin_entities,
+    prune_orphan_entities,
 )
+from app.core.use_cases.plugin_install import _extract_insert_target_table
 from app.entrypoints.dependencies import (
     get_current_tenant_context,
     get_db_transactional,
@@ -53,6 +55,9 @@ def test_manifest_ngsi_registry_loads_official_plugins():
     assert asset_spec is not None and asset_spec.table == "asset_items"
     assert employee_spec is not None and employee_spec.table == "hr_employees"
     assert ticket_spec is not None and ticket_spec.table == "it_tickets"
+    assert registry.get_plugin_code("Employee") == "hr-module"
+    assert registry.get_plugin_code("Room") == "meeting-module"
+    assert registry.get_plugin_code("Asset") == "asset-module"
 
 
 def test_transform_to_ngsi_ld_uses_manifest_relationships_and_strips_pii():
@@ -310,6 +315,7 @@ async def test_post_context_sync_endpoint_returns_reconcile_counts():
                     "plugins_checked": 4,
                     "triggers_ensured": 6,
                     "entities_synced": 12,
+                    "entities_pruned": 8,
                 },
             ),
             patch(
@@ -330,6 +336,7 @@ async def test_post_context_sync_endpoint_returns_reconcile_counts():
                 assert body["plugins_checked"] == 4
                 assert body["triggers_ensured"] == 6
                 assert body["entities_synced"] == 12
+                assert body["entities_pruned"] == 8
                 assert body["outbox_processed"] == 3
     finally:
         app.dependency_overrides.clear()
@@ -394,3 +401,152 @@ async def test_ai_command_core_context_query_reads_digital_twin_without_pii():
     assert result["alerts"] == 0
     assert "Phòng họp C1-202" in result["markdown"]
     assert "salary" not in result["entities"][0]["payload"]
+
+
+@pytest.mark.asyncio
+async def test_prune_orphan_entities_deletes_stale_and_handles_empty_valid_set():
+    """prune_orphan_entities xóa thực thể demo/mồ côi không còn trong plugin."""
+    tid = uuid.uuid4()
+    res_ready = MagicMock()
+    res_ready.scalar.return_value = "context.entity_state"
+    res_sp = MagicMock()
+    res_del = MagicMock()
+    res_del.fetchall.return_value = [("urn:ngsi-ld:Asset:old:gpu-h100",)]
+
+    mock_session = AsyncMock()
+    mock_session.execute.side_effect = [
+        res_sp,  # SAVEPOINT sp_chk_entity_state
+        res_ready,  # to_regclass
+        res_sp,  # RELEASE SAVEPOINT
+        res_sp,  # SAVEPOINT sp_prune_orphans
+        res_del,  # DELETE NOT ANY(:valid_ids)
+        res_sp,  # RELEASE SAVEPOINT
+    ]
+
+    with patch(
+        "app.core.use_cases.context_auto_sync.set_session_tenant",
+        new_callable=AsyncMock,
+    ):
+        pruned = await prune_orphan_entities(
+            mock_session, tid, {"urn:ngsi-ld:Room:ictu:room-1"}
+        )
+
+    assert pruned == 1
+    del_call = mock_session.execute.call_args_list[4]
+    assert "DELETE FROM context.entity_state" in str(del_call.args[0])
+    assert "ANY(:valid_ids)" in str(del_call.args[0])
+
+    # Trường hợp không còn thực thể hợp lệ nào -> xóa toàn bộ theo tenant
+    empty_session = AsyncMock()
+    res_del_all = MagicMock()
+    res_del_all.fetchall.return_value = [("old-1",), ("old-2",)]
+    empty_session.execute.side_effect = [
+        res_sp,
+        res_ready,
+        res_sp,
+        res_sp,
+        res_del_all,
+        res_sp,
+    ]
+    with patch(
+        "app.core.use_cases.context_auto_sync.set_session_tenant",
+        new_callable=AsyncMock,
+    ):
+        pruned_all = await prune_orphan_entities(empty_session, tid, set())
+
+    assert pruned_all == 2
+    del_all_call = empty_session.execute.call_args_list[4]
+    assert "ANY(:valid_ids)" not in str(del_all_call.args[0])
+
+
+@pytest.mark.asyncio
+async def test_extract_insert_target_table_and_clean_install_skips_sample_rows(
+    tmp_path,
+):
+    """PLUGIN_INSTALL_SKIP_SAMPLE_ROWS=True chỉ bỏ qua INSERT mẫu vào bảng entity."""
+    assert (
+        _extract_insert_target_table(
+            "-- comment\nINSERT INTO meeting_rooms (id, name) VALUES ('1', 'A');"
+        )
+        == "meeting_rooms"
+    )
+    assert (
+        _extract_insert_target_table(
+            'INSERT INTO "public"."hr_config" (id) VALUES (1);'
+        )
+        == "hr_config"
+    )
+    assert (
+        _extract_insert_target_table(
+            "CREATE TABLE IF NOT EXISTS meeting_rooms (id UUID);"
+        )
+        is None
+    )
+
+    from app.core.use_cases.plugin_install import PluginInstallUseCase
+
+    plugin_dir = tmp_path / "demo-module"
+    (plugin_dir / "db").mkdir(parents=True)
+    (plugin_dir / "db" / "seed_data.sql").write_text(
+        "CREATE TABLE IF NOT EXISTS demo_config (id UUID PRIMARY KEY);\n"
+        "CREATE TABLE IF NOT EXISTS demo_items (id UUID PRIMARY KEY, name TEXT);\n"
+        "INSERT INTO demo_config (id) VALUES ('11111111-1111-1111-1111-111111111111');\n"
+        "INSERT INTO demo_items (id, name) VALUES ('22222222-2222-2222-2222-222222222222', 'Mẫu');\n",
+        encoding="utf-8",
+    )
+
+    manifest = PluginManifest(
+        name="demo-module",
+        display_name="Demo",
+        version="1.0.0",
+        description="Demo",
+        author="ICTU",
+        license="AGPL-3.0-or-later",
+        compatibility=ManifestCompatibility(proteus_os_min_version="1.0.0"),
+        database={
+            "tables": ["demo_config", "demo_items"],
+            "seed_file": "db/seed_data.sql",
+        },
+        ngsi={
+            "entities": [
+                ManifestNGSIEntity(
+                    table="demo_items",
+                    type="DemoItem",
+                    attributes=[ManifestNGSIAttribute(column="name", target="name")],
+                )
+            ]
+        },
+    )
+
+    mock_session = AsyncMock()
+    res_cols = MagicMock()
+    res_cols.fetchall.return_value = []
+    mock_session.execute.return_value = res_cols
+
+    mock_parser = MagicMock()
+    mock_parser.plugins_dir = tmp_path
+    mock_parser.resolve_plugin_dir.return_value = plugin_dir
+
+    use_case = PluginInstallUseCase(
+        plugin_repo=MagicMock(),
+        manifest_parser=mock_parser,
+        n8n_adapter=MagicMock(),
+        metabase_adapter=MagicMock(),
+        keycloak_adapter=MagicMock(),
+        mattermost_adapter=MagicMock(),
+        event_bus=MagicMock(),
+        session=mock_session,
+    )
+    ctx = TenantContext(
+        tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), roles=["tenant_admin"]
+    )
+
+    with patch(
+        "app.core.use_cases.plugin_install.settings.PLUGIN_INSTALL_SKIP_SAMPLE_ROWS",
+        True,
+    ):
+        await use_case._step_1_database(ctx, "demo-module", manifest)
+
+    executed_sqls = [str(call.args[0]) for call in mock_session.execute.call_args_list]
+    assert any("INSERT INTO demo_config" in s for s in executed_sqls)
+    assert not any("INSERT INTO demo_items" in s for s in executed_sqls)

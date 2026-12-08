@@ -66,11 +66,13 @@ class ManifestNGSIRegistry:
         self._parser = manifest_parser or LocalManifestParser()
         self._by_type: dict[str, ManifestNGSIEntity] = {}
         self._by_table_and_type: dict[tuple[str, str], ManifestNGSIEntity] = {}
+        self._plugin_by_type: dict[str, str] = {}
         self._loaded = False
 
     def _load(self) -> None:
         self._by_type.clear()
         self._by_table_and_type.clear()
+        self._plugin_by_type.clear()
 
         iter_fn = getattr(self._parser, "iter_plugin_dirs", None)
         if not callable(iter_fn):
@@ -108,6 +110,7 @@ class ManifestNGSIRegistry:
                 if not ent_type:
                     continue
                 self._by_type.setdefault(ent_type, ent)
+                self._plugin_by_type.setdefault(ent_type, plugin_path.name)
                 if ent_table:
                     self._by_table_and_type[(ent_table, ent_type)] = ent
 
@@ -117,6 +120,15 @@ class ManifestNGSIRegistry:
         """Nạp lại toàn bộ đặc tả NGSI từ ổ đĩa."""
         self._loaded = False
         self._load()
+
+    def get_plugin_code(self, entity_type: str) -> str | None:
+        """Tìm code_name của plugin sở hữu `entity_type`."""
+        if not self._loaded:
+            self._load()
+        clean_type = (entity_type or "").strip()
+        if not clean_type:
+            return None
+        return self._plugin_by_type.get(clean_type)
 
     def get_spec(
         self, entity_type: str, table: str | None = None
@@ -235,13 +247,16 @@ async def ensure_plugin_outbox_triggers(
     return ensured
 
 
-async def backfill_plugin_entities(
+async def collect_and_sync_plugin_entities(
     session: AsyncSession,
     tenant_id: uuid.UUID | str,
     manifest: PluginManifest,
     max_rows_per_table: int = 500,
-) -> int:
-    """Đồng bộ dữ liệu thật hiện có từ bảng của plugin sang `context.entity_state`."""
+) -> tuple[int, set[str], bool]:
+    """Đồng bộ dữ liệu thật từ bảng plugin sang `context.entity_state`.
+
+    Trả về `(synced_count, valid_ngsi_ids, is_complete)`.
+    """
     from app.workers.context_sync_worker import (
         format_ngsi_ld_entity_id,
         transform_to_ngsi_ld,
@@ -252,10 +267,10 @@ async def backfill_plugin_entities(
         list(getattr(ngsi_obj, "entities", None) or []) if ngsi_obj is not None else []
     )
     if not ngsi_entities:
-        return 0
+        return 0, set(), True
 
     if not await _context_entity_state_ready(session):
-        return 0
+        return 0, set(), False
 
     schema_name = f"tenant_{tenant_id}".replace("-", "_")
     if not _IDENT_RE.match(schema_name):
@@ -265,6 +280,8 @@ async def backfill_plugin_entities(
     await set_session_tenant(session, str(tenant_uuid))
     repo = SQLAlchemyOutboxRepository(session)
     synced = 0
+    valid_ids: set[str] = set()
+    complete = True
 
     for ent in ngsi_entities:
         ent_table = (getattr(ent, "table", "") or "").strip()
@@ -309,12 +326,16 @@ async def backfill_plugin_entities(
                 {"limit": max_rows_per_table},
             )
             rows = rows_res.mappings().all()
+            if len(rows) >= max_rows_per_table:
+                complete = False
+
             for row_map in rows:
                 row_dict = dict(row_map)
                 row_id = row_dict.get("id")
                 if row_id is None:
                     continue
                 ngsi_id = format_ngsi_ld_entity_id(ent_type, tenant_uuid, str(row_id))
+                valid_ids.add(ngsi_id)
                 ngsi_attrs, lon, lat = transform_to_ngsi_ld(
                     row_dict,
                     tenant_id=tenant_uuid,
@@ -333,6 +354,7 @@ async def backfill_plugin_entities(
 
             await session.execute(text(f"RELEASE SAVEPOINT {sp_name}"))
         except Exception as exc:
+            complete = False
             logger.warning(
                 "Backfill Digital Twin thất bại cho %s.%s: %s",
                 schema_name,
@@ -344,7 +366,72 @@ async def backfill_plugin_entities(
             except Exception:
                 pass
 
+    return synced, valid_ids, complete
+
+
+async def backfill_plugin_entities(
+    session: AsyncSession,
+    tenant_id: uuid.UUID | str,
+    manifest: PluginManifest,
+    max_rows_per_table: int = 500,
+) -> int:
+    """Đồng bộ dữ liệu thật hiện có từ bảng của plugin sang `context.entity_state`."""
+    synced, _, _ = await collect_and_sync_plugin_entities(
+        session=session,
+        tenant_id=tenant_id,
+        manifest=manifest,
+        max_rows_per_table=max_rows_per_table,
+    )
     return synced
+
+
+async def prune_orphan_entities(
+    session: AsyncSession,
+    tenant_id: uuid.UUID | str,
+    valid_entity_ids: set[str],
+) -> int:
+    """Xóa các thực thể mồ côi / demo cũ khỏi `context.entity_state` không còn ở Plugin."""
+    if not await _context_entity_state_ready(session):
+        return 0
+
+    tenant_uuid = uuid.UUID(str(tenant_id))
+    await set_session_tenant(session, str(tenant_uuid))
+
+    sp_name = "sp_prune_orphans"
+    try:
+        await session.execute(text(f"SAVEPOINT {sp_name}"))
+        if valid_entity_ids:
+            res = await session.execute(
+                text(
+                    "DELETE FROM context.entity_state "
+                    "WHERE tenant_id = :tenant_id "
+                    "AND NOT (entity_id = ANY(:valid_ids)) "
+                    "RETURNING entity_id;"
+                ),
+                {
+                    "tenant_id": tenant_uuid,
+                    "valid_ids": sorted(valid_entity_ids),
+                },
+            )
+        else:
+            res = await session.execute(
+                text(
+                    "DELETE FROM context.entity_state "
+                    "WHERE tenant_id = :tenant_id "
+                    "RETURNING entity_id;"
+                ),
+                {"tenant_id": tenant_uuid},
+            )
+        deleted_rows = res.fetchall()
+        await session.execute(text(f"RELEASE SAVEPOINT {sp_name}"))
+        return len(deleted_rows)
+    except Exception as exc:
+        logger.warning("Prune orphan Digital Twin entities thất bại: %s", exc)
+        try:
+            await session.execute(text(f"ROLLBACK TO SAVEPOINT {sp_name}"))
+        except Exception:
+            pass
+        return 0
 
 
 async def reconcile_tenant_digital_twin(
@@ -354,13 +441,15 @@ async def reconcile_tenant_digital_twin(
     manifest_parser: AbstractManifestParserPort,
     max_rows_per_table: int = 500,
 ) -> dict[str, int]:
-    """Đối soát toàn bộ plugin ACTIVE của 1 tenant: đảm bảo trigger + backfill dữ liệu thật."""
+    """Đối soát toàn bộ plugin ACTIVE: gắn trigger, sync dữ liệu thật và dọn bản ghi rác."""
     tenant_uuid = uuid.UUID(str(tenant_id))
     plugins, _ = await plugin_repo.list_installed(tenant_id=tenant_uuid)
 
     plugins_checked = 0
     triggers_ensured = 0
     entities_synced = 0
+    all_valid_ids: set[str] = set()
+    all_complete = True
 
     for plugin in plugins:
         code_name = getattr(plugin, "code_name", None)
@@ -369,6 +458,7 @@ async def reconcile_tenant_digital_twin(
         try:
             manifest = manifest_parser.parse(code_name)
         except Exception as exc:
+            all_complete = False
             logger.warning(
                 "Không parse được manifest '%s' khi reconcile Digital Twin: %s",
                 code_name,
@@ -380,17 +470,28 @@ async def reconcile_tenant_digital_twin(
         triggers_ensured += await ensure_plugin_outbox_triggers(
             session, tenant_uuid, manifest
         )
-        entities_synced += await backfill_plugin_entities(
+        synced, valid_ids, is_complete = await collect_and_sync_plugin_entities(
             session,
             tenant_uuid,
             manifest,
             max_rows_per_table=max_rows_per_table,
+        )
+        entities_synced += synced
+        all_valid_ids.update(valid_ids)
+        if not is_complete:
+            all_complete = False
+
+    entities_pruned = 0
+    if all_complete:
+        entities_pruned = await prune_orphan_entities(
+            session, tenant_uuid, all_valid_ids
         )
 
     return {
         "plugins_checked": plugins_checked,
         "triggers_ensured": triggers_ensured,
         "entities_synced": entities_synced,
+        "entities_pruned": entities_pruned,
     }
 
 
@@ -405,6 +506,7 @@ async def reconcile_all_tenants_digital_twin(
         "plugins_checked": 0,
         "triggers_ensured": 0,
         "entities_synced": 0,
+        "entities_pruned": 0,
     }
 
     tenant_ids: list[uuid.UUID] = []
@@ -439,6 +541,7 @@ async def reconcile_all_tenants_digital_twin(
                 totals["plugins_checked"] += stats["plugins_checked"]
                 totals["triggers_ensured"] += stats["triggers_ensured"]
                 totals["entities_synced"] += stats["entities_synced"]
+                totals["entities_pruned"] += stats.get("entities_pruned", 0)
         except Exception as exc:
             logger.warning(
                 "Startup reconcile Digital Twin thất bại cho tenant %s: %s",
