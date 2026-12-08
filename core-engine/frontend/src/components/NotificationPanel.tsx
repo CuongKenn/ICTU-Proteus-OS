@@ -33,6 +33,7 @@ import {
   formatRelativeTimeVi,
   getDeadlineInfo,
   humanizeActionName,
+  isActionableApproval,
   isNotificationExpired,
   isOwnApprovalRequest,
 } from "@/lib/notificationUtils";
@@ -146,15 +147,17 @@ export function NotificationPanel({
 
   const pendingCount = useMemo(
     () =>
-      serverNotifications.filter(
-        (n) => n.action_status === "PENDING" && !isNotificationExpired(n)
+      serverNotifications.filter((n) =>
+        isActionableApproval(n, currentUserId, currentUserEmail)
       ).length,
-    [serverNotifications]
+    [serverNotifications, currentUserId, currentUserEmail]
   );
 
   const filteredServer = useMemo(() => {
     if (tab === "pending") {
-      return serverNotifications.filter((n) => n.action_status === "PENDING");
+      return serverNotifications.filter((n) =>
+        isActionableApproval(n, currentUserId, currentUserEmail)
+      );
     }
     if (tab === "sla") {
       return serverNotifications.filter(
@@ -162,7 +165,7 @@ export function NotificationPanel({
       );
     }
     return serverNotifications;
-  }, [serverNotifications, tab]);
+  }, [serverNotifications, tab, currentUserId, currentUserEmail]);
 
   const showLocal = tab === "all" && notifications.length > 0;
   const hasAny = filteredServer.length > 0 || showLocal;

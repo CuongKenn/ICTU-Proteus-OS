@@ -16,7 +16,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  useNotifications(Boolean(session));
+  const currentUserId =
+    (session?.user as { id?: string } | undefined)?.id ?? null;
+  const currentUserEmail = session?.user?.email ?? null;
+
+  useNotifications(Boolean(session), currentUserId, currentUserEmail);
 
   return (
     <div className="flex h-screen overflow-hidden bg-paper text-ink">

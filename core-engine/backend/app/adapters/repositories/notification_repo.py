@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +18,80 @@ from app.core.domain.permissions import has_admin_role, has_wildcard_permission
 from app.infrastructure.models import NotificationModel
 
 
-def _serialize_notification(model: NotificationModel) -> dict[str, Any]:
+def _is_payload_expired(
+    payload: dict[str, Any] | None,
+    now: datetime | None = None,
+) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    raw_deadline = payload.get("approval_deadline")
+    if not isinstance(raw_deadline, str) or not raw_deadline.strip():
+        return False
+    try:
+        dt = datetime.fromisoformat(raw_deadline.strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        ref = now or datetime.now(UTC)
+        return dt <= ref
+    except ValueError:
+        return False
+
+
+def _is_self_issued_approval(
+    category: str | None,
+    action_type: str | None,
+    payload: dict[str, Any] | None,
+    user_ids: list[uuid.UUID] | tuple[uuid.UUID, ...],
+    user_email: str | None = None,
+) -> bool:
+    if category != "AI_APPROVAL" and action_type != "ai_command_approval":
+        return False
+    if not isinstance(payload, dict):
+        return False
+    uid_strs = {str(u).lower() for u in user_ids if u is not None}
+    issuer_id = payload.get("issued_by_user_id")
+    if isinstance(issuer_id, str) and issuer_id.strip().lower() in uid_strs:
+        return True
+    issuer_email = payload.get("issued_by_email")
+    if (
+        user_email
+        and isinstance(issuer_email, str)
+        and issuer_email.strip().lower() == user_email.strip().lower()
+    ):
+        return True
+    return False
+
+
+def is_actionable_pending_for_user(
+    item: dict[str, Any],
+    user_ids: list[uuid.UUID] | tuple[uuid.UUID, ...],
+    user_email: str | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """Chỉ True khi yêu cầu đang PENDING, chưa quá hạn và không phải tự gửi (4-mắt)."""
+    if str(item.get("action_status") or "").upper() != "PENDING":
+        return False
+    payload = item.get("action_payload")
+    if _is_payload_expired(payload if isinstance(payload, dict) else None, now):
+        return False
+    return not _is_self_issued_approval(
+        item.get("category"),
+        item.get("action_type"),
+        payload if isinstance(payload, dict) else None,
+        user_ids,
+        user_email,
+    )
+
+
+def _serialize_notification(
+    model: NotificationModel,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    payload = model.action_payload or {}
+    expired = model.action_status == "PENDING" and _is_payload_expired(payload, now)
+    effective_status = "EXPIRED" if expired else model.action_status
+    effective_read = True if expired else bool(model.is_read)
     return {
         "id": str(model.id),
         "tenant_id": str(model.tenant_id),
@@ -29,10 +102,10 @@ def _serialize_notification(model: NotificationModel) -> dict[str, Any]:
         "title": model.title,
         "message": model.message,
         "action_type": model.action_type,
-        "action_payload": model.action_payload or {},
-        "action_status": model.action_status,
+        "action_payload": payload,
+        "action_status": effective_status,
         "dedup_key": model.dedup_key,
-        "is_read": bool(model.is_read),
+        "is_read": effective_read,
         "read_at": model.read_at.isoformat() if model.read_at else None,
         "acted_by": str(model.acted_by) if model.acted_by else None,
         "acted_at": model.acted_at.isoformat() if model.acted_at else None,
@@ -245,6 +318,31 @@ class SQLAlchemyNotificationRepository:
 
         return user_ids, clean_roles
 
+    async def _resolve_user_email(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        fallback_email: str | None = None,
+    ) -> str | None:
+        if isinstance(fallback_email, str) and fallback_email.strip():
+            return fallback_email.strip()
+        try:
+            from app.adapters.repositories.user_repo import SQLAlchemyUserRepository
+
+            u_repo = SQLAlchemyUserRepository(session=self.session)
+            db_user = await u_repo.get_by_keycloak_id(user_id)
+            if db_user is None:
+                db_user = await u_repo.get(user_id)
+            if (
+                db_user is not None
+                and str(getattr(db_user, "tenant_id", "")) == str(tenant_id)
+                and getattr(db_user, "email", None)
+            ):
+                return str(db_user.email).strip()
+        except Exception:
+            pass
+        return None
+
     async def resolve_effective_roles(
         self,
         tenant_id: uuid.UUID,
@@ -288,41 +386,78 @@ class SQLAlchemyNotificationRepository:
 
         stmt = stmt.order_by(NotificationModel.created_at.desc()).limit(safe_limit)
         res = await self.session.execute(stmt)
-        return [_serialize_notification(m) for m in res.scalars().all()]
+        now = datetime.now(UTC)
+        items = [_serialize_notification(m, now=now) for m in res.scalars().all()]
+        if pending_only:
+            items = [i for i in items if i.get("action_status") == "PENDING"]
+        return items
 
     async def count_unread(
         self,
         tenant_id: uuid.UUID,
         user_id: uuid.UUID,
         roles: list[str] | None,
+        *,
+        user_email: str | None = None,
     ) -> int:
         user_ids, effective_roles = await self._resolve_visibility_context(
             tenant_id, user_id, roles
         )
-        stmt = select(func.count(NotificationModel.id)).where(
+        effective_email = await self._resolve_user_email(tenant_id, user_id, user_email)
+        stmt = select(NotificationModel).where(
             NotificationModel.tenant_id == tenant_id,
             NotificationModel.is_read.is_(False),
             _visibility_filter(user_ids, effective_roles),
         )
         res = await self.session.execute(stmt)
-        return int(res.scalar() or 0)
+        now = datetime.now(UTC)
+        total = 0
+        for model in res.scalars().all():
+            serialized = _serialize_notification(model, now=now)
+            if serialized.get("is_read"):
+                continue
+            if serialized.get(
+                "action_status"
+            ) == "PENDING" and _is_self_issued_approval(
+                serialized.get("category"),
+                serialized.get("action_type"),
+                serialized.get("action_payload"),
+                user_ids,
+                effective_email,
+            ):
+                continue
+            total += 1
+        return total
 
     async def count_pending_actions(
         self,
         tenant_id: uuid.UUID,
         user_id: uuid.UUID,
         roles: list[str] | None,
+        *,
+        user_email: str | None = None,
     ) -> int:
         user_ids, effective_roles = await self._resolve_visibility_context(
             tenant_id, user_id, roles
         )
-        stmt = select(func.count(NotificationModel.id)).where(
+        effective_email = await self._resolve_user_email(tenant_id, user_id, user_email)
+        stmt = select(NotificationModel).where(
             NotificationModel.tenant_id == tenant_id,
             NotificationModel.action_status == "PENDING",
             _visibility_filter(user_ids, effective_roles),
         )
         res = await self.session.execute(stmt)
-        return int(res.scalar() or 0)
+        now = datetime.now(UTC)
+        return sum(
+            1
+            for model in res.scalars().all()
+            if is_actionable_pending_for_user(
+                _serialize_notification(model, now=now),
+                user_ids,
+                effective_email,
+                now=now,
+            )
+        )
 
     async def get_by_id(
         self,

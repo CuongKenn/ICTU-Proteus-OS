@@ -939,3 +939,121 @@ roles:
         )
     assert "training_internal_manager" not in viewer_roles
     assert not is_notification_visible_to_user(sample_notif, viewer_id, viewer_roles)
+
+
+@pytest.mark.asyncio
+async def test_count_pending_and_unread_exclude_expired_and_self_issued():
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import patch
+
+    from app.adapters.repositories.notification_repo import (
+        SQLAlchemyNotificationRepository,
+        _serialize_notification,
+    )
+
+    tenant_id = uuid.uuid4()
+    kc_uid = uuid.uuid4()
+    db_uid = uuid.uuid4()
+    other_uid = uuid.uuid4()
+    now = datetime.now(UTC)
+    future_dl = (now + timedelta(hours=2)).isoformat()
+    past_dl = (now - timedelta(minutes=10)).isoformat()
+
+    def _row(
+        *,
+        category="AI_APPROVAL",
+        action_type="ai_command_approval",
+        action_status="PENDING",
+        is_read=False,
+        payload=None,
+    ):
+        return SimpleNamespace(
+            id=uuid.uuid4(),
+            tenant_id=tenant_id,
+            user_id=None,
+            target_role="training_internal_manager",
+            category=category,
+            severity="warning",
+            title="Test",
+            message="Msg",
+            action_type=action_type,
+            action_payload=payload or {},
+            action_status=action_status,
+            dedup_key=None,
+            is_read=is_read,
+            read_at=None,
+            acted_by=None,
+            acted_at=None,
+            created_at=now,
+            updated_at=now,
+        )
+
+    expired_row = _row(payload={"approval_deadline": past_dl})
+    own_by_id = _row(
+        payload={"approval_deadline": future_dl, "issued_by_user_id": str(db_uid)}
+    )
+    own_by_email = _row(
+        payload={
+            "approval_deadline": future_dl,
+            "issued_by_email": "ha@ictu.edu.vn",
+        }
+    )
+    actionable_row = _row(
+        payload={
+            "approval_deadline": future_dl,
+            "issued_by_user_id": str(other_uid),
+            "issued_by_email": "other@ictu.edu.vn",
+        }
+    )
+    info_result_row = _row(
+        category="AI_RESULT",
+        action_type=None,
+        action_status="APPROVED",
+        is_read=False,
+        payload={},
+    )
+
+    # 1. Expired PENDING serializes as EXPIRED & is_read=True
+    serialized_exp = _serialize_notification(expired_row, now=now)
+    assert serialized_exp["action_status"] == "EXPIRED"
+    assert serialized_exp["is_read"] is True
+
+    # 2. count_pending_actions & count_unread ignore expired + self-issued
+    rows_pending = [expired_row, own_by_id, own_by_email, actionable_row]
+    rows_unread = [
+        expired_row,
+        own_by_id,
+        own_by_email,
+        actionable_row,
+        info_result_row,
+    ]
+    fake_session = AsyncMock()
+    fake_session.execute.side_effect = [
+        SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows_pending)),
+        SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows_unread)),
+    ]
+    repo = SQLAlchemyNotificationRepository(session=fake_session)
+
+    with (
+        patch.object(
+            repo,
+            "_resolve_visibility_context",
+            new=AsyncMock(
+                return_value=([kc_uid, db_uid], ["training_internal_manager"])
+            ),
+        ),
+        patch.object(
+            repo,
+            "_resolve_user_email",
+            new=AsyncMock(return_value="ha@ictu.edu.vn"),
+        ),
+    ):
+        pending_cnt = await repo.count_pending_actions(
+            tenant_id, kc_uid, ["training_internal_manager"]
+        )
+        unread_cnt = await repo.count_unread(
+            tenant_id, kc_uid, ["training_internal_manager"]
+        )
+
+    assert pending_cnt == 1  # only actionable_row
+    assert unread_cnt == 2  # actionable_row + info_result_row

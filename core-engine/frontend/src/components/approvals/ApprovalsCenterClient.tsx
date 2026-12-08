@@ -32,11 +32,13 @@ import {
   formatRelativeTimeVi,
   getDeadlineInfo,
   humanizeActionName,
+  isActionableApproval,
   isNotificationExpired,
   isOwnApprovalRequest,
+  isOwnPendingRequest,
 } from "@/lib/notificationUtils";
 
-type StatusFilter = "ALL" | "PENDING" | "APPROVED" | "REJECTED" | "SLA";
+type StatusFilter = "ALL" | "PENDING" | "MY_PENDING" | "APPROVED" | "REJECTED" | "SLA";
 
 function StatusBadge({ n }: { n: ServerNotification }) {
   const expired = isNotificationExpired(n);
@@ -115,28 +117,36 @@ export function ApprovalsCenterClient() {
   const [rejectReason, setRejectReason] = useState("");
 
   const stats = useMemo(() => {
-    let pending = 0;
+    let actionablePending = 0;
+    let myPending = 0;
     let approved = 0;
     let rejected = 0;
     let expired = 0;
     for (const item of serverNotifications) {
       if (isNotificationExpired(item)) {
         expired += 1;
-      } else if (item.action_status === "PENDING") {
-        pending += 1;
+      } else if (isActionableApproval(item, currentUserId, currentUserEmail)) {
+        actionablePending += 1;
+      } else if (isOwnPendingRequest(item, currentUserId, currentUserEmail)) {
+        myPending += 1;
       } else if (item.action_status === "APPROVED") {
         approved += 1;
       } else if (item.action_status === "REJECTED") {
         rejected += 1;
       }
     }
-    return { pending, approved, rejected, expired };
-  }, [serverNotifications]);
+    return { actionablePending, myPending, approved, rejected, expired };
+  }, [serverNotifications, currentUserId, currentUserEmail]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return serverNotifications.filter((n) => {
-      if (filter === "PENDING" && n.action_status !== "PENDING") return false;
+      if (filter === "PENDING" && !isActionableApproval(n, currentUserId, currentUserEmail)) {
+        return false;
+      }
+      if (filter === "MY_PENDING" && !isOwnPendingRequest(n, currentUserId, currentUserEmail)) {
+        return false;
+      }
       if (filter === "APPROVED" && n.action_status !== "APPROVED") return false;
       if (filter === "REJECTED" && n.action_status !== "REJECTED") return false;
       if (
@@ -159,7 +169,7 @@ export function ApprovalsCenterClient() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [serverNotifications, filter, search]);
+  }, [serverNotifications, filter, search, currentUserId, currentUserEmail]);
 
   const selectedItem = useMemo(() => {
     if (selectedId) {
@@ -261,12 +271,21 @@ export function ApprovalsCenterClient() {
       {/* Hairline KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
-          <div className="text-xs font-medium text-muted">Đang chờ duyệt</div>
+          <div className="text-xs font-medium text-muted">Cần tôi duyệt</div>
           <div
             className="text-2xl font-bold tabular-nums mt-1"
-            style={{ color: stats.pending > 0 ? "var(--amber)" : "var(--ink)" }}
+            style={{ color: stats.actionablePending > 0 ? "var(--amber)" : "var(--ink)" }}
           >
-            {stats.pending}
+            {stats.actionablePending}
+          </div>
+        </div>
+        <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
+          <div className="text-xs font-medium text-muted">Đề xuất của tôi</div>
+          <div
+            className="text-2xl font-bold tabular-nums mt-1"
+            style={{ color: stats.myPending > 0 ? "var(--accent)" : "var(--dim)" }}
+          >
+            {stats.myPending}
           </div>
         </div>
         <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
@@ -279,18 +298,12 @@ export function ApprovalsCenterClient() {
           </div>
         </div>
         <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
-          <div className="text-xs font-medium text-muted">Đã từ chối / Huỷ</div>
+          <div className="text-xs font-medium text-muted">Từ chối / Quá hạn</div>
           <div
             className="text-2xl font-bold tabular-nums mt-1"
-            style={{ color: "var(--rose)" }}
+            style={{ color: stats.rejected > 0 ? "var(--rose)" : "var(--dim)" }}
           >
-            {stats.rejected}
-          </div>
-        </div>
-        <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
-          <div className="text-xs font-medium text-muted">Quá hạn</div>
-          <div className="text-2xl font-bold tabular-nums text-dim mt-1">
-            {stats.expired}
+            {stats.rejected + stats.expired}
           </div>
         </div>
       </div>
@@ -300,10 +313,11 @@ export function ApprovalsCenterClient() {
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
-              { key: "PENDING", label: `Chờ duyệt (${stats.pending})` },
+              { key: "PENDING", label: `Cần tôi duyệt (${stats.actionablePending})` },
+              { key: "MY_PENDING", label: `Đề xuất của tôi (${stats.myPending})` },
               { key: "ALL", label: `Tất cả (${serverNotifications.length})` },
-              { key: "APPROVED", label: "Đã duyệt" },
-              { key: "REJECTED", label: "Từ chối" },
+              { key: "APPROVED", label: `Đã duyệt (${stats.approved})` },
+              { key: "REJECTED", label: `Từ chối (${stats.rejected})` },
               { key: "SLA", label: "Cảnh báo SLA" },
             ] as { key: StatusFilter; label: string }[]
           ).map((chip) => (
@@ -339,14 +353,27 @@ export function ApprovalsCenterClient() {
         {/* Left Queue */}
         <div className="lg:col-span-5 rounded-2xl border border-line bg-paper-white overflow-hidden">
           {filteredItems.length === 0 ? (
-            <div className="py-14 px-5 text-center text-dim">
-              <ClipboardCheck className="w-9 h-9 mx-auto mb-3 opacity-35" />
+            <div className="py-14 px-5 text-center text-dim space-y-2">
+              <ClipboardCheck className="w-9 h-9 mx-auto mb-2 opacity-35" />
               <p className="text-sm font-medium text-muted">
-                Không có mục nào khớp bộ lọc hiện tại
+                {filter === "PENDING"
+                  ? "Không có yêu cầu nào cần bạn phê duyệt"
+                  : "Không có mục nào khớp bộ lọc hiện tại"}
               </p>
-              <p className="text-xs text-dim mt-1">
-                Thử chuyển sang tab &ldquo;Tất cả&rdquo; hoặc làm mới danh sách.
+              <p className="text-xs text-dim">
+                {filter === "PENDING"
+                  ? "Các đề xuất quá hạn hoặc do chính bạn gửi (nguyên tắc 4-mắt) không tính vào hàng chờ duyệt."
+                  : "Thử chuyển sang tab “Tất cả” hoặc làm mới danh sách."}
               </p>
+              {filter === "PENDING" && stats.myPending > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilter("MY_PENDING")}
+                  className="btn-ghost btn-sm mt-2"
+                >
+                  Xem {stats.myPending} đề xuất của tôi đang chờ duyệt
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-line max-h-[620px] overflow-y-auto">

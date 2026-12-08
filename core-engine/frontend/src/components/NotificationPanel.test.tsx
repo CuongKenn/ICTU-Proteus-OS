@@ -22,6 +22,8 @@ describe("NotificationPanel", () => {
       isLoadingServer: false,
       streamConnected: true,
       actingIds: {},
+      currentUserId: null,
+      currentUserEmail: null,
       unreadCount: 0,
       pendingCount: 0,
       lastResolvedCommand: null,
@@ -235,5 +237,70 @@ describe("NotificationPanel", () => {
         })
       );
     });
+  });
+
+  it("sets pendingCount=0 and unreadCount=0 when items are only expired or self-issued", () => {
+    const store = useNotificationStore.getState();
+    store.setCurrentUser("user-ha", "ha@ictu.edu.vn");
+
+    const futureDeadline = new Date(Date.now() + 3_600_000).toISOString();
+    const pastDeadline = "2020-01-01T00:00:00Z";
+
+    store.upsertServerNotification({
+      id: "self-1",
+      tenant_id: "t-1",
+      category: "AI_APPROVAL",
+      severity: "warning",
+      title: "Self request",
+      message: "Tự gửi",
+      action_type: "ai_command_approval",
+      action_payload: {
+        command_id: "c1",
+        issued_by_email: "ha@ictu.edu.vn",
+        approval_deadline: futureDeadline,
+      },
+      action_status: "PENDING",
+      is_read: false,
+    });
+    store.upsertServerNotification({
+      id: "exp-1",
+      tenant_id: "t-1",
+      category: "AI_APPROVAL",
+      severity: "warning",
+      title: "Expired request",
+      message: "Quá hạn",
+      action_type: "ai_command_approval",
+      action_payload: {
+        command_id: "c2",
+        issued_by_email: "other@ictu.edu.vn",
+        approval_deadline: pastDeadline,
+      },
+      action_status: "PENDING",
+      is_read: false,
+    });
+
+    expect(useNotificationStore.getState().pendingCount).toBe(0);
+    expect(useNotificationStore.getState().unreadCount).toBe(0);
+
+    // One actionable request from another user increments both counts to 1
+    store.upsertServerNotification({
+      id: "act-1",
+      tenant_id: "t-1",
+      category: "AI_APPROVAL",
+      severity: "warning",
+      title: "Actionable request",
+      message: "Cần bạn duyệt",
+      action_type: "ai_command_approval",
+      action_payload: {
+        command_id: "c3",
+        issued_by_email: "staff@ictu.edu.vn",
+        approval_deadline: futureDeadline,
+      },
+      action_status: "PENDING",
+      is_read: false,
+    });
+
+    expect(useNotificationStore.getState().pendingCount).toBe(1);
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
   });
 });
