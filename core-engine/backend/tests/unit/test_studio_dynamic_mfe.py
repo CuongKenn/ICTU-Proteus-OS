@@ -1356,3 +1356,116 @@ database:
     assert res["record"]["quantity"] == 5
     assert "tenant_id =" not in captured_update["sql"]
     assert captured_update["params"]["u_0"] == 5
+
+
+@pytest.mark.asyncio
+async def test_ai_permission_denied_returns_friendly_vietnamese_message(tmp_path):
+    """Thông báo từ chối quyền AI trả tiếng Việt gọn đẹp, không lộ UUID hay action kỹ thuật."""
+    from app.core.domain.entities import AICommandStatus, PluginStatus, TenantContext
+    from app.core.use_cases.ai_chat import AIChatDTO, AIChatUseCase
+    from app.core.use_cases.ai_command import AICommandDTO, AICommandUseCase
+
+    official_dir = tmp_path / "official"
+    runtime_dir = tmp_path / "runtime"
+    official_dir.mkdir()
+    runtime_dir.mkdir()
+    contract_dir = runtime_dir / "contract-management-module"
+    contract_dir.mkdir()
+    (contract_dir / "manifest.yaml").write_text(
+        """
+name: "contract-management-module"
+display_name: "Quản lý Hợp đồng"
+version: "1.0.0"
+description: "Quản lý hợp đồng"
+author: "Proteus AI"
+license: "AGPL-3.0-or-later"
+compatibility:
+  proteus_os_min_version: "1.0.0"
+workflows:
+  - id: "wf_contract_managemen_contracts_read"
+    file: "workflows/contracts_read.json"
+    name: "Đọc hợp đồng"
+    trigger: "webhook"
+  - id: "wf_contract_managemen_contracts_create"
+    file: "workflows/contracts_create.json"
+    name: "Tạo hợp đồng"
+    trigger: "webhook"
+""".strip() + "\n",
+        encoding="utf-8",
+    )
+    parser = LocalManifestParser()
+    parser._plugins_dir = official_dir
+    parser._runtime_plugins_dir = runtime_dir
+
+    tid = uuid.uuid4()
+    uid = uuid.uuid4()
+    plugin_repo = AsyncMock()
+    plugin_repo.list_installed.return_value = ([], 0)
+    plugin_repo.get_tenant_plugin_status_by_code.return_value = PluginStatus.ACTIVE
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["hr:*:read"]
+
+    cmd_uc = AICommandUseCase(
+        plugin_repo=plugin_repo,
+        ai_command_repo=AsyncMock(),
+        dsl_dry_run_repo=AsyncMock(),
+        role_repo=role_repo,
+        mattermost_adapter=AsyncMock(),
+        n8n_adapter=AsyncMock(),
+        manifest_parser=parser,
+        user_repo=AsyncMock(),
+    )
+    ctx = TenantContext(
+        tenant_id=tid, user_id=uid, roles=["hr_manager"], email="user@ictu.edu.vn"
+    )
+
+    # 1. Không có quyền phân hệ -> trả câu thân thiện kèm tên phân hệ
+    llm_read = AsyncMock()
+    llm_read.ainvoke_json = AsyncMock(
+        return_value=SimpleNamespace(
+            content=json.dumps(
+                {
+                    "action": "contract.wf_contract_managemen_contracts_read",
+                    "effect": "read",
+                    "parameters": {"raw_input": "cho a các danh mục hợp đồng hiện có"},
+                }
+            )
+        )
+    )
+    chat_uc = AIChatUseCase(
+        llm_port=llm_read,
+        ai_command_use_case=cmd_uc,
+        plugin_repo=plugin_repo,
+        manifest_parser=parser,
+    )
+    st, msg, _res = await chat_uc.execute(
+        AIChatDTO(
+            session_id=uuid.uuid4(),
+            natural_language_input="cho a các danh mục hợp đồng hiện có",
+        ),
+        ctx,
+    )
+    assert st == AICommandStatus.FAILED
+    assert msg.startswith("🔒")
+    assert "Quản lý Hợp đồng" in msg
+    assert str(uid) not in msg
+    assert "lacks permission" not in msg
+    assert "wf_contract" not in msg
+    assert "Dừng ở bước" not in msg
+
+    # 2. Read-only viewer gọi thao tác write -> giải thích chỉ có quyền xem
+    role_repo.get_user_permissions.return_value = ["contract:*:read"]
+    st2, msg2, _ = await cmd_uc.execute(
+        AICommandDTO(
+            command_id=uuid.uuid4(),
+            dsl_version="1.0",
+            action="contract.wf_contract_managemen_contracts_create",
+            effect="write",
+            parameters={"raw_input": "thêm hợp đồng mới"},
+        ),
+        ctx,
+    )
+    assert st2 == AICommandStatus.FAILED
+    assert "chỉ có quyền xem dữ liệu" in msg2
+    assert "Quản lý Hợp đồng" in msg2
+    assert str(uid) not in msg2

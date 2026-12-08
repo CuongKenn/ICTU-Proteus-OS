@@ -152,9 +152,11 @@ class DSLValidator:
                 )
 
                 if not status or status.value != "ACTIVE":
-                    raise DSLPluginNotActiveError(
+                    err = DSLPluginNotActiveError(
                         f"Plugin {db_plugin_code} is not installed or not ACTIVE."
                     )
+                    err.plugin_code = db_plugin_code  # type: ignore[attr-defined]
+                    raise err
 
         # Rule 2: Permission check (bỏ qua cho core public read actions:
         # docs/dsl-spec.md §3.1 "mọi role" — chỉ khi effect khai báo là read).
@@ -178,9 +180,13 @@ class DSLValidator:
                         f"{plugin_code}.*",
                     ]
                     if not any(rp in perms_str for rp in req_perms):
-                        raise DSLPermissionDeniedError(
+                        err = DSLPermissionDeniedError(
                             f"User {self.user_id} lacks permission {req_perms[0]}"
                         )
+                        err.plugin_code = plugin_code  # type: ignore[attr-defined]
+                        err.is_read_only = False  # type: ignore[attr-defined]
+                        err.action = action  # type: ignore[attr-defined]
+                        raise err
 
         # Rule 4: Parameters JSON Schema
         params = dsl_payload.get("parameters", {})
@@ -241,9 +247,11 @@ class DSLValidator:
             tenant_id=self.tenant_id, plugin_code=db_plugin_code
         )
         if not status or status.value != "ACTIVE":
-            raise DSLPluginNotActiveError(
+            err = DSLPluginNotActiveError(
                 f"Plugin {db_plugin_code} is not installed or not ACTIVE."
             )
+            err.plugin_code = db_plugin_code  # type: ignore[attr-defined]
+            raise err
 
         try:
             manifest = self.manifest_parser.parse(db_plugin_code)
@@ -284,9 +292,13 @@ class DSLValidator:
                     perms_str, db_plugin_code, action_prefix=prefix
                 )
                 if not user_plugin_perms:
-                    raise DSLPermissionDeniedError(
+                    err = DSLPermissionDeniedError(
                         f"User {self.user_id} lacks permission '{prefix}:*'."
                     )
+                    err.plugin_code = db_plugin_code  # type: ignore[attr-defined]
+                    err.is_read_only = False  # type: ignore[attr-defined]
+                    err.action = action  # type: ignore[attr-defined]
+                    raise err
 
         from app.core.use_cases.action_catalog import derive_action_effect
 
@@ -316,10 +328,14 @@ class DSLValidator:
                     for p in user_plugin_perms
                 )
                 if not has_write_perm:
-                    raise DSLPermissionDeniedError(
+                    err = DSLPermissionDeniedError(
                         f"User {self.user_id} chỉ có quyền đọc (read-only), "
                         f"không được kích hoạt workflow ghi '{action}'."
                     )
+                    err.plugin_code = db_plugin_code  # type: ignore[attr-defined]
+                    err.is_read_only = True  # type: ignore[attr-defined]
+                    err.action = action  # type: ignore[attr-defined]
+                    raise err
 
         params = dsl_payload.get("parameters", {})
         if not isinstance(params, dict):

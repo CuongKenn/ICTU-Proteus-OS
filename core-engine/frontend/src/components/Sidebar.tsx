@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { usePlugins } from "@/hooks/usePlugins";
+import { useRBAC } from "@/hooks/useRBAC";
 import { getPluginDisplayName, getPluginVisual } from "@/lib/pluginMeta";
 import { useNotificationStore } from "@/store/notificationStore";
 
@@ -93,10 +94,13 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const { plugins } = usePlugins();
+  const { canAccessPlugin } = useRBAC();
   const pendingCount = useNotificationStore((s) => s.pendingCount);
 
   const activePlugins = (plugins || []).filter(
-    (p) => String(p.status).toUpperCase() === "ACTIVE"
+    (p) =>
+      String(p.status).toUpperCase() === "ACTIVE" &&
+      (typeof canAccessPlugin === "function" ? canAccessPlugin(p) : true)
   );
 
   const renderNavContent = (isCompact: boolean, closeOnNav: boolean) => (

@@ -33,7 +33,12 @@ from app.core.domain.exceptions import (
 )
 from app.core.domain.ports import AbstractChatOpsPort, AbstractWorkflowEnginePort
 from app.core.use_cases.dsl_dry_run import DSLDryRunEngine
-from app.core.use_cases.dsl_validator import DSLValidationError, DSLValidator
+from app.core.use_cases.dsl_validator import (
+    DSLPermissionDeniedError,
+    DSLPluginNotActiveError,
+    DSLValidationError,
+    DSLValidator,
+)
 from app.core.use_cases.hr_ai_bridge import execute_hr_write_action
 from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
 from app.infrastructure.config import settings
@@ -864,6 +869,74 @@ class AICommandUseCase:
         )
         return AICommandStatus.FAILED, msg, exec_res
 
+    def _resolve_friendly_plugin_name(
+        self, plugin_hint: str | None, action: str | None
+    ) -> str | None:
+        """Tra tên hiển thị tiếng Việt thân thiện của plugin từ manifest."""
+        from app.core.use_cases.action_catalog import resolve_plugin_code
+
+        raw_code = str(plugin_hint or "").strip()
+        if not raw_code and isinstance(action, str) and "." in action:
+            raw_code = action.split(".", 1)[0].strip()
+        if not raw_code or raw_code == "core":
+            return None
+        resolved_code = (
+            raw_code
+            if raw_code.endswith("-module")
+            else resolve_plugin_code(raw_code, manifest_parser=self.manifest_parser)
+        )
+        if self.manifest_parser is not None:
+            try:
+                manifest = self.manifest_parser.parse(resolved_code)
+                display = getattr(manifest, "display_name", None)
+                if isinstance(display, str) and display.strip():
+                    return display.strip()
+            except Exception:
+                pass
+        return None
+
+    def _format_validation_error_for_user(
+        self, exc: DSLValidationError, action: str
+    ) -> str:
+        """Chuyển lỗi validation kỹ thuật thành câu trả lời tiếng Việt dễ đọc."""
+        plugin_hint = getattr(exc, "plugin_code", None)
+        display_name = self._resolve_friendly_plugin_name(plugin_hint, action)
+
+        if isinstance(exc, DSLPermissionDeniedError):
+            is_read_only = bool(getattr(exc, "is_read_only", False)) or (
+                "read-only" in str(exc)
+            )
+            if is_read_only:
+                if display_name:
+                    return (
+                        f"Bạn hiện chỉ có quyền xem dữ liệu trên phân hệ **{display_name}**, "
+                        "chưa có quyền thực hiện thao tác thay đổi. "
+                        "Vui lòng liên hệ Quản trị viên để được cấp thêm quyền."
+                    )
+                return (
+                    "Bạn hiện chỉ có quyền xem dữ liệu, chưa có quyền thực hiện thao tác thay đổi này. "
+                    "Vui lòng liên hệ Quản trị viên để được cấp thêm quyền."
+                )
+            if display_name:
+                return (
+                    f"Bạn chưa có quyền truy cập phân hệ **{display_name}**. "
+                    "Vui lòng liên hệ Quản trị viên để được cấp vai trò phù hợp."
+                )
+            return (
+                "Bạn chưa có quyền thực hiện thao tác này. "
+                "Vui lòng liên hệ Quản trị viên tổ chức để được cấp quyền."
+            )
+
+        if isinstance(exc, DSLPluginNotActiveError):
+            if display_name:
+                return (
+                    f"Phân hệ **{display_name}** hiện chưa được cài đặt hoặc đang tạm tắt. "
+                    "Vui lòng kích hoạt trong Marketplace."
+                )
+            return "Phân hệ liên quan hiện chưa được cài đặt hoặc đang tạm tắt."
+
+        return f"Không thể thực hiện yêu cầu: {exc}"
+
     async def execute(
         self, body: AICommandDTO, ctx: TenantContext
     ) -> tuple[AICommandStatus, str, dict | None]:
@@ -911,7 +984,11 @@ class AICommandUseCase:
                 payload={"action": body.action, "error": str(e)},
                 status="failed",
             )
-            return AICommandStatus.FAILED, f"Từ chối thực hiện: {str(e)}", None
+            return (
+                AICommandStatus.FAILED,
+                self._format_validation_error_for_user(e, body.action),
+                None,
+            )
 
         now = datetime.now(UTC)
 
@@ -951,7 +1028,11 @@ class AICommandUseCase:
                 payload={"action": body.action, "error": str(e)},
                 status="failed",
             )
-            return AICommandStatus.FAILED, f"Từ chối thực hiện: {str(e)}", None
+            return (
+                AICommandStatus.FAILED,
+                self._format_validation_error_for_user(e, body.action),
+                None,
+            )
 
         if isinstance(z3_proof, dict) and z3_proof.get("verified") is False:
             return await self._reject_z3_unsat(body, ctx, now, z3_proof)

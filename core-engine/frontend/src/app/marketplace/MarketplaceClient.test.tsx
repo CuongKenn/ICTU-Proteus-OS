@@ -321,4 +321,28 @@ describe("MarketplaceClient", () => {
     expect(bp.manifestYaml).not.toContain("cm_contracts");
     expect(bp.seedSql).toContain("Hợp đồng Mẫu ICTU");
   });
+
+  it("blocks installing or opening unrelated plugins when user lacks matching plugin role/permissions", () => {
+    (useSession as any).mockReturnValue({
+      user: { name: "HR User", roles: ["hr_manager"] },
+      status: "authenticated",
+      isLoading: false,
+      hasRole: (role: string) => role === "hr_manager",
+    });
+    (useRBAC as any).mockReturnValue({
+      hasPermission: (p: string) => p === "plugins:install",
+      canAccessPlugin: (plugin: { codeName?: string; code_name?: string }) =>
+        (plugin.codeName || plugin.code_name) === "hr-module",
+      canManagePlugin: (plugin: { codeName?: string; code_name?: string }) =>
+        (plugin.codeName || plugin.code_name) === "hr-module",
+      isLoading: false,
+    });
+
+    render(<MarketplaceClient />);
+
+    // HR Pro đã cài và thuộc phạm vi -> mở được
+    expect(screen.getByRole("button", { name: "Mở" })).not.toBeDisabled();
+    // CRM Tối giản chưa cài, không thuộc phạm vi -> nút Nhận bị khóa
+    expect(screen.getByRole("button", { name: "Nhận" })).toBeDisabled();
+  });
 });

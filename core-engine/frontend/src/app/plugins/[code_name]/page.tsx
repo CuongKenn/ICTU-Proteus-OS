@@ -4,10 +4,13 @@
 "use client";
 
 import React, { useMemo, useRef, useState, useEffect } from "react";
+import Link from "next/link";
+import { ShieldAlert } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PokaYokeGuideBar } from "@/components/plugins/PokaYokeGuideBar";
 import { SsoEmbed } from "@/components/ui/SsoEmbed";
 import { usePlugins } from "@/hooks/usePlugins";
+import { useRBAC } from "@/hooks/useRBAC";
 
 interface PluginPageProps {
   params: {
@@ -123,6 +126,7 @@ function buildSeamlessMfeSrc(baseUrl: string): string {
 export default function PluginPage({ params }: PluginPageProps) {
   const { code_name } = params;
   const { plugins, isLoading } = usePlugins();
+  const { canAccessPlugin, isLoading: rbacLoading } = useRBAC();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [iframeReady, setIframeReady] = useState(false);
 
@@ -130,6 +134,9 @@ export default function PluginPage({ params }: PluginPageProps) {
     () => plugins.find((p) => p.code_name === code_name),
     [plugins, code_name]
   );
+
+  const hasAccess =
+    !plugin || typeof canAccessPlugin !== "function" || canAccessPlugin(plugin);
 
   const targetUrl = useMemo(() => {
     if (!plugin) {
@@ -182,13 +189,34 @@ export default function PluginPage({ params }: PluginPageProps) {
   return (
     <AppShell>
       <div className="w-full h-[calc(100vh-64px)] flex flex-col">
-        {!isLoading && <PokaYokeGuideBar pluginCode={code_name} />}
-        {isLoading ? (
+        {!isLoading && !rbacLoading && hasAccess && <PokaYokeGuideBar pluginCode={code_name} />}
+        {isLoading || rbacLoading ? (
           <div className="w-full h-full min-h-[420px] flex flex-col items-center justify-center gap-3 bg-paper">
             <div className="w-8 h-8 border-2 border-line-hi border-t-accent rounded-full animate-spin" />
             <p className="text-sm text-muted font-medium">
               Đang tải phân hệ {code_name}…
             </p>
+          </div>
+        ) : !hasAccess ? (
+          <div className="w-full h-full min-h-[420px] flex items-center justify-center p-6 bg-paper">
+            <div className="card max-w-md w-full p-7 text-center flex flex-col items-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-heading font-bold text-ink">
+                  Chưa có quyền truy cập phân hệ
+                </h2>
+                <p className="text-sm text-muted leading-relaxed">
+                  Tài khoản hiện tại chưa được cấp vai trò hoặc quyền sử dụng phân hệ{" "}
+                  <strong className="text-ink">{plugin?.display_name || code_name}</strong>.
+                  Vui lòng liên hệ Quản trị viên tổ chức.
+                </p>
+              </div>
+              <Link href="/launchpad" className="btn-accent px-4 py-2 text-xs">
+                Quay về Dashboard
+              </Link>
+            </div>
           </div>
         ) : isInternalMfe ? (
           <div className="relative flex-1 w-full h-full min-h-0 bg-paper">

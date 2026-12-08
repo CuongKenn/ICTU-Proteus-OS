@@ -27,7 +27,9 @@ from app.adapters.external.local_manifest_parser import (
 )
 from app.adapters.external.n8n_adapter import N8nAdapter, N8nAdapterError
 from app.adapters.repositories.base import AbstractPluginRepository
+from app.adapters.repositories.role_repo import RoleRepository
 from app.core.domain.entities import CredentialInput, PluginStatus, TenantContext
+from app.core.domain.permissions import can_access_plugin, has_admin_role
 from app.core.domain.ports import AbstractLLMPort
 from app.core.use_cases.plugin_credentials import ConfigurePluginCredentialsUseCase
 from app.core.use_cases.plugin_install import PluginInstallUseCase
@@ -50,6 +52,7 @@ from app.entrypoints.dependencies import (
     get_plugin_toggle_use_case,
     get_plugin_uninstall_use_case,
     get_plugin_upgrade_use_case,
+    get_role_repo,
     require_permission,
 )
 from app.entrypoints.schemas.plugin import (
@@ -290,6 +293,35 @@ async def _mark_install_failed_if_stuck(
         logger.exception("[BG_TASK] Không thể đặt FAILED_DIRTY cho %s", plugin_id)
 
 
+async def _ensure_plugin_scope_access(
+    ctx: TenantContext, role_repo: RoleRepository | None, plugin: Any
+) -> None:
+    """Chặn user không phải admin cài/quản lý plugin không liên quan tới vai trò của mình."""
+    if has_admin_role(ctx.roles):
+        return
+    user_perms = (
+        await role_repo.get_user_permissions(ctx.user_id, tenant_id=ctx.tenant_id)
+        if role_repo is not None
+        else []
+    )
+    plugin_roles = list(getattr(plugin, "roles", None) or [])
+    if not plugin_roles and getattr(plugin, "code_name", None):
+        try:
+            manifest = LocalManifestParser().parse(plugin.code_name)
+            plugin_roles = [r.name for r in (getattr(manifest, "roles", None) or [])]
+        except Exception:
+            plugin_roles = []
+    if not can_access_plugin(ctx.roles, user_perms, plugin.code_name, plugin_roles):
+        label = getattr(plugin, "display_name", None) or plugin.code_name
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Bạn chưa có vai trò phù hợp để cài đặt hoặc quản lý phân hệ '{label}'. "
+                "Vui lòng liên hệ Quản trị viên tổ chức."
+            ),
+        )
+
+
 @router.post(
     "/{plugin_id}/install",
     status_code=status.HTTP_202_ACCEPTED,
@@ -301,6 +333,7 @@ async def install_plugin(
     body: InstallPluginRequest = Body(default_factory=InstallPluginRequest),
     ctx: TenantContext = Depends(require_permission("plugins.install")),
     repo: AbstractPluginRepository = Depends(get_plugin_repo_write),
+    role_repo: RoleRepository | None = Depends(get_role_repo),
 ) -> dict[str, Any]:
     """
     Khởi động quá trình cài đặt Plugin (async).
@@ -314,6 +347,7 @@ async def install_plugin(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Plugin không tồn tại.",
         )
+    await _ensure_plugin_scope_access(ctx, role_repo, plugin)
 
     logger.info(
         "Plugin install requested",
@@ -541,6 +575,7 @@ async def uninstall_plugin(
     body: PluginUninstallRequest,
     ctx: TenantContext = Depends(require_permission("plugins.uninstall")),
     repo: AbstractPluginRepository = Depends(get_plugin_repo_write),
+    role_repo: RoleRepository | None = Depends(get_role_repo),
 ) -> dict[str, str]:
     """
     Gỡ cài đặt Plugin. Xóa các Workflow, Dashboard, DB Table liên quan.
@@ -552,6 +587,7 @@ async def uninstall_plugin(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Plugin không tồn tại.",
         )
+    await _ensure_plugin_scope_access(ctx, role_repo, plugin)
 
     if body.confirm_name != plugin.code_name:
         raise HTTPException(
@@ -613,7 +649,12 @@ async def disable_plugin(
     plugin_id: uuid.UUID,
     ctx: TenantContext = Depends(require_permission("plugins.disable")),
     use_case: PluginToggleUseCase = Depends(get_plugin_toggle_use_case),
+    role_repo: RoleRepository | None = Depends(get_role_repo),
 ) -> dict[str, str]:
+    if not has_admin_role(ctx.roles):
+        plugin = await use_case.plugin_repo.get_by_id(plugin_id)
+        if plugin:
+            await _ensure_plugin_scope_access(ctx, role_repo, plugin)
     try:
         await use_case.disable_plugin(context=ctx, plugin_id=plugin_id)
     except PluginToggleError as e:
@@ -634,7 +675,12 @@ async def enable_plugin(
     plugin_id: uuid.UUID,
     ctx: TenantContext = Depends(require_permission("plugins.enable")),
     use_case: PluginToggleUseCase = Depends(get_plugin_toggle_use_case),
+    role_repo: RoleRepository | None = Depends(get_role_repo),
 ) -> dict[str, str]:
+    if not has_admin_role(ctx.roles):
+        plugin = await use_case.plugin_repo.get_by_id(plugin_id)
+        if plugin:
+            await _ensure_plugin_scope_access(ctx, role_repo, plugin)
     try:
         await use_case.enable_plugin(context=ctx, plugin_id=plugin_id)
     except PluginToggleError as e:
@@ -739,12 +785,18 @@ async def upgrade_plugin(
     plugin_id: uuid.UUID,
     ctx: TenantContext = Depends(require_permission("plugins.upgrade")),
     use_case: PluginUpgradeUseCase = Depends(get_plugin_upgrade_use_case),
+    role_repo: RoleRepository | None = Depends(get_role_repo),
 ) -> dict[str, Any]:
     """
     Validate + đánh dấu UPGRADING rồi chạy pipeline nền (202 Accepted).
     Poll tiến trình qua GET /plugins/upgrade/{task_id}/status.
     """
     from app.core.domain.entities import PluginStatus as _PluginStatus
+
+    if not has_admin_role(ctx.roles):
+        target_plugin = await use_case.plugin_repo.get_by_id(plugin_id)
+        if target_plugin:
+            await _ensure_plugin_scope_access(ctx, role_repo, target_plugin)
 
     try:
         plugin, from_version, to_version = await use_case.prepare_upgrade(

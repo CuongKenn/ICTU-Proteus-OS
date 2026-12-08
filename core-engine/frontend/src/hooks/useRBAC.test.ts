@@ -178,4 +178,36 @@ describe("useRBAC Hook", () => {
     expect(result.current.hasPermission("analytics.view")).toBe(true);
     expect(result.current.hasPermission("users:delete")).toBe(false);
   });
+
+  it("enforces per-plugin role/permission access and manage checks", async () => {
+    vi.mocked(useAuthStore).mockReturnValue({
+      user: { id: "7", name: "HR Mgr", roles: ["hr_manager"] },
+      hasRole: (r: string) => r === "hr_manager",
+    } as any);
+
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url === "/v1/users/me/permissions") {
+        return { data: ["plugins:install", "hr:*:write"] } as any;
+      }
+      return { data: [] } as any;
+    });
+
+    const { result } = renderHook(() => useRBAC());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.isAdmin).toBe(false);
+    expect(
+      result.current.canAccessPlugin({ code_name: "hr-module", roles: ["hr_manager"] })
+    ).toBe(true);
+    expect(
+      result.current.canManagePlugin({ code_name: "hr-module", roles: ["hr_manager"] })
+    ).toBe(true);
+    // Dù có plugins:install nhưng không có role/quyền CRM -> bị chặn
+    expect(
+      result.current.canAccessPlugin({ code_name: "crm-module", roles: ["crm_manager"] })
+    ).toBe(false);
+    expect(
+      result.current.canManagePlugin({ code_name: "crm-module", roles: ["crm_manager"] })
+    ).toBe(false);
+  });
 });
