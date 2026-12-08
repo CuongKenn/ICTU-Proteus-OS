@@ -6,6 +6,16 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 
 ## [Unreleased] - Sắp tới
 
+## [v1.3.2] - 2026-12-08
+
+### Added & Changed
+- [poka-yoke/z3] Triển khai **Universal Studio Poka-Yoke & Cross-Plugin Z3 Invariants** (`z3_context_hydrator.py`), tự động nạp ngữ cảnh liên-plugin vào `Z3FormalVerifier` và phủ rào chắn Poka-Yoke thống nhất cho cả các phân hệ mới tạo từ AI Plugin Studio (#1001, #1002).
+- [studio/dynamic-mfe] Hoàn thiện vòng đời **AI Plugin Studio** đầu-cuối: Admin HITL Publish, bộ dựng **Dynamic MFE Renderer** (`plugins/mfe-gateway/src/plugins/DynamicModuleApp.tsx`), tự động đồng bộ Sidebar, sinh workflow n8n đa bước và nối AI Chat catalog (`studio_blueprint.py`, `studio_ai_bridge.py`) (#968, #970, #979, #981).
+- [digital-twin] Tự động đồng bộ NGSI-LD từ `manifest.yaml`, dựng đồ thị topology tự động (`context_auto_sync.py`), hỗ trợ AI truy vấn ngữ cảnh Digital Twin, Focus Mode và dọn thực thể khi gỡ cài đặt plugin (#983, #987, #989).
+- [approvals/sla] Bổ sung **Approvals Center** chuyên biệt (`/approvals`) với logic duyệt 2 chiều realtime, chặn tự duyệt/bản ghi hết hạn, định tuyến thông báo đúng role quản lý & kênh Mattermost từng tenant (`alerts_channel_id` / `notify_channel_id`), cùng engine đo SLA thực tế và chính sách SLA động (#975, #977, #985, #990, #995, #998).
+- [ai/rbac] Hỗ trợ persistent HR AI Bridge (`hr_ai_bridge.py`), cập nhật bản ghi qua AI cho cả module chính thức lẫn Studio, siết phân quyền RBAC theo từng plugin với thông báo từ chối thân thiện, và bổ sung adapter cấu hình `LLM_PROVIDER=openai` tùy chọn bên cạnh Local LLM mặc định (#958, #966, #972, #993, #999).
+- [pof/compliance] Hoàn thiện **100% PoF & REUSE 3.3**: bổ sung [`NOTICE`](./NOTICE), [`SECURITY.md`](./SECURITY.md), [`REUSE.toml`](./REUSE.toml), [`LICENSES/AGPL-3.0-or-later.txt`](./LICENSES/AGPL-3.0-or-later.txt), [`ISSUE_TEMPLATE/config.yml`](./.github/ISSUE_TEMPLATE/config.yml); phủ header SPDX 100% tệp mã/cấu hình (gồm 4 tệp Hasura YAML, `alembic.ini`, `.coveragerc`); gỡ theo dõi tệp `.coverage` và chuẩn hóa toàn bộ URL repo sang `CuongKenn/ICTU-Proteus-OS`.
+
 ## [v1.3.1] - 2026-12-08
 
 ### Added & Changed

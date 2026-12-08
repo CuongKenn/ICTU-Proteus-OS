@@ -4,7 +4,8 @@
 **Tác giả:** CuongKenn & ICTU Team (Trường Đại học Công nghệ Thông tin & Truyền thông - Đại học Thái Nguyên)  
 **Giấy phép bản quyền:** GNU Affero General Public License Version 3 (GNU AGPLv3)  
 **Mã nhận dạng SPDX:** `AGPL-3.0-or-later`  
-**Bản sao toàn văn:** [LICENSE](../LICENSE)
+**Bản sao toàn văn:** [LICENSE](../LICENSE) · [LICENSES/AGPL-3.0-or-later.txt](../LICENSES/AGPL-3.0-or-later.txt)  
+**Thông báo gốc & Khai báo REUSE 3.3:** [NOTICE](../NOTICE) · [REUSE.toml](../REUSE.toml)
 
 ---
 
@@ -69,15 +70,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 | Thư viện | Phiên bản ghim | Giấy phép |
 | :--- | :--- | :--- |
-| fastapi, pydantic, pydantic-settings, sqlalchemy, alembic, python-jose, pyyaml, jsonschema, apscheduler, pytest, pytest-cov, ruff, slowapi, z3-solver, langchain, langsmith | xem `requirements.txt` | MIT |
-| uvicorn, httpx | xem `requirements.txt` | BSD-3-Clause |
-| asyncpg, qdrant-client (+fastembed), testcontainers, pytest-asyncio, structlog | xem `requirements.txt` | Apache-2.0 (structlog: dual Apache/MIT) |
+| fastapi, pydantic, pydantic-settings, sqlalchemy, alembic, python-jose, pyyaml, jsonschema, apscheduler, pytest, pytest-cov, ruff, slowapi, z3-solver, langchain, langsmith, redis (`hiredis`), python-docx | xem `requirements.txt` | MIT |
+| uvicorn, httpx, pypdf | xem `requirements.txt` | BSD-3-Clause |
+| asyncpg, qdrant-client (+fastembed), testcontainers, pytest-asyncio, structlog, python-multipart | xem `requirements.txt` | Apache-2.0 (structlog: dual Apache/MIT) |
 | certifi (transitive qua httpx/requests) | transitive | MPL-2.0 — OSI-approved, FSF công nhận tương thích GPL/AGPL |
 | fastembed 0.2.7 (qua `qdrant-client[fastembed]`) | 0.2.7 | Apache-2.0 — đã xác minh file `LICENSE` upstream (metadata PyPI thiếu classifier OSI, không phải lỗi license thật) |
 
-### 4.3. Frontend — link trực tiếp (100% OSI-approved)
+### 4.3. Frontend & MFE Gateway — link trực tiếp (100% OSI-approved)
 
-Next.js, React, Zustand, TailwindCSS, Axios, Vitest, Testing Library → **MIT**; next-auth, lucide-react → **ISC**; TypeScript → **Apache-2.0**.
+- **Core Frontend (`core-engine/frontend`):** Next.js, React, Zustand, TailwindCSS, Axios, clsx, Vitest, Testing Library → **MIT**; next-auth, lucide-react → **ISC**; TypeScript → **Apache-2.0**.
+- **MFE Gateway (`plugins/mfe-gateway`):** React, Vite, `@vitejs/plugin-react` → **MIT**; TypeScript → **Apache-2.0**.
 
 ### 4.4. Service ngoài — container riêng (copyleft không lây lan, nhưng phải khai báo trung thực)
 
@@ -94,7 +96,7 @@ Next.js, React, Zustand, TailwindCSS, Axios, Vitest, Testing Library → **MIT**
 | n8n | `n8nio/n8n:1.54.4` | Sustainable Use License 1.0 (fair-code) | ❌ không phải OSI |
 | Outline | `outlinewiki/outline:0.76.1` | BSL 1.1 (source-available, cấm dùng làm Document Service thương mại; self-host nội bộ được phép) | ❌ không phải OSI |
 
-> Model weights tải lúc runtime (mặc định dùng `qwen2.5:7b` / `qwen3` trên `ollama/ollama:0.9.0` mang giấy phép Apache-2.0; hoặc Llama-2 trong profile tùy chọn vLLM mang license riêng của Meta) không phải mã nguồn liên kết trong kho dự án.
+> Model weights tải lúc runtime (mặc định dùng `qwen2.5:7b` / `qwen3` trên `ollama/ollama:0.9.0` mang giấy phép Apache-2.0; hoặc Llama-2 trong profile tùy chọn vLLM mang license riêng của Meta) không phải mã nguồn liên kết trong kho dự án. Tùy chọn `LLM_PROVIDER=openai` trong `deploy/.env.example` chỉ là adapter cấu hình endpoint OpenAI-compatible qua thư viện `httpx` (BSD-3-Clause), không nhúng bất kỳ SDK độc quyền nào vào mã nguồn.
 
 > **Ghi chú cho người chấm điểm (*Separate Works Boundary*):** các service đánh dấu ❌ (`n8n`, `Outline`, và `mongo:5.0` trong profile tùy chọn `layer3`) đều chạy trong **container riêng biệt**, giao tiếp qua giao thức mạng chuẩn (REST API / Webhook / OAuth2 / TCP nội bộ — riêng `mongo:5.0` chỉ phục vụ lưu trữ cục bộ cho `fiware/orion-ld`, backend và frontend Proteus OS không liên kết hay nhúng mã nguồn MongoDB, và dự án không cung cấp dịch vụ MongoDB-as-a-Service). Theo ranh giới "Separate Works" của FSF/OSI, điều khoản cấp phép **không lây lan** giữa các tiến trình độc lập giao tiếp qua mạng, nên giấy phép của service ngoài không ảnh hưởng tới giấy phép AGPLv3 của dự án. Riêng Outline (BSL 1.1): dự án chỉ self-host cho **nhu cầu nội bộ**, đúng phạm vi BSL cho phép. Tiêu chí PoF về "thư viện và gói đính kèm (bundling)" chỉ xét mã nguồn **đính kèm/link trực tiếp trong code** (mục 4.2–4.3, đã 100% OSI-approved), không áp dụng cho service vận hành độc lập.
 

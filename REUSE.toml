@@ -1,0 +1,53 @@
+version = 1
+SPDX-PackageName = "Proteus OS (ICTU.Proteus)"
+SPDX-PackageSupplier = "CuongKenn & ICTU Team <https://github.com/CuongKenn/ICTU-Proteus-OS>"
+SPDX-PackageDownloadLocation = "https://github.com/CuongKenn/ICTU-Proteus-OS"
+
+[[annotations]]
+path = [
+  "LICENSE",
+  "LICENSES/**",
+  "NOTICE",
+  "REUSE.toml",
+  "README.md",
+  "BUILDING.md",
+  "CHANGELOG.md",
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+  "SECURITY.md",
+  "docs/**",
+  "core-engine/backend/requirements.txt",
+  "core-engine/backend/migrations/README",
+  "core-engine/backend/migrations/script.py.mako",
+  "core-engine/backend/benchmark_results*.json",
+  "core-engine/frontend/package.json",
+  "core-engine/frontend/package-lock.json",
+  "core-engine/frontend/.eslintrc.json",
+  "core-engine/frontend/tsconfig.json",
+  "core-engine/frontend/.env.local.example",
+  "core-engine/frontend/public/**",
+  "core-engine/.dockerignore",
+  "deploy/.env.example",
+  "deploy/keycloak/realm-import.json",
+  "deploy/keycloak/realm-import.prod.json",
+  "deploy/keycloak/theme/**/resources/img/**",
+  "deploy/grafana/**",
+  "deploy/n8n/**",
+  "deploy/traefik/dynamic/.gitkeep",
+  "plugins/**/package.json",
+  "plugins/**/package-lock.json",
+  "plugins/**/tsconfig.json",
+  "plugins/**/README.md",
+  "plugins/**/workflows/*.json",
+  "plugins/**/dashboards/*.json",
+  "scripts/icons_cache.json",
+  "sdk/**/README.md",
+  "landing-page/**",
+  ".agents/**",
+  ".github/**",
+  "**/.gitignore",
+  "**/.gitkeep",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 CuongKenn & ICTU Team"
+SPDX-License-Identifier = "AGPL-3.0-or-later"

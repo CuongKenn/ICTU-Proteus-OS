@@ -208,6 +208,10 @@ ICTU-Proteus-OS/
 ├── CHANGELOG.md                 # Lịch sử phiên bản theo chuẩn Keep a Changelog
 ├── CONTRIBUTING.md              # Quy trình đóng góp, Conventional Commits & SPDX header
 ├── CODE_OF_CONDUCT.md           # Bộ quy tắc ứng xử cộng đồng nguồn mở
+├── SECURITY.md                  # Chính sách báo cáo lỗ hổng bảo mật riêng tư
+├── NOTICE                       # Thông báo mục đích cấp phép, Zero-Bundling & Separate Works
+├── REUSE.toml                   # Khai báo bản quyền & giấy phép chuẩn REUSE 3.3
+├── LICENSES/                    # Toàn văn giấy phép chuẩn SPDX (AGPL-3.0-or-later.txt)
 └── LICENSE                      # Toàn văn giấy phép GNU Affero General Public License v3 (GNU AGPLv3)
 ```
 
@@ -345,9 +349,9 @@ Toàn bộ tài liệu phân tích, thiết kế và vận hành được lưu t
 
 ### Quy chuẩn Đóng góp
 Dự án hoan nghênh mọi đóng góp từ cộng đồng nguồn mở:
-1. Tham khảo quy trình chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md) và [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
+1. Tham khảo quy trình chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md), [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) và chính sách bảo mật tại [SECURITY.md](./SECURITY.md).
 2. Tuân thủ chuẩn **Conventional Commits** (ví dụ: `feat(sla): ...`, `fix(plugins): ...`, `docs(readme): ...`).
-3. Mọi tệp mã nguồn mới đều gắn tiêu đề bản quyền SPDX:
+3. Mọi tệp mã nguồn mới đều gắn tiêu đề bản quyền SPDX (hoặc khai báo trong [REUSE.toml](./REUSE.toml)):
    ```python
    # Copyright (c) 2026 CuongKenn & ICTU Team
    # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -363,4 +367,4 @@ Dự án hoan nghênh mọi đóng góp từ cộng đồng nguồn mở:
 
 ### Bản quyền & Giấy phép
 * **Proteus OS** được phát hành chính thức dưới giấy phép mã nguồn mở **GNU Affero General Public License Version 3 (`AGPL-3.0-or-later`)**, được **Open Source Initiative (OSI)** công nhận.
-* Toàn văn giấy phép xem tại [`LICENSE`](./LICENSE); giải trình mục đích sử dụng và ma trận tương thích giấy phép xem tại [`docs/LICENSE_NOTICE.md`](./docs/LICENSE_NOTICE.md).
+* Toàn văn giấy phép xem tại [`LICENSE`](./LICENSE) và [`LICENSES/AGPL-3.0-or-later.txt`](./LICENSES/AGPL-3.0-or-later.txt); thông báo mục đích cấp phép và ranh giới dịch vụ xem tại [`NOTICE`](./NOTICE), [`REUSE.toml`](./REUSE.toml) và [`docs/LICENSE_NOTICE.md`](./docs/LICENSE_NOTICE.md).

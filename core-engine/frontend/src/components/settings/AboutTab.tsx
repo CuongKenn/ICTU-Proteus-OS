@@ -69,7 +69,7 @@ export const AboutTab = () => {
           </div>
         </div>
         <a
-          href="https://github.com/CuongKenn/ICTU_Proteus-os"
+          href="https://github.com/CuongKenn/ICTU-Proteus-OS"
           target="_blank"
           rel="noreferrer"
           className="btn-ghost btn-sm shrink-0"

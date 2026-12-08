@@ -1,0 +1,11 @@
+# Copyright (c) 2026 CuongKenn & ICTU Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+blank_issues_enabled: false
+contact_links:
+  - name: Báo cáo lỗ hổng bảo mật (Security Advisory)
+    url: https://github.com/CuongKenn/ICTU-Proteus-OS/security/advisories/new
+    about: Vui lòng báo cáo lỗ hổng bảo mật riêng tư, không tạo Issue công khai.
+  - name: Tài liệu Cài đặt & Kiến trúc (README / BUILDING)
+    url: https://github.com/CuongKenn/ICTU-Proteus-OS#readme
+    about: Tham khảo hướng dẫn cài đặt từ mã nguồn, kiến trúc và kịch bản demo trước khi mở Issue.

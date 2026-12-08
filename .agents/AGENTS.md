@@ -101,7 +101,7 @@ Trước khi bắt đầu triển khai (implement) bất kỳ issue nào, AI Age
 
 ### Bước 1: Đọc Issue và Xác định Priority
 
-Dùng `gh issue view <number> --repo CuongKenn/ICTU_Proteus-os` để đọc nội dung đầy đủ của issue, kiểm tra:
+Dùng `gh issue view <number> --repo CuongKenn/ICTU-Proteus-OS` để đọc nội dung đầy đủ của issue, kiểm tra:
 - **Label Milestone** (`M1` → `M6`): Issue thuộc Milestone nào? Milestone thấp hơn phải hoàn thành trước.
 - **Label Priority** (`P0-critical`, `P1-high`, `P2-medium`): Ưu tiên cao hơn phải giải quyết trước.
 - **Trạng thái** (open/closed): Không implement issue đã closed.
@@ -115,7 +115,7 @@ Dùng `gh issue view <number> --repo CuongKenn/ICTU_Proteus-os` để đọc n�
 ```
 
 Thì Agent phải:
-1. Dùng `gh issue view <X> --repo CuongKenn/ICTU_Proteus-os` để kiểm tra trạng thái issue phụ thuộc.
+1. Dùng `gh issue view <X> --repo CuongKenn/ICTU-Proteus-OS` để kiểm tra trạng thái issue phụ thuộc.
 2. **Nếu issue phụ thuộc vẫn còn OPEN** → **DỪNG LẠI**, KHÔNG triển khai issue hiện tại. Báo cáo lại với người dùng rằng issue này đang bị block bởi #X, #Y.
 3. **Chỉ tiếp tục** khi TẤT CẢ các issue phụ thuộc đều đã CLOSED (đã được merge).
 

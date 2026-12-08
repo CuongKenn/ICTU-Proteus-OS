@@ -15,7 +15,7 @@ info:
   version: 1.3.0
   contact:
     name: ICTU Proteus OS Team
-    url: https://github.com/CuongKenn/ICTU_Proteus-os
+    url: https://github.com/CuongKenn/ICTU-Proteus-OS
   license:
     name: GNU AGPLv3
     url: https://www.gnu.org/licenses/agpl-3.0.html
@@ -394,7 +394,7 @@ components:
         manifest_url:
           type: string
           format: uri
-          example: "https://raw.githubusercontent.com/CuongKenn/ICTU_Proteus-os/main/plugins/hr-module/manifest.yaml"
+          example: "https://raw.githubusercontent.com/CuongKenn/ICTU-Proteus-OS/main/plugins/hr-module/manifest.yaml"
           description: "URL dẫn tới file manifest.yaml của Plugin"
         config_override:
           type: object

@@ -13,7 +13,7 @@ author: "ICTU Team"
 license: "AGPL-3.0-or-later"
 icon_url: "/plugins/template-module/icon.png"
 is_official: false
-homepage_url: "https://github.com/CuongKenn/ICTU_Proteus-os"
+homepage_url: "https://github.com/CuongKenn/ICTU-Proteus-OS"
 category: "Utilities"
 tags:
   - "template"

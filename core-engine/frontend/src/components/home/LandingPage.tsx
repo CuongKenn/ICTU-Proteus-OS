@@ -157,7 +157,7 @@ export function LandingPage() {
                   {t("nav.ai")}
                 </a>
                 <a
-                  href="https://github.com/CuongKenn/ICTU_Proteus-os/tree/main/docs"
+                  href="https://github.com/CuongKenn/ICTU-Proteus-OS/tree/main/docs"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-ink transition-colors"
@@ -212,7 +212,7 @@ export function LandingPage() {
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <a
-                  href="https://github.com/CuongKenn/ICTU_Proteus-os"
+                  href="https://github.com/CuongKenn/ICTU-Proteus-OS"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-ghost btn-lg"
@@ -438,7 +438,7 @@ export function LandingPage() {
           </div>
           <div className="flex items-center gap-6">
             <a
-              href="https://github.com/CuongKenn/ICTU_Proteus-os/blob/main/LICENSE"
+              href="https://github.com/CuongKenn/ICTU-Proteus-OS/blob/main/LICENSE"
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-ink transition-colors"
@@ -446,7 +446,7 @@ export function LandingPage() {
               {t("footer.terms")}
             </a>
             <a
-              href="https://github.com/CuongKenn/ICTU_Proteus-os/blob/main/docs/LICENSE_NOTICE.md"
+              href="https://github.com/CuongKenn/ICTU-Proteus-OS/blob/main/docs/LICENSE_NOTICE.md"
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-ink transition-colors"
