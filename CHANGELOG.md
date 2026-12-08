@@ -6,6 +6,21 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 
 ## [Unreleased] - Sắp tới
 
+## [v1.3.1] - 2026-12-08
+
+### Added & Changed
+- [ui/v5.0] Tái thiết kế toàn diện giao diện **Proteus OS v5.0 (Obsidian Command Rail & Warm Alabaster)** trên Core Launchpad (`Sidebar`, `Topbar`, `LaunchpadClient`, `MarketplaceClient`, `SLAComplianceCard`, `PokaYokeGuideBar`) và đồng bộ 9/9 phân hệ plugin MFE (`theme.css`, `ui.tsx`, `Dashboard.tsx`) (#944, #948).
+- [auth/keycloak] Thiết kế lại Keycloak 26 SSO Login Theme ([`deploy/keycloak/theme/proteus/login/`](./deploy/keycloak/theme/proteus/login/)) nhắm đúng các selector PatternFly v3/v4 thực tế (`.login-pf-page`, `.card-pf`, `.pf-c-*`) kèm logo lục giác Cobalt & nền lưới Obsidian, đồng thời đồng bộ trang cổng `/login` (`LoginForm.tsx`) (#952).
+- [license/pof] Đồng bộ [`docs/LICENSE_NOTICE.md`](./docs/LICENSE_NOTICE.md) (§2 & §4.4) với toàn bộ Docker image ghim phiên bản thực tế (`mongo:5.0` SSPL *Separate Works Boundary*, `fiware/orion-ld:1.6.0`, `hasura/graphql-engine:v2.44.0`, `postgis/postgis:16-3.4`, `nginx:1.27-alpine`, `ollama/ollama:0.9.0`) (#954).
+- [docs/pof] Đồng bộ [`docs/POF_COMPLIANCE.md`](./docs/POF_COMPLIANCE.md), [`BUILDING.md`](./BUILDING.md), [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`README.md`](./README.md) và chuẩn hóa đường dẫn repo chính thức `CuongKenn/ICTU-Proteus-OS` (#955).
+
+### Fixed
+- [core-engine/frontend] Chuyển tải Google Fonts (`Inter`, `Plus Jakarta Sans`, `JetBrains Mono`) sang `<link rel="stylesheet">` trong `layout.tsx` + biến CSS trong `globals.css` để khắc phục lỗi `next/font/google` gây crash khi `docker compose build frontend` (#946).
+- [ui/layout] Sửa lỗi z-index stacking context trên Topbar khiến `NotificationPanel` & `UserMenu` bị che dưới Launchpad Hero Banner, tránh đè nhãn cung đồ thị Digital Twin và tối ưu bố cục bộ lọc Marketplace (#950).
+- [ai/ollama] Chuyển model Local LLM mặc định sang `qwen2.5:7b` và xử lý guard trường hợp `qwen3` trả `content` rỗng ở chế độ thinking.
+- [auth/onboarding] Cho phép người dùng ở trạng thái `pending` được mời hợp lệ đăng nhập SSO lần đầu để `/auth/me` kích hoạt tài khoản tự động.
+- [license/spdx] Đạt **100% (`599/599`)** độ phủ header SPDX: bổ sung header vào `test_dependency_wiring.py` và gỡ theo dõi tệp tự sinh `next-env.d.ts` qua `core-engine/frontend/.gitignore` (#954).
+
 ## [v1.3.0] - 2026-12-04
 
 ### Added

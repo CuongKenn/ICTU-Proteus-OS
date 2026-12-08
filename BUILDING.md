@@ -41,8 +41,8 @@ Dự án tuân thủ nghiêm ngặt các quy chuẩn của phần mềm nguồn 
 
 ### Bước 1: Lấy mã nguồn
 ```bash
-git clone https://github.com/CuongKenn/ICTU_Proteus-os.git
-cd ICTU_Proteus-os
+git clone https://github.com/CuongKenn/ICTU-Proteus-OS.git
+cd ICTU-Proteus-OS
 ```
 
 ### Bước 2: Cấu hình trước khi dịch (Pre-configuration)
@@ -64,12 +64,24 @@ Chỉnh sửa các giá trị secret nếu cần (mặc định môi trường d
   ```
 - **Hoặc dùng lệnh Docker Compose trực tiếp:**
   ```bash
-  docker compose -f deploy/docker-compose.yml up -d --build
+  cd deploy
+  # Hệ thống lõi + Apps + MFE Gateway
+  docker compose up -d --build
+
+  # Bật thêm Local AI (Ollama 0.9) và/hoặc Bản sao số (Layer 3 Orion-LD + Hasura + Sync Worker)
+  docker compose --profile ollama --profile layer3 up -d --build
+
+  # Chế độ tinh gọn tài nguyên (SME DX-Lite)
+  docker compose -f docker-compose.dx-lite.yml up -d --build
+
+  # Chế độ Production HTTPS/TLS tự động (Let's Encrypt)
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile ollama --profile layer3 up -d --build
   ```
 
 Docker sẽ tự động biên dịch:
 - Image `deploy-backend`: Cài đặt các gói Python từ `core-engine/backend/requirements.txt`.
 - Image `deploy-frontend`: Chạy `npm ci` và `npm run build` tạo bản phân phối Next.js Standalone tối ưu.
+- Image `deploy-plugins-mfe`: Biên dịch hợp nhất các Micro-Frontend plugins từ `plugins/*/frontend` và phục vụ tĩnh qua Nginx (`nginx:1.27-alpine`).
 
 ---
 
@@ -127,6 +139,20 @@ npm run dev
 ```
 
 Frontend giao diện Launchpad sẽ sẵn sàng tại `http://localhost:3000`.
+
+### 4.3. Biên dịch Plugin Micro-Frontend Gateway (MFE Gateway)
+
+```bash
+cd plugins/mfe-gateway
+
+# 1. Cài đặt dependencies sạch từ lockfile
+npm ci
+
+# 2. Biên dịch toàn bộ MFE plugins từ source
+npm run build
+```
+
+Kết quả build tĩnh sẽ được tạo trong `plugins/mfe-gateway/dist/` sẵn sàng phục vụ qua Nginx hoặc preview.
 
 ---
 

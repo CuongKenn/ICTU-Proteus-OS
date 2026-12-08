@@ -46,7 +46,7 @@ author: "ICTU Team"                  # BẮT BUỘC. Tên tác giả hoặc tổ
 license: "AGPL-3.0"                  # BẮT BUỘC. Mã giấy phép SPDX
 icon_url: "/plugins/hr-module/icon.png"  # Tùy chọn. URL icon 128x128px
 is_official: true                    # Tùy chọn. true = Plugin chính thức của ICTU (mặc định: false)
-homepage_url: "https://github.com/CuongKenn/ICTU_Proteus-os"  # Tùy chọn
+homepage_url: "https://github.com/CuongKenn/ICTU-Proteus-OS"  # Tùy chọn
 
 # ============================================================
 # PHẦN 2: COMPATIBILITY — Yêu cầu tương thích
