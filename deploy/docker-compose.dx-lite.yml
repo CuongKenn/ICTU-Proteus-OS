@@ -192,6 +192,11 @@ services:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://localhost:3000","http://${DOMAIN:-proteus.local}"]}
+      LLM_PROVIDER: ${LLM_PROVIDER:-local_llm}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-qwen2.5:7b}
+      LLM_API_KEY: ${LLM_API_KEY:-dummy}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       PLUGINS_MFE_URL: ${PLUGINS_MFE_URL:-${PUBLIC_SCHEME:-http}://${DOMAIN:-proteus.local}${PUBLIC_URL_SUFFIX:-}/plugins-mfe}
       PLUGINS_DIR: /plugins
       DX_LITE_MODE: "true"

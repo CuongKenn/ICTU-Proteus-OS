@@ -50,6 +50,16 @@ def _is_qwen3_model(model_name: str) -> bool:
     return "qwen3" in (model_name or "").lower()
 
 
+def _is_openai_reasoning_model(model_name: str) -> bool:
+    """True nếu model thuộc dòng reasoning/GPT-5 của OpenAI (từ chối `temperature`)."""
+    normalized = (model_name or "").strip().lower()
+    if normalized.startswith("openai/"):
+        normalized = normalized[len("openai/") :]
+    return normalized in {"o1", "o3", "gpt-5"} or normalized.startswith(
+        ("o1-", "o3-", "o4-", "gpt-5-")
+    )
+
+
 def _prepare_messages(
     messages: list[dict[str, str]], model_name: str
 ) -> list[dict[str, str]]:
@@ -162,8 +172,9 @@ class LocalLLMProvider(AbstractLLMPort):
         payload: dict = {
             "model": self.model_name,
             "messages": _prepare_messages(messages, self.model_name),
-            "temperature": 0.0,
         }
+        if not _is_openai_reasoning_model(self.model_name):
+            payload["temperature"] = 0.0
         if stream:
             payload["stream"] = True
         if _is_qwen3_model(self.model_name):
@@ -201,7 +212,7 @@ class LocalLLMProvider(AbstractLLMPort):
                     except Exception:
                         pass
                     detail = _extract_http_error_detail(response, body)
-                    logger.error(f"Local LLM stream API error: {detail}")
+                    logger.error(f"LLM stream API error: {detail}")
                     raise httpx.HTTPStatusError(
                         detail, request=e.request, response=e.response
                     ) from e
@@ -233,7 +244,7 @@ class LocalLLMProvider(AbstractLLMPort):
         payload = self._build_payload(messages, stream=False, extra=extra)
 
         logger.info(
-            f"Sending request to Local LLM at {url} with model {self.model_name}"
+            f"Sending request to LLM at {url} with model {self.model_name}"
         )
 
         async with httpx.AsyncClient(timeout=120.0) as client:
@@ -246,10 +257,13 @@ class LocalLLMProvider(AbstractLLMPort):
             except httpx.HTTPStatusError as e:
                 raw_text = e.response.text if e.response is not None else ""
                 detail = _extract_http_error_detail(e.response, raw_text)
-                logger.error(f"Local LLM API error: {detail}")
+                logger.error(f"LLM API error: {detail}")
                 raise httpx.HTTPStatusError(
                     detail, request=e.request, response=e.response
                 ) from e
             except Exception as e:
-                logger.error(f"Failed to communicate with Local LLM: {str(e)}")
+                logger.error(f"Failed to communicate with LLM: {str(e)}")
                 raise e
+
+
+OpenAICompatibleLLMProvider = LocalLLMProvider

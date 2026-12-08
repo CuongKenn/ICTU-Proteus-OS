@@ -3,7 +3,7 @@
 
 import inspect
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -107,3 +107,72 @@ async def test_plugin_upgrade_run_upgrade_preserves_was_disabled():
         status=PluginStatus.DISABLED,
         installed_version="1.2.0",
     )
+
+
+@pytest.mark.asyncio
+async def test_get_llm_port_openai_uses_defaults_over_ollama():
+    fake_settings = MagicMock(
+        LLM_PROVIDER="openai",
+        LLM_BASE_URL="http://ollama:11434/v1",
+        LLM_MODEL_NAME="qwen2.5:7b",
+        LLM_API_KEY="dummy",
+        OPENAI_API_KEY="sk-test-key",
+    )
+    with patch.object(dependencies, "settings", fake_settings):
+        port = await dependencies.get_llm_port()
+
+    assert port is not None
+    assert port.base_url == "https://api.openai.com/v1"
+    assert port.model_name == "gpt-4.1-mini"
+    assert port.api_key == "sk-test-key"
+
+
+@pytest.mark.asyncio
+async def test_get_llm_port_openai_respects_custom_model_and_base_url():
+    fake_settings = MagicMock(
+        LLM_PROVIDER="openai",
+        LLM_BASE_URL="https://custom.openai.proxy/v1",
+        LLM_MODEL_NAME="gpt-4o-mini",
+        LLM_API_KEY="sk-custom-key",
+        OPENAI_API_KEY="",
+    )
+    with patch.object(dependencies, "settings", fake_settings):
+        port = await dependencies.get_llm_port()
+
+    assert port is not None
+    assert port.base_url == "https://custom.openai.proxy/v1"
+    assert port.model_name == "gpt-4o-mini"
+    assert port.api_key == "sk-custom-key"
+
+
+@pytest.mark.asyncio
+async def test_get_llm_port_openai_missing_key_returns_none():
+    fake_settings = MagicMock(
+        LLM_PROVIDER="openai",
+        LLM_BASE_URL="http://ollama:11434/v1",
+        LLM_MODEL_NAME="gpt-4.1-mini",
+        LLM_API_KEY="dummy",
+        OPENAI_API_KEY="",
+    )
+    with patch.object(dependencies, "settings", fake_settings):
+        port = await dependencies.get_llm_port()
+
+    assert port is None
+
+
+@pytest.mark.asyncio
+async def test_get_llm_port_local_llm_preserves_ollama_wiring():
+    fake_settings = MagicMock(
+        LLM_PROVIDER="local_llm",
+        LLM_BASE_URL="http://ollama:11434/v1",
+        LLM_MODEL_NAME="qwen2.5:7b",
+        LLM_API_KEY="dummy",
+        OPENAI_API_KEY="",
+    )
+    with patch.object(dependencies, "settings", fake_settings):
+        port = await dependencies.get_llm_port()
+
+    assert port is not None
+    assert port.base_url == "http://ollama:11434/v1"
+    assert port.model_name == "qwen2.5:7b"
+    assert port.api_key == "dummy"

@@ -616,18 +616,61 @@ def require_permission(permission: str):
 
 
 async def get_llm_port() -> AbstractLLMPort | None:
-    """Inject LLM Provider qua AbstractLLMPort."""
-    if getattr(settings, "LLM_BASE_URL", "") == "":
+    """Inject LLM Provider qua AbstractLLMPort (hỗ trợ Local LLM & OpenAI API)."""
+    provider = (
+        (getattr(settings, "LLM_PROVIDER", "local_llm") or "local_llm")
+        .strip()
+        .lower()
+    )
+    raw_base_url = (getattr(settings, "LLM_BASE_URL", "") or "").strip()
+    raw_model = (getattr(settings, "LLM_MODEL_NAME", "") or "").strip()
+    raw_api_key = (getattr(settings, "LLM_API_KEY", "") or "").strip()
+
+    if provider == "openai":
+        openai_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
+        api_key = (
+            raw_api_key if raw_api_key and raw_api_key != "dummy" else openai_key
+        )
+        if not api_key:
+            logger.warning(
+                "LLM_PROVIDER=openai nhưng chưa cấu hình OPENAI_API_KEY/LLM_API_KEY, "
+                "AI Orchestrator sẽ chạy fallback"
+            )
+            return None
+
+        local_defaults = {
+            "http://ollama:11434/v1",
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:11434/v1",
+        }
+        normalized_base = raw_base_url.rstrip("/")
+        base_url = (
+            raw_base_url
+            if normalized_base and normalized_base not in local_defaults
+            else "https://api.openai.com/v1"
+        )
+        model_name = (
+            "gpt-4.1-mini"
+            if not raw_model or ":" in raw_model or raw_model == "llama3"
+            else raw_model
+        )
+        return LocalLLMProvider(
+            base_url=base_url,
+            model_name=model_name,
+            api_key=api_key,
+        )
+
+    if raw_base_url == "":
         logger.warning(
             "LLM_BASE_URL chua duoc cau hinh, PluginSynthesizer se dung mock mode"
         )
         return None
 
-    model_name = getattr(settings, "LLM_MODEL_NAME", "llama3")
+    model_name = raw_model or "qwen2.5:7b"
     return LocalLLMProvider(
-        base_url=settings.LLM_BASE_URL,
+        base_url=raw_base_url,
         model_name=model_name,
-        api_key=getattr(settings, "LLM_API_KEY", "dummy"),
+        api_key=raw_api_key or "dummy",
     )
 
 
