@@ -25,6 +25,8 @@ import {
   Rocket,
   CheckCircle2,
   AlertCircle,
+  Workflow,
+  ArrowRight,
 } from "lucide-react";
 import { clsx } from "clsx";
 import {
@@ -50,7 +52,7 @@ export interface AIPluginStudioModalProps {
   onPublished?: (published: { codeName: string; displayName: string }) => void;
 }
 
-type PreviewTab = "designer" | "manifest" | "sql" | "cli";
+type PreviewTab = "designer" | "workflows" | "manifest" | "sql" | "cli";
 
 export const AIPluginStudioModal: React.FC<AIPluginStudioModalProps> = ({
   isOpen,
@@ -67,6 +69,7 @@ export const AIPluginStudioModal: React.FC<AIPluginStudioModalProps> = ({
   const [blueprint, setBlueprint] = useState<SynthesizedBlueprint | null>(null);
   const [activeTab, setActiveTab] = useState<PreviewTab>("designer");
   const [selectedDesignerTabIdx, setSelectedDesignerTabIdx] = useState<number>(0);
+  const [selectedWorkflowIdx, setSelectedWorkflowIdx] = useState<number>(0);
   const [copied, setCopied] = useState<boolean>(false);
 
   // Admin HITL Publish states (#689)
@@ -96,7 +99,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
     setBlueprint((prev) => {
       if (!prev) return prev;
       const nextUi = updater(prev.uiSchema);
-      const { manifestYaml, seedSql } = rebuildArtifactsFromUiSchema(
+      const { manifestYaml, seedSql, workflows } = rebuildArtifactsFromUiSchema(
         prev.codeName,
         nextUi,
         undefined,
@@ -109,6 +112,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
         uiSchema: nextUi,
         manifestYaml,
         seedSql,
+        workflows,
       };
     });
     setPublishedSuccess(null);
@@ -126,6 +130,7 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
     setPublishError(null);
     setPublishedSuccess(null);
     setSelectedDesignerTabIdx(0);
+    setSelectedWorkflowIdx(0);
 
     if (instantDemoMode) {
       const generated = buildDeterministicBlueprint(
@@ -263,11 +268,16 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
     }
   };
 
+  const activeWorkflow =
+    blueprint?.workflows[selectedWorkflowIdx] || blueprint?.workflows[0];
+
   const currentTabContent =
     activeTab === "manifest"
       ? blueprint?.manifestYaml || ""
       : activeTab === "sql"
       ? blueprint?.seedSql || ""
+      : activeTab === "workflows"
+      ? activeWorkflow?.jsonContent || ""
       : cliGuideText;
 
   const handleCopy = async () => {
@@ -588,6 +598,19 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                     </button>
                     <button
                       type="button"
+                      onClick={() => setActiveTab("workflows")}
+                      className={clsx(
+                        "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
+                        activeTab === "workflows"
+                          ? "bg-paper-white text-accent border border-line shadow-sm"
+                          : "text-muted hover:text-ink"
+                      )}
+                    >
+                      <Workflow className="w-3.5 h-3.5" />
+                      n8n Workflows ({blueprint.workflows.length})
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveTab("manifest")}
                       className={clsx(
                         "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
@@ -825,6 +848,62 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                       </div>
                     )}
                   </div>
+                ) : activeTab === "workflows" ? (
+                  <div className="p-4 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {blueprint.workflows.map((wf, idx) => (
+                        <button
+                          key={wf.id}
+                          type="button"
+                          onClick={() => setSelectedWorkflowIdx(idx)}
+                          className={clsx(
+                            "text-left p-3 rounded-xl border transition-colors cursor-pointer space-y-1.5",
+                            selectedWorkflowIdx === idx
+                              ? "bg-paper-white border-accent shadow-sm"
+                              : "bg-paper-white border-line hover:border-line-hi"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-ink truncate">
+                              {wf.name}
+                            </span>
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0"
+                              style={{
+                                background:
+                                  wf.trigger === "cron"
+                                    ? "var(--amber-fill)"
+                                    : "var(--accent-soft)",
+                                color:
+                                  wf.trigger === "cron"
+                                    ? "var(--amber)"
+                                    : "var(--accent)",
+                              }}
+                            >
+                              {wf.trigger === "cron" ? "CRON" : "WEBHOOK"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted">
+                            {wf.nodeFlow.map((nodeLabel, nIdx) => (
+                              <React.Fragment key={`${wf.id}-n-${nIdx}`}>
+                                <span className="px-1.5 py-0.5 rounded bg-paper-subtle border border-line">
+                                  {nodeLabel}
+                                </span>
+                                {nIdx < wf.nodeFlow.length - 1 && (
+                                  <ArrowRight className="w-2.5 h-2.5 text-dim shrink-0" />
+                                )}
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                    {activeWorkflow && (
+                      <pre className="p-3 rounded-xl border border-line bg-paper-white text-[11px] font-mono text-ink overflow-x-auto max-h-[190px] overflow-y-auto leading-relaxed">
+                        <code>{activeWorkflow.jsonContent}</code>
+                      </pre>
+                    )}
+                  </div>
                 ) : (
                   <pre className="p-4 text-xs font-mono text-ink overflow-x-auto max-h-[260px] overflow-y-auto leading-relaxed">
                     <code>{currentTabContent}</code>
@@ -844,8 +923,9 @@ curl -X POST http://localhost:3000/api/proxy/v1/plugins/reload`;
                   <span>
                     <strong>Xác nhận kiểm duyệt (Admin HITL #689):</strong> Tôi đã rà soát{" "}
                     <code className="font-mono">manifest.yaml</code>,{" "}
-                    <code className="font-mono">seed_data.sql</code> và bố cục{" "}
-                    <strong>{blueprint.uiSchema.tabs.length} tab</strong> cho phân hệ{" "}
+                    <code className="font-mono">seed_data.sql</code>,{" "}
+                    <strong>{blueprint.uiSchema.tabs.length} tab UI</strong> và{" "}
+                    <strong>{blueprint.workflows.length} n8n workflows</strong> cho phân hệ{" "}
                     <code className="font-mono">{blueprint.codeName}</code>.
                   </span>
                 </label>

@@ -17,7 +17,9 @@ describe("studioBlueprint", () => {
     );
     expect(bp.codeName).toBe("quan-ly-phong-kham-module");
     expect(bp.uiSchema.tabs.length).toBe(3);
+    expect(bp.workflows.length).toBe(8);
     expect(bp.manifestYaml).toContain('name: "quan-ly-phong-kham-module"');
+    expect(bp.manifestYaml).toContain("workflows/status_update.json");
     expect(bp.seedSql).toContain("CREATE TABLE IF NOT EXISTS");
     expect(bp.seedSql).toContain("INSERT INTO");
   });
@@ -27,8 +29,9 @@ describe("studioBlueprint", () => {
     expect(sanitizeSqlIdentifier("location_name")).not.toContain("lo_");
   });
 
-  it("synchronizes manifest and SQL when user adds a tab and column in UI designer", () => {
+  it("synchronizes manifest, SQL, and +2 n8n workflows when adding a tab", () => {
     const bp = buildDeterministicBlueprint("Quản lý Kho", "Quản lý tồn kho");
+    expect(bp.workflows.length).toBe(6);
     const nextUi = {
       ...bp.uiSchema,
       tabs: [
@@ -36,7 +39,7 @@ describe("studioBlueprint", () => {
         {
           id: "audit",
           label: "Kiểm kê kho",
-          table: "quan_ly_audit",
+          table: "quan_audit",
           singular: "Phiếu kiểm kê",
           status_field: "status",
           statuses: bp.uiSchema.tabs[0].statuses,
@@ -48,8 +51,10 @@ describe("studioBlueprint", () => {
       ],
     };
     const rebuilt = rebuildArtifactsFromUiSchema(bp.codeName, nextUi, undefined, true);
-    expect(rebuilt.manifestYaml).toContain("quan_ly_audit");
+    expect(rebuilt.workflows.length).toBe(8);
+    expect(rebuilt.manifestYaml).toContain("quan_audit");
+    expect(rebuilt.manifestYaml).toContain("workflows/audit_read.json");
     expect(rebuilt.manifestYaml).toContain("reviewed: true");
-    expect(rebuilt.seedSql).toContain("CREATE TABLE IF NOT EXISTS quan_ly_audit");
+    expect(rebuilt.seedSql).toContain("CREATE TABLE IF NOT EXISTS quan_audit");
   });
 });

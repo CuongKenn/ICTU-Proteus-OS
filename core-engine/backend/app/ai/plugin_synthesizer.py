@@ -160,37 +160,63 @@ class PluginSynthesizer:
         """
         from app.ai.studio_blueprint import (
             build_manifest_and_sql_from_ui_schema,
+            build_workflows_preview_list,
             choose_domain_blueprint,
             sanitize_code_name,
             validate_and_normalize_ui_schema,
         )
 
         fallback = choose_domain_blueprint(prompt)
-        if self.llm is None:
+
+        def _assemble(
+            *,
+            code_name: str,
+            display_name: str,
+            description: str,
+            ui_schema: dict[str, Any],
+            category: str,
+            seed_rows: dict[str, Any] | None,
+            source_mode: str,
+        ) -> dict[str, Any]:
             manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+                code_name=code_name,
+                display_name=display_name,
+                description=description,
+                ui_schema=ui_schema,
+                category=category,
+                seed_rows=seed_rows,
+                reviewed=False,
+            )
+            workflows_preview = build_workflows_preview_list(
+                code_name, display_name, ui_schema
+            )
+            return {
+                "code_name": code_name,
+                "display_name": display_name,
+                "description": description,
+                "source_mode": source_mode,
+                "status": "pending_review",
+                "manifest_yaml": manifest_yaml,
+                "seed_sql": seed_sql,
+                "ui_schema": ui_schema,
+                "workflows_preview": workflows_preview,
+                "message": (
+                    f"Đã tổng hợp phân hệ '{display_name}' ({code_name}) với "
+                    f"{len(ui_schema['tabs'])} tab UI & {len(workflows_preview)} n8n workflows. "
+                    "Hãy rà soát & phê duyệt (#689) để xuất bản."
+                ),
+            }
+
+        if self.llm is None:
+            return _assemble(
                 code_name=fallback["code_name"],
                 display_name=fallback["display_name"],
                 description=fallback["description"],
                 ui_schema=fallback["ui_schema"],
                 category=fallback["category"],
                 seed_rows=fallback.get("seed_rows"),
-                reviewed=False,
+                source_mode="deterministic_fallback",
             )
-            return {
-                "code_name": fallback["code_name"],
-                "display_name": fallback["display_name"],
-                "description": fallback["description"],
-                "source_mode": "deterministic_fallback",
-                "status": "pending_review",
-                "manifest_yaml": manifest_yaml,
-                "seed_sql": seed_sql,
-                "ui_schema": fallback["ui_schema"],
-                "message": (
-                    f"Đã tổng hợp Blueprint '{fallback['code_name']}' "
-                    f"({len(fallback['ui_schema']['tabs'])} tab chức năng). "
-                    "Hãy tinh chỉnh giao diện hoặc xác nhận kiểm duyệt (#689) để xuất bản."
-                ),
-            }
 
         studio_system_prompt = """
         Bạn là Proteus OS AI Plugin Architect.
@@ -279,57 +305,28 @@ class PluginSynthesizer:
             )
             raw_seed_rows = parsed.get("seed_rows")
             seed_rows = raw_seed_rows if isinstance(raw_seed_rows, dict) else None
-            manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+            return _assemble(
                 code_name=code_name,
                 display_name=display_name,
                 description=description,
                 ui_schema=norm_ui,
                 category=category,
                 seed_rows=seed_rows,
-                reviewed=False,
+                source_mode="backend_ai",
             )
-            return {
-                "code_name": code_name,
-                "display_name": display_name,
-                "description": description,
-                "source_mode": "backend_ai",
-                "status": "pending_review",
-                "manifest_yaml": manifest_yaml,
-                "seed_sql": seed_sql,
-                "ui_schema": norm_ui,
-                "message": (
-                    f"AI đã thiết kế xong phân hệ '{display_name}' ({code_name}) "
-                    f"với {len(norm_ui['tabs'])} tab nghiệp vụ. Vui lòng rà soát & phê duyệt (#689) để xuất bản."
-                ),
-            }
         except Exception as exc:
             logger.warning(
                 "LLM synthesize_blueprint fallback to domain preset: %s", exc
             )
-            manifest_yaml, seed_sql = build_manifest_and_sql_from_ui_schema(
+            return _assemble(
                 code_name=fallback["code_name"],
                 display_name=fallback["display_name"],
                 description=fallback["description"],
                 ui_schema=fallback["ui_schema"],
                 category=fallback["category"],
                 seed_rows=fallback.get("seed_rows"),
-                reviewed=False,
+                source_mode="deterministic_fallback",
             )
-            return {
-                "code_name": fallback["code_name"],
-                "display_name": fallback["display_name"],
-                "description": fallback["description"],
-                "source_mode": "deterministic_fallback",
-                "status": "pending_review",
-                "manifest_yaml": manifest_yaml,
-                "seed_sql": seed_sql,
-                "ui_schema": fallback["ui_schema"],
-                "message": (
-                    f"Đã tổng hợp Blueprint '{fallback['code_name']}' "
-                    f"({len(fallback['ui_schema']['tabs'])} tab chức năng). "
-                    "Hãy tinh chỉnh giao diện hoặc xác nhận kiểm duyệt (#689) để xuất bản."
-                ),
-            }
 
     def _validate_plugin_target(self, plugin_name: str) -> Path:
         if not SAFE_PLUGIN_NAME_PATTERN.match(plugin_name):

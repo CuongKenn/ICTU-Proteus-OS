@@ -44,6 +44,29 @@ def _detect_plugins_dir() -> Path:
 _DEFAULT_PLUGINS_DIR = _detect_plugins_dir()
 
 
+def _resolve_plugin_base(manifest_parser: Any, plugin_code: str) -> Path | None:
+    """Tìm thư mục gốc của plugin (hỗ trợ cả PLUGINS_DIR & RUNTIME_PLUGINS_DIR)."""
+    if manifest_parser is not None:
+        resolver = getattr(manifest_parser, "resolve_plugin_dir", None)
+        if callable(resolver):
+            resolved = resolver(plugin_code)
+            if isinstance(resolved, Path) and resolved.is_dir():
+                return resolved.resolve()
+        raw_pdir = getattr(manifest_parser, "plugins_dir", None) or getattr(
+            manifest_parser, "_plugins_dir", None
+        )
+        if isinstance(raw_pdir, str | Path):
+            candidate = Path(raw_pdir) / plugin_code
+            if candidate.is_dir():
+                return candidate.resolve()
+        raw_rdir = getattr(manifest_parser, "runtime_plugins_dir", None)
+        if isinstance(raw_rdir, str | Path):
+            candidate = Path(raw_rdir) / plugin_code
+            if candidate.is_dir():
+                return candidate.resolve()
+    return None
+
+
 def _ensure_inside_plugins_dir(plugins_dir: Path, target: Path) -> Path:
     """Resolve + chặn path traversal (../) — raise ValueError nếu vượt ngoài."""
     base = plugins_dir.resolve()
@@ -176,17 +199,29 @@ def build_catalog(
     actions: list[CatalogAction] = list(CORE_ACTIONS) if include_static else []
     if manifest_parser is None:
         return actions
-    plugins_dir: Path | None = getattr(manifest_parser, "plugins_dir", None)
-    if plugins_dir is None:
-        plugins_dir = getattr(manifest_parser, "_plugins_dir", None)
-    if plugins_dir is None:
-        return actions
     try:
-        for manifest_path in sorted(Path(plugins_dir).glob("*/manifest.yaml")):
+        manifest_entries: list[Path] = []
+        iter_fn = getattr(manifest_parser, "iter_plugin_dirs", None)
+        if callable(iter_fn):
+            raw_entries = iter_fn()
+            if isinstance(raw_entries, list):
+                manifest_entries = [
+                    p for p, _is_rt in raw_entries if isinstance(p, Path)
+                ]
+        if not manifest_entries:
+            plugins_dir: Path | None = getattr(manifest_parser, "plugins_dir", None)
+            if plugins_dir is None:
+                plugins_dir = getattr(manifest_parser, "_plugins_dir", None)
+            if plugins_dir is None:
+                return actions
+            manifest_entries = [
+                mp.parent for mp in sorted(Path(plugins_dir).glob("*/manifest.yaml"))
+            ]
+        for plugin_dir in manifest_entries:
             try:
-                manifest = manifest_parser.parse(manifest_path.parent.name)
+                manifest = manifest_parser.parse(plugin_dir.name)
             except Exception as e:
-                logger.warning("Bỏ qua manifest lỗi %s: %s", manifest_path, e)
+                logger.warning("Bỏ qua manifest lỗi %s: %s", plugin_dir, e)
                 continue
             for wf in manifest.workflows or []:
                 if getattr(wf, "trigger", None) != "webhook":
@@ -221,20 +256,32 @@ async def build_catalog_for_tenant(
     except Exception as e:
         logger.warning("Không liệt kê được plugin đã cài: %s", e)
         return actions
+    parsed_manifests: list[Any] = []
+    first_seg_counts: dict[str, int] = {}
     for plugin in plugins:
         code = getattr(plugin, "code_name", None)
         if not code:
             continue
         try:
             manifest = manifest_parser.parse(code)
+            parsed_manifests.append(manifest)
+            seg = manifest.name.split("-")[0]
+            first_seg_counts[seg] = first_seg_counts.get(seg, 0) + 1
         except Exception as e:
             logger.warning("Bỏ qua manifest lỗi %s: %s", code, e)
             continue
+
+    for manifest in parsed_manifests:
+        seg = manifest.name.split("-")[0]
+        prefix = (
+            manifest.name.removesuffix("-module")
+            if first_seg_counts.get(seg, 0) > 1
+            else seg
+        )
         for wf in manifest.workflows or []:
             if getattr(wf, "trigger", None) != "webhook":
                 continue
             action_id = getattr(wf, "id", None) or Path(wf.file).stem
-            prefix = manifest.name.split("-")[0]
             actions.append(
                 CatalogAction(
                     action=f"{prefix}.{action_id}",
@@ -292,8 +339,14 @@ def resolve_workflow_webhook_url(
         )
     if ".." in wf_file or wf_file.startswith("/"):
         raise ValueError(f"File workflow '{wf_file}' không hợp lệ.")
-    plugins_dir = manifest_parser.plugins_dir
-    wf_path = _ensure_inside_plugins_dir(Path(plugins_dir), Path(plugin_code) / wf_file)
+    plugin_dir = _resolve_plugin_base(manifest_parser, plugin_code)
+    if plugin_dir is not None:
+        wf_path = _ensure_inside_plugins_dir(plugin_dir, Path(wf_file))
+    else:
+        plugins_dir = manifest_parser.plugins_dir
+        wf_path = _ensure_inside_plugins_dir(
+            Path(plugins_dir), Path(plugin_code) / wf_file
+        )
     if not wf_path.is_file():
         raise ValueError(f"File workflow '{wf_file}' không tồn tại.")
     try:
@@ -360,20 +413,31 @@ def resolve_plugin_code(
         if p.is_dir():
             candidate_dirs.append(p)
     if manifest_parser is not None:
-        raw_pdir = getattr(manifest_parser, "plugins_dir", None) or getattr(
-            manifest_parser, "_plugins_dir", None
-        )
-        if callable(raw_pdir):
-            try:
-                raw_pdir = raw_pdir()
-            except Exception:
-                raw_pdir = None
-        if isinstance(raw_pdir, str | Path):
-            p = Path(raw_pdir)
-            if p.is_dir() and p not in candidate_dirs:
-                candidate_dirs.append(p)
+        for attr in ("plugins_dir", "_plugins_dir", "runtime_plugins_dir"):
+            raw_pdir = getattr(manifest_parser, attr, None)
+            if callable(raw_pdir):
+                try:
+                    raw_pdir = raw_pdir()
+                except Exception:
+                    raw_pdir = None
+            if isinstance(raw_pdir, str | Path):
+                p = Path(raw_pdir)
+                if p.is_dir() and p not in candidate_dirs:
+                    candidate_dirs.append(p)
     if _DEFAULT_PLUGINS_DIR.is_dir() and _DEFAULT_PLUGINS_DIR not in candidate_dirs:
         candidate_dirs.append(_DEFAULT_PLUGINS_DIR)
+    try:
+        from app.adapters.external.local_manifest_parser import LocalManifestParser
+
+        rt_dir = LocalManifestParser().runtime_plugins_dir
+        if (
+            isinstance(rt_dir, Path)
+            and rt_dir.is_dir()
+            and rt_dir not in candidate_dirs
+        ):
+            candidate_dirs.append(rt_dir)
+    except Exception:
+        pass
 
     for pdir in candidate_dirs:
         exact_mod = pdir / f"{clean}-module"

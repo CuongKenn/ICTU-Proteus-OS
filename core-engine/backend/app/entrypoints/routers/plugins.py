@@ -1336,6 +1336,7 @@ async def studio_synthesize_plugin(
             "manifest_yaml": str(blueprint.get("manifest_yaml") or ""),
             "seed_sql": str(blueprint.get("seed_sql") or ""),
             "ui_schema": blueprint.get("ui_schema") or {},
+            "workflows_preview": blueprint.get("workflows_preview") or [],
         }
     except ValueError as e:
         raise HTTPException(

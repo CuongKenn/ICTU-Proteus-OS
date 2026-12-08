@@ -70,19 +70,30 @@ class PluginActionUseCase:
 
     # ─── Helpers ──────────────────────────────────────────────
 
+    def _resolve_plugin_root(self, plugin_code: str) -> Path | None:
+        resolver = getattr(self.manifest_parser, "resolve_plugin_dir", None)
+        if callable(resolver):
+            resolved = resolver(plugin_code)
+            if isinstance(resolved, Path) and resolved.is_dir():
+                return resolved.resolve()
+        raw_pdir = getattr(self.manifest_parser, "plugins_dir", None)
+        if isinstance(raw_pdir, str | Path):
+            candidate = Path(raw_pdir).resolve() / plugin_code
+            if candidate.is_dir():
+                return candidate.resolve()
+        return None
+
     def _normalize_plugin_code(self, plugin_code: str) -> str:
         """Chuẩn hoá prefix hoặc `<prefix>-module` về `manifest.name` (#884)."""
         if not isinstance(plugin_code, str) or not _CODE_PATTERN.match(plugin_code):
             raise PluginNotFoundError(f"Plugin '{plugin_code}' không tồn tại.")
-        raw_pdir = getattr(self.manifest_parser, "plugins_dir", None)
-        pdir = Path(raw_pdir) if isinstance(raw_pdir, str | Path) else None
-        if pdir is not None and (pdir / plugin_code).is_dir():
+        if self._resolve_plugin_root(plugin_code) is not None:
             return plugin_code
         from app.core.use_cases.action_catalog import resolve_plugin_code
 
         stem = plugin_code.removesuffix("-module")
         resolved = resolve_plugin_code(stem, manifest_parser=self.manifest_parser)
-        if resolved != plugin_code and (pdir is None or (pdir / resolved).is_dir()):
+        if resolved != plugin_code and self._resolve_plugin_root(resolved) is not None:
             return resolved
         return plugin_code
 
@@ -184,12 +195,15 @@ class PluginActionUseCase:
         wf_rel = getattr(wf, "file", "") or ""
         if not isinstance(wf_rel, str) or ".." in wf_rel or wf_rel.startswith("/"):
             raise DSLInvalidParametersError(f"File workflow '{wf_rel}' không hợp lệ.")
-        plugins_dir = self.manifest_parser.plugins_dir.resolve()
-        wf_path = (plugins_dir / plugin_code / wf_rel).resolve()
+        plugin_root = self._resolve_plugin_root(plugin_code)
+        if plugin_root is None:
+            plugins_dir = Path(self.manifest_parser.plugins_dir).resolve()
+            plugin_root = (plugins_dir / plugin_code).resolve()
+        wf_path = (plugin_root / wf_rel).resolve()
         try:
-            _inside = wf_path.is_relative_to(plugins_dir)
+            _inside = wf_path.is_relative_to(plugin_root)
         except AttributeError:  # Python < 3.9
-            _inside = plugins_dir in wf_path.parents or wf_path == plugins_dir
+            _inside = plugin_root in wf_path.parents or wf_path == plugin_root
         if not _inside:
             raise DSLInvalidParametersError(
                 f"File workflow '{wf_rel}' vượt ngoài plugins_dir."
