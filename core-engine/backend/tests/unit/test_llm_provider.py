@@ -246,7 +246,9 @@ async def test_openai_standard_model_payload_and_headers():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model_name", ["o4-mini", "gpt-5-mini", "o3"])
+@pytest.mark.parametrize(
+    "model_name", ["o4-mini", "gpt-5-mini", "gpt-5.1", "gpt-5.1-chat-latest", "o3"]
+)
 async def test_openai_reasoning_model_omits_temperature(model_name: str):
     resp = MagicMock()
     resp.raise_for_status = MagicMock()
