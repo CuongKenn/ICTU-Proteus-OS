@@ -1,11 +1,12 @@
 // Copyright (c) 2026 CuongKenn & ICTU Team
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// DigitalTwinClient — Trung tâm Điều hành Bản sao số Thời gian thực (Issue #872)
-// Swiss Slate v4.0 (Light & Dark Mode):
-// 1. Realtime Architecture Pipeline Bar + KPI Counters + Quick Filter & Search
-// 2. Interactive 2D PostGIS Spatial Map (WGS84 / EPSG:4326 SVG) + Entity Grid Toggle
-// 3. Entity Inspector Panel (Tab 1: Linked Graph & Sanitized Props, Tab 2: ETSI NGSI-LD JSON-LD)
+// DigitalTwinClient — Bản sao số Thời gian thực (Issue #872)
+// Giao diện tối giản tập trung vào dữ liệu & ngữ cảnh:
+// 1. Header 1 dòng gọn gàng + Popover Kiến trúc ẩn mặc định
+// 2. Thanh lọc tiếng Việt 1 dòng (chỉ hiện loại đang có dữ liệu + Chỉ xem cảnh báo)
+// 3. Canvas Dot-Grid thoáng + Focus Mode (hover/click làm nổi bật node & liên kết)
+// 4. Danh sách sạch & Inspector 2 tab (Tổng quan / Kỹ thuật)
 
 "use client";
 
@@ -15,20 +16,23 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Briefcase,
   Building2,
+  Calendar,
   Check,
   CheckCircle2,
-  Clock,
   Code2,
   Copy,
   Cpu,
   Database,
+  FileText,
   GitFork,
   Layers,
   LayoutGrid,
   Map as MapIcon,
   MapPin,
   Network,
+  Package,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -50,18 +54,51 @@ import {
 } from "@/hooks/useDigitalTwinLive";
 
 type ViewMode = "map" | "grid";
-type InspectorTab = "graph" | "jsonld";
+type InspectorTab = "overview" | "technical";
 
-const CANONICAL_TYPES = [
-  { key: "ALL", label: "Tất cả", icon: Layers },
-  { key: "Room", label: "Room", icon: Building2 },
-  { key: "Asset", label: "Asset", icon: Cpu },
-  { key: "Ticket", label: "Ticket", icon: Ticket },
-  { key: "Department", label: "Department", icon: Network },
-  { key: "Employee", label: "Employee", icon: Users },
-] as const;
+const ENTITY_TYPE_LABELS: Record<string, string> = {
+  ALL: "Tất cả",
+  Building: "Tòa nhà",
+  Department: "Phòng ban",
+  Room: "Phòng họp",
+  MeetingBooking: "Lịch họp",
+  AssetCategory: "Nhóm tài sản",
+  Asset: "Tài sản",
+  Employee: "Nhân sự",
+  Project: "Dự án",
+  Task: "Công việc",
+  Ticket: "Sự cố",
+  Customer: "Khách hàng",
+  Lead: "Tiềm năng",
+  Invoice: "Hóa đơn",
+  PurchaseOrder: "Đơn mua sắm",
+  Supplier: "Nhà cung cấp",
+  Document: "Tài liệu",
+};
 
-// Khung mặc định khi chưa có thực thể không gian (không hiển thị graticule).
+const TYPE_PRIORITY = [
+  "Building",
+  "Department",
+  "Room",
+  "MeetingBooking",
+  "AssetCategory",
+  "Asset",
+  "Employee",
+  "Project",
+  "Task",
+  "Ticket",
+  "Customer",
+  "Lead",
+  "Invoice",
+  "PurchaseOrder",
+  "Supplier",
+  "Document",
+];
+
+function getTypeLabel(type: string): string {
+  return ENTITY_TYPE_LABELS[type] ?? type;
+}
+
 const EMPTY_GEO_BOUNDS = {
   minLon: 0,
   maxLon: 1,
@@ -71,13 +108,21 @@ const EMPTY_GEO_BOUNDS = {
 
 const SVG_WIDTH = 920;
 const SVG_HEIGHT = 520;
-const SVG_PAD_LEFT = 96;
+const SVG_PAD_LEFT = 88;
 const SVG_PAD_RIGHT = 48;
-const SVG_PAD_Y = 56;
+const SVG_PAD_Y = 52;
 
 function getEntityDisplayName(entity: DigitalTwinEntity): string {
   const p = entity.payload ?? {};
-  const candidates = [p.name, p.title, p.label, p.roomName, p.code];
+  const candidates = [
+    p.name,
+    p.title,
+    p.fullName,
+    p.companyName,
+    p.label,
+    p.roomName,
+    p.code,
+  ];
   for (const c of candidates) {
     if (typeof c === "string" && c.trim()) return c.trim();
     if (c && typeof c === "object" && "value" in c) {
@@ -89,14 +134,6 @@ function getEntityDisplayName(entity: DigitalTwinEntity): string {
   return parts.length >= 5 ? parts.slice(4).join(":") : entity.entity_id;
 }
 
-function getShortUrn(urn: string): string {
-  const parts = urn.split(":");
-  if (parts.length >= 5 && parts[0] === "urn" && parts[1] === "ngsi-ld") {
-    return `${parts[2]}:${parts.slice(4).join(":")}`;
-  }
-  return urn;
-}
-
 function getStatusConfig(status: TwinStatusIndicator): {
   label: string;
   badgeClass: string;
@@ -106,21 +143,21 @@ function getStatusConfig(status: TwinStatusIndicator): {
   switch (status) {
     case "critical":
       return {
-        label: "Khẩn cấp (Critical)",
+        label: "Khẩn cấp",
         badgeClass: "status-badge status-badge--failed",
         colorVar: "var(--rose)",
         pulse: true,
       };
     case "warning":
       return {
-        label: "Cảnh báo (Warning)",
+        label: "Cảnh báo",
         badgeClass: "status-badge status-badge--warning",
         colorVar: "var(--amber)",
         pulse: true,
       };
     case "busy":
       return {
-        label: "Đang bận (Busy)",
+        label: "Đang bận",
         badgeClass:
           "status-badge border border-accent/30 bg-accent-soft text-accent",
         colorVar: "var(--cyan)",
@@ -129,7 +166,7 @@ function getStatusConfig(status: TwinStatusIndicator): {
     case "normal":
     default:
       return {
-        label: "Ổn định (Normal)",
+        label: "Ổn định",
         badgeClass: "status-badge status-badge--active",
         colorVar: "var(--emerald)",
         pulse: false,
@@ -141,13 +178,15 @@ function getConnectionBadge(
   mode: TwinConnectionMode,
   liveEnabled: boolean
 ): {
-  label: string;
+  shortLabel: string;
+  detailLabel: string;
   dotColor: string;
   pillClass: string;
 } {
   if (!liveEnabled) {
     return {
-      label: "Tạm dừng Realtime",
+      shortLabel: "Tạm dừng",
+      detailLabel: "Tạm dừng đồng bộ thời gian thực",
       dotColor: "var(--dim)",
       pillClass: "border-line bg-paper-subtle text-muted",
     };
@@ -155,28 +194,36 @@ function getConnectionBadge(
   switch (mode) {
     case "hasura_ws":
       return {
-        label: "Hasura GraphQL WS (<2s)",
+        shortLabel: "Trực tiếp",
+        detailLabel: "Hasura GraphQL WS (<2s)",
         dotColor: "var(--emerald)",
-        pillClass: "border-semantic-emerald/30 bg-success-light text-semantic-emerald",
+        pillClass:
+          "border-semantic-emerald/30 bg-success-light text-semantic-emerald",
       };
     case "live_poll":
       return {
-        label: "Live Polling Sync (4s)",
-        dotColor: "var(--cyan)",
-        pillClass: "border-accent/30 bg-accent-soft text-accent",
+        shortLabel: "Trực tiếp",
+        detailLabel: "Live Polling Sync (4s)",
+        dotColor: "var(--emerald)",
+        pillClass:
+          "border-semantic-emerald/30 bg-success-light text-semantic-emerald",
       };
     case "reconnecting":
       return {
-        label: "Đang kết nối lại (Fallback 4s)",
+        shortLabel: "Đang nối lại",
+        detailLabel: "Đang kết nối lại (Fallback 4s)",
         dotColor: "var(--amber)",
-        pillClass: "border-semantic-amber/30 bg-warning-light text-semantic-amber",
+        pillClass:
+          "border-semantic-amber/30 bg-warning-light text-semantic-amber",
       };
     case "offline":
     default:
       return {
-        label: "Ngoại tuyến (Offline)",
+        shortLabel: "Ngoại tuyến",
+        detailLabel: "Ngoại tuyến (Offline)",
         dotColor: "var(--rose)",
-        pillClass: "border-semantic-rose/30 bg-danger-light text-semantic-rose",
+        pillClass:
+          "border-semantic-rose/30 bg-danger-light text-semantic-rose",
       };
   }
 }
@@ -184,15 +231,30 @@ function getConnectionBadge(
 function getTypeIcon(type: string): React.ElementType {
   switch (type.toLowerCase()) {
     case "room":
+    case "building":
       return Building2;
+    case "meetingbooking":
+      return Calendar;
     case "asset":
       return Cpu;
+    case "assetcategory":
+    case "purchaseorder":
+    case "supplier":
+      return Package;
     case "ticket":
       return Ticket;
     case "department":
       return Network;
     case "employee":
+    case "customer":
+    case "lead":
       return Users;
+    case "project":
+    case "task":
+      return Briefcase;
+    case "document":
+    case "invoice":
+      return FileText;
     default:
       return Layers;
   }
@@ -306,6 +368,10 @@ function formatTimeShort(iso: string | null): string {
   });
 }
 
+function truncateLabel(text: string, maxChars = 24): string {
+  return text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
+}
+
 export const DigitalTwinClient: React.FC = () => {
   const {
     entities,
@@ -326,15 +392,18 @@ export const DigitalTwinClient: React.FC = () => {
 
   const [viewMode, setViewMode] = useState<ViewMode>("map");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [alertsOnly, setAlertsOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("graph");
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("overview");
+  const [showArchitecture, setShowArchitecture] = useState<boolean>(false);
   const [copiedJsonLd, setCopiedJsonLd] = useState<boolean>(false);
 
-  // Interactive SVG Zoom & Pan state
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const didDragRef = useRef<boolean>(false);
   const dragStartRef = useRef<{
     clientX: number;
     clientY: number;
@@ -342,7 +411,6 @@ export const DigitalTwinClient: React.FC = () => {
     panY: number;
   } | null>(null);
 
-  // Bộ đếm KPI theo loại thực thể
   const typeCounts = useMemo(() => {
     const counts: Record<string, number> = { ALL: entities.length };
     for (const ent of entities) {
@@ -351,49 +419,88 @@ export const DigitalTwinClient: React.FC = () => {
     return counts;
   }, [entities]);
 
-  // Danh sách tab lọc động (gồm các loại chuẩn + loại mở rộng từ Plugin)
-  const filterTabs = useMemo(() => {
-    const knownKeys = new Set<string>(CANONICAL_TYPES.map((t) => t.key));
-    const extraTypes = Object.keys(typeCounts)
-      .filter((k) => k !== "ALL" && !knownKeys.has(k))
-      .map((k) => ({ key: k, label: k, icon: Layers }));
-    return [...CANONICAL_TYPES, ...extraTypes];
-  }, [typeCounts]);
+  const alertCount = useMemo(
+    () =>
+      entities.filter(
+        (e) =>
+          e.status_indicator === "critical" || e.status_indicator === "warning"
+      ).length,
+    [entities]
+  );
 
-  // Lọc thực thể theo loại & từ khóa tìm kiếm
+  // Chỉ hiển thị các loại đang có dữ liệu thực tế
+  const visibleFilterTabs = useMemo(() => {
+    const rankOf = (t: string) => {
+      const idx = TYPE_PRIORITY.indexOf(t);
+      return idx === -1 ? 999 : idx;
+    };
+    const activeTypes = Object.keys(typeCounts)
+      .filter((k) => k !== "ALL" && (typeCounts[k] ?? 0) > 0)
+      .sort((a, b) => {
+        const diff = rankOf(a) - rankOf(b);
+        return diff !== 0 ? diff : a.localeCompare(b);
+      });
+
+    return [
+      { key: "ALL", label: "Tất cả", count: entities.length },
+      ...activeTypes.map((k) => ({
+        key: k,
+        label: getTypeLabel(k),
+        count: typeCounts[k] ?? 0,
+      })),
+    ];
+  }, [entities.length, typeCounts]);
+
+  useEffect(() => {
+    if (typeFilter !== "ALL" && (typeCounts[typeFilter] ?? 0) === 0) {
+      setTypeFilter("ALL");
+    }
+  }, [typeCounts, typeFilter]);
+
+  useEffect(() => {
+    if (alertsOnly && alertCount === 0) {
+      setAlertsOnly(false);
+    }
+  }, [alertCount, alertsOnly]);
+
   const filteredEntities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return entities.filter((ent) => {
       if (typeFilter !== "ALL" && ent.type !== typeFilter) return false;
+      if (
+        alertsOnly &&
+        ent.status_indicator !== "critical" &&
+        ent.status_indicator !== "warning"
+      ) {
+        return false;
+      }
       if (!q) return true;
       const name = getEntityDisplayName(ent).toLowerCase();
+      const viType = getTypeLabel(ent.type).toLowerCase();
       return (
         name.includes(q) ||
+        viType.includes(q) ||
         ent.entity_id.toLowerCase().includes(q) ||
         ent.type.toLowerCase().includes(q) ||
         JSON.stringify(ent.payload).toLowerCase().includes(q)
       );
     });
-  }, [entities, searchQuery, typeFilter]);
+  }, [alertsOnly, entities, searchQuery, typeFilter]);
 
   const entityById = useMemo(
     () => new Map(entities.map((e) => [e.entity_id, e])),
     [entities]
   );
 
-  // Tự động chọn thực thể đầu tiên khi danh sách có dữ liệu mà chưa chọn gì
+  // Mặc định đóng Inspector; chỉ đóng nếu thực thể đang chọn không còn tồn tại
   useEffect(() => {
-    if (selectedId && entityById.has(selectedId)) return;
-    if (filteredEntities.length > 0) {
-      setSelectedId(filteredEntities[0].entity_id);
-    } else if (entities.length === 0) {
+    if (selectedId && !entityById.has(selectedId)) {
       setSelectedId(null);
     }
-  }, [entities.length, entityById, filteredEntities, selectedId]);
+  }, [entityById, selectedId]);
 
   const selectedEntity = selectedId ? entityById.get(selectedId) ?? null : null;
 
-  // Khung chiếu tọa độ địa lý PostGIS WGS84 -> SVG 2D
   const geoBounds = useMemo(() => {
     const coords = entities
       .map((e) => e.coordinates)
@@ -416,7 +523,6 @@ export const DigitalTwinClient: React.FC = () => {
     };
   }, [entities]);
 
-  // Chiếu tọa độ thực thể sang điểm SVG + tránh chồng lấp khi cùng 1 tọa độ phòng
   const projectedPins = useMemo(() => {
     const spatial = filteredEntities.filter(
       (e): e is DigitalTwinEntity & { coordinates: [number, number] } =>
@@ -443,18 +549,16 @@ export const DigitalTwinClient: React.FC = () => {
       bucketCount.set(bucketKey, idx + 1);
 
       const angle = idx * (Math.PI / 2.4);
-      const radius = idx === 0 ? 0 : 18 + Math.floor((idx - 1) / 4) * 14;
+      const radius = idx === 0 ? 0 : 22 + Math.floor((idx - 1) / 4) * 16;
       const x = baseX + Math.cos(angle) * radius;
       const y = baseY + Math.sin(angle) * radius;
 
-      const label = getEntityDisplayName(entity);
-      const shortLabel = label.length > 22 ? `${label.slice(0, 21)}…` : label;
-      const pillW = shortLabel.length * 6.1 + 18;
+      const shortLabel = truncateLabel(getEntityDisplayName(entity));
+      const pillW = shortLabel.length * 6.0 + 18;
 
       return { entity, x, y, shortLabel, pillW };
     });
 
-    // Collision resolution cho nhãn tên thực thể trên bản đồ 2D
     const placedBoxes: Array<{ l: number; r: number; t: number; b: number }> = [];
     const overlaps = (box: { l: number; r: number; t: number; b: number }) =>
       placedBoxes.some(
@@ -465,14 +569,14 @@ export const DigitalTwinClient: React.FC = () => {
       const topBox = {
         l: pin.x - pin.pillW / 2,
         r: pin.x + pin.pillW / 2,
-        t: pin.y - 33,
-        b: pin.y - 15,
+        t: pin.y - 38,
+        b: pin.y - 18,
       };
       const bottomBox = {
         l: pin.x - pin.pillW / 2,
         r: pin.x + pin.pillW / 2,
-        t: pin.y + 13,
-        b: pin.y + 31,
+        t: pin.y + 18,
+        b: pin.y + 38,
       };
       const useBottom = overlaps(topBox) && !overlaps(bottomBox);
       placedBoxes.push(useBottom ? bottomBox : topBox);
@@ -480,7 +584,7 @@ export const DigitalTwinClient: React.FC = () => {
         entity: pin.entity,
         x: pin.x,
         y: pin.y,
-        labelOffsetY: useBottom ? 28 : -17,
+        labelOffsetY: useBottom ? 31 : -20,
       };
     });
   }, [filteredEntities, geoBounds]);
@@ -490,7 +594,7 @@ export const DigitalTwinClient: React.FC = () => {
     [filteredEntities]
   );
 
-  // Bố cục Đồ thị Ngữ cảnh Tự động (Auto Topology) khi thực thể từ Plugin chưa có GPS
+  // Đồ thị Ngữ cảnh Tự động khi thực thể từ Plugin chưa gắn GPS
   const topologyData = useMemo(() => {
     if (hasSpatialEntities || filteredEntities.length === 0) {
       return {
@@ -511,26 +615,8 @@ export const DigitalTwinClient: React.FC = () => {
       };
     }
 
-    const typePriority = [
-      "Building",
-      "Department",
-      "Room",
-      "MeetingBooking",
-      "AssetCategory",
-      "Asset",
-      "Employee",
-      "Project",
-      "Task",
-      "Ticket",
-      "Customer",
-      "Lead",
-      "Invoice",
-      "PurchaseOrder",
-      "Supplier",
-      "Document",
-    ];
     const rankOf = (t: string) => {
-      const idx = typePriority.indexOf(t);
+      const idx = TYPE_PRIORITY.indexOf(t);
       return idx === -1 ? 999 : idx;
     };
 
@@ -546,9 +632,9 @@ export const DigitalTwinClient: React.FC = () => {
       return diff !== 0 ? diff : a.localeCompare(b);
     });
 
-    const usableLeft = SVG_PAD_LEFT - 10;
-    const usableW = SVG_WIDTH - usableLeft - (SVG_PAD_RIGHT - 10);
-    const usableTop = SVG_PAD_Y - 10;
+    const usableLeft = SVG_PAD_LEFT - 16;
+    const usableW = SVG_WIDTH - usableLeft - (SVG_PAD_RIGHT - 16);
+    const usableTop = SVG_PAD_Y - 12;
     const usableH = SVG_HEIGHT - usableTop * 2;
 
     const groupCount = sortedTypes.length;
@@ -588,23 +674,20 @@ export const DigitalTwinClient: React.FC = () => {
       const subCols = items.length > 4 ? 2 : 1;
       const subRows = Math.ceil(items.length / subCols);
       const innerTop = gy + 42;
-      const innerH = Math.max(40, gh - 58);
+      const innerH = Math.max(40, gh - 56);
 
       items.forEach((entity, idx) => {
         const sCol = idx % subCols;
         const sRow = Math.floor(idx / subCols);
         const x =
-          subCols === 1
-            ? gx + gw / 2
-            : gx + (gw * (sCol + 0.5)) / subCols;
+          subCols === 1 ? gx + gw / 2 : gx + (gw * (sCol + 0.5)) / subCols;
         const y =
           subRows === 1
             ? innerTop + innerH / 2
             : innerTop + ((innerH - 16) * (sRow + 0.5)) / subRows;
 
-        const label = getEntityDisplayName(entity);
-        const shortLabel = label.length > 22 ? `${label.slice(0, 21)}…` : label;
-        const pillW = shortLabel.length * 6.1 + 18;
+        const shortLabel = truncateLabel(getEntityDisplayName(entity));
+        const pillW = shortLabel.length * 6.0 + 18;
         rawPins.push({ entity, x, y, shortLabel, pillW });
       });
     });
@@ -619,14 +702,14 @@ export const DigitalTwinClient: React.FC = () => {
       const topBox = {
         l: pin.x - pin.pillW / 2,
         r: pin.x + pin.pillW / 2,
-        t: pin.y - 33,
-        b: pin.y - 15,
+        t: pin.y - 38,
+        b: pin.y - 18,
       };
       const bottomBox = {
         l: pin.x - pin.pillW / 2,
         r: pin.x + pin.pillW / 2,
-        t: pin.y + 13,
-        b: pin.y + 31,
+        t: pin.y + 18,
+        b: pin.y + 38,
       };
       const useBottom = overlaps(topBox) && !overlaps(bottomBox);
       placedBoxes.push(useBottom ? bottomBox : topBox);
@@ -634,7 +717,7 @@ export const DigitalTwinClient: React.FC = () => {
         entity: pin.entity,
         x: pin.x,
         y: pin.y,
-        labelOffsetY: useBottom ? 28 : -17,
+        labelOffsetY: useBottom ? 31 : -20,
       };
     });
 
@@ -648,7 +731,58 @@ export const DigitalTwinClient: React.FC = () => {
     [canvasPins]
   );
 
-  // Tập hợp liên kết 2 chiều (outgoing + inbound) cho thực thể đang chọn
+  // Focus Mode: làm nổi bật node đang hover/chọn và các node liên kết
+  const activeFocusId = hoveredId ?? selectedId;
+
+  const focusedNodeIds = useMemo(() => {
+    if (!activeFocusId) return null;
+    const set = new Set<string>([activeFocusId]);
+    const focusEnt = entityById.get(activeFocusId);
+    if (focusEnt) {
+      for (const rel of focusEnt.relationships) {
+        set.add(rel.target_id);
+      }
+    }
+    for (const other of entities) {
+      for (const rel of other.relationships) {
+        if (rel.target_id === activeFocusId) {
+          set.add(other.entity_id);
+        }
+      }
+    }
+    return set;
+  }, [activeFocusId, entities, entityById]);
+
+  const allCanvasEdges = useMemo(() => {
+    const edges: Array<{
+      key: string;
+      fromId: string;
+      toId: string;
+      predicate: string;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+    }> = [];
+    for (const { entity, x: fx, y: fy } of canvasPins) {
+      for (const rel of entity.relationships) {
+        const target = pinPosById.get(rel.target_id);
+        if (!target) continue;
+        edges.push({
+          key: `edge-${entity.entity_id}-${rel.predicate}-${rel.target_id}`,
+          fromId: entity.entity_id,
+          toId: rel.target_id,
+          predicate: rel.predicate,
+          fromX: fx,
+          fromY: fy,
+          toX: target.x,
+          toY: target.y,
+        });
+      }
+    }
+    return edges;
+  }, [canvasPins, pinPosById]);
+
   const selectedGraphLinks = useMemo(() => {
     if (!selectedEntity) return [];
 
@@ -696,20 +830,6 @@ export const DigitalTwinClient: React.FC = () => {
     return links;
   }, [entities, entityById, selectedEntity]);
 
-  const nonSpatialCount = useMemo(
-    () => filteredEntities.filter((e) => e.coordinates === null).length,
-    [filteredEntities]
-  );
-
-  const alertCount = useMemo(
-    () =>
-      entities.filter(
-        (e) =>
-          e.status_indicator === "critical" || e.status_indicator === "warning"
-      ).length,
-    [entities]
-  );
-
   const connBadge = getConnectionBadge(connectionMode, liveEnabled);
 
   const handleZoomIn = () => setZoom((z) => Math.min(2.4, +(z + 0.25).toFixed(2)));
@@ -721,6 +841,7 @@ export const DigitalTwinClient: React.FC = () => {
 
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if ((e.target as HTMLElement).closest("[data-pin-node='true']")) return;
+    didDragRef.current = false;
     setIsDragging(true);
     dragStartRef.current = {
       clientX: e.clientX,
@@ -734,15 +855,25 @@ export const DigitalTwinClient: React.FC = () => {
     if (!isDragging || !dragStartRef.current) return;
     const dx = e.clientX - dragStartRef.current.clientX;
     const dy = e.clientY - dragStartRef.current.clientY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+      didDragRef.current = true;
+    }
     setPan({
       x: Math.max(-320, Math.min(320, dragStartRef.current.panX + dx)),
       y: Math.max(-220, Math.min(220, dragStartRef.current.panY + dy)),
     });
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    const clickedBlankCanvas =
+      isDragging &&
+      !didDragRef.current &&
+      !(e.target as HTMLElement).closest("[data-pin-node='true']");
     setIsDragging(false);
     dragStartRef.current = null;
+    if (clickedBlankCanvas && selectedId) {
+      setSelectedId(null);
+    }
   };
 
   const handleJumpToEntity = (targetId: string) => {
@@ -752,6 +883,9 @@ export const DigitalTwinClient: React.FC = () => {
         if (target && target.type !== typeFilter) {
           setTypeFilter("ALL");
         }
+      }
+      if (alertsOnly) {
+        setAlertsOnly(false);
       }
       if (searchQuery) {
         setSearchQuery("");
@@ -776,7 +910,6 @@ export const DigitalTwinClient: React.FC = () => {
     }
   };
 
-  // Lưới kinh độ / vĩ độ WGS84 trên bản đồ SVG
   const lonTicks = useMemo(() => {
     const steps = 4;
     const usableW = SVG_WIDTH - SVG_PAD_LEFT - SVG_PAD_RIGHT;
@@ -802,215 +935,75 @@ export const DigitalTwinClient: React.FC = () => {
   }, [geoBounds]);
 
   return (
-    <div className="p-4 md:p-6 pb-24 space-y-4 max-w-[1600px] mx-auto animate-fade-in">
+    <div className="p-4 md:p-5 pb-20 space-y-3 max-w-[1600px] mx-auto animate-fade-in">
       {/* ═══════════════════════════════════════════════════════════
-          1. THANH PIPELINE TRẠNG THÁI THỜI GIAN THỰC & ĐIỀU KHIỂN
+          1. HEADER 1 THANH GỌN GÀNG + THANH LỌC TIẾNG VIỆT 1 DÒNG
          ═══════════════════════════════════════════════════════════ */}
-      <section className="card p-4 md:p-5 space-y-4">
-        {/* Top Row: Title + Live Status + Controls */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-accent/25 bg-accent-soft text-accent"
-                aria-hidden="true"
-              >
-                <Network className="w-4 h-4" />
-              </div>
-              <h1 className="font-heading text-lg md:text-xl font-bold text-ink tracking-tight">
-                Digital Twin Command Center
-              </h1>
-              <span
-                className={clsx(
-                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border",
-                  connBadge.pillClass
-                )}
-              >
-                <span
-                  className={clsx(
-                    "w-2 h-2 rounded-full shrink-0",
-                    liveEnabled && "animate-pulse"
-                  )}
-                  style={{ backgroundColor: connBadge.dotColor }}
-                />
-                {connBadge.label}
-              </span>
-              <span className="mono-tag hidden sm:inline-flex">
-                <ShieldCheck className="w-3.5 h-3.5 text-semantic-emerald" />
-                PII Gatekeeper Active
-              </span>
+      <section className="card p-3.5 md:p-4 space-y-3 relative">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Trái: Tên trang + Trạng thái + Bộ đếm */}
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <div
+              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-accent/25 bg-accent-soft text-accent"
+              aria-hidden="true"
+            >
+              <Network className="w-4 h-4" />
             </div>
-            <p className="text-xs md:text-[13px] text-muted">
-              Bản sao số không gian & đồ thị ngữ cảnh thời gian thực chuẩn quốc tế{" "}
-              <span className="font-medium text-ink-soft">ETSI NGSI-LD v1.6</span>{" "}
-              • Nguồn:{" "}
-              <code className="font-mono text-[11.5px] px-1.5 py-0.5 rounded bg-paper-subtle border border-line text-ink-soft">
-                {source}
-              </code>{" "}
-              • Đồng bộ lúc{" "}
-              <span className="tabular-nums font-medium text-ink-soft">
-                {formatTimeShort(lastUpdatedAt)}
-              </span>
-            </p>
-          </div>
+            <h1 className="font-heading text-lg font-bold text-ink tracking-tight">
+              Bản sao số
+            </h1>
 
-          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setLiveEnabled(!liveEnabled)}
-              className={clsx(
-                "btn-sm inline-flex items-center gap-1.5 font-medium transition-colors border",
-                liveEnabled
-                  ? "bg-accent-soft text-accent border-accent/30 hover:bg-accent/15"
-                  : "bg-paper-subtle text-muted border-line-hi hover:text-ink"
-              )}
+              title={connBadge.detailLabel}
               aria-pressed={liveEnabled}
+              className={clsx(
+                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+                connBadge.pillClass
+              )}
             >
-              <Radio
-                className={clsx("w-3.5 h-3.5", liveEnabled && "animate-pulse")}
+              <span
+                className={clsx(
+                  "w-1.5 h-1.5 rounded-full shrink-0",
+                  liveEnabled && "animate-pulse"
+                )}
+                style={{ backgroundColor: connBadge.dotColor }}
               />
-              {liveEnabled ? "Realtime: BẬT" : "Realtime: TẮT"}
+              {connBadge.shortLabel}
             </button>
 
-            <button
-              type="button"
-              onClick={() => void syncFromPlugins()}
-              disabled={isSyncing}
-              className="btn-ghost btn-sm border border-accent/30 bg-accent-soft/40 text-accent hover:bg-accent-soft"
-              title="Đồng bộ tự động dữ liệu từ tất cả Plugin đang bật vào Bản sao số"
-            >
-              <Network
-                className={clsx("w-3.5 h-3.5", isSyncing && "animate-spin")}
-              />
-              {isSyncing ? "Đang đồng bộ..." : "Đồng bộ Plugin"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              disabled={isRefreshing}
-              className="btn-ghost btn-sm"
-            >
-              <RefreshCw
-                className={clsx("w-3.5 h-3.5", isRefreshing && "animate-spin")}
-              />
-              Làm mới
-            </button>
-          </div>
-        </div>
-
-        {/* Live 3-Stage Architecture Pipeline Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 p-3 rounded-xl bg-paper-subtle/75 border border-line">
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-paper-white border border-line">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-md flex items-center justify-center bg-accent-soft text-accent shrink-0">
-                <Database className="w-3.5 h-3.5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-ink truncate">
-                  ① PostgreSQL Outbox (ACID)
-                </div>
-                <div className="text-[11px] text-dim truncate">
-                  Transactional Event Capture & RLS
-                </div>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-accent shrink-0 hidden md:block" />
+            <span className="text-xs text-muted tabular-nums">
+              <strong className="font-semibold text-ink">{entities.length}</strong>{" "}
+              thực thể
+              {alertCount > 0 && (
+                <>
+                  {" · "}
+                  <strong className="font-semibold text-semantic-rose">
+                    {alertCount} cảnh báo
+                  </strong>
+                </>
+              )}
+            </span>
           </div>
 
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-paper-white border border-line">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-md flex items-center justify-center bg-accent-soft text-accent shrink-0">
-                <Server className="w-3.5 h-3.5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-ink truncate">
-                  ② FIWARE Orion-LD (ETSI NGSI-LD v1.6)
-                </div>
-                <div className="text-[11px] text-dim truncate">
-                  Context Broker & Anti-Loop Sync
-                </div>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-accent shrink-0 hidden md:block" />
-          </div>
-
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-paper-white border border-line">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-md flex items-center justify-center bg-success-light text-semantic-emerald shrink-0">
-                <Activity className="w-3.5 h-3.5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-ink truncate">
-                  ③ PostGIS Spatial & Hasura Live
-                </div>
-                <div className="text-[11px] text-dim truncate">
-                  WGS84 Geometry •{" "}
-                  <span className="tabular-nums font-medium text-ink-soft">
-                    {entities.length}
-                  </span>{" "}
-                  thực thể ({alertCount} cảnh báo)
-                </div>
-              </div>
-            </div>
-            <span className="pulse-dot" />
-          </div>
-        </div>
-
-        {/* Filter Chips + Search + View Switcher */}
-        <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 pt-1">
-          {/* Quick Entity Type KPI Pills */}
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            {filterTabs.map((tab) => {
-              const count = typeCounts[tab.key] ?? 0;
-              const active = typeFilter === tab.key;
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setTypeFilter(tab.key)}
-                  className={clsx(
-                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all border tabular-nums",
-                    active
-                      ? "bg-accent-solid text-white border-transparent shadow-sm"
-                      : "bg-paper-white text-muted border-line hover:border-line-hi hover:text-ink"
-                  )}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{tab.label}</span>
-                  <span
-                    className={clsx(
-                      "px-1.5 py-0.2 rounded-full text-[11px] font-semibold",
-                      active
-                        ? "bg-white/20 text-white"
-                        : "bg-paper-subtle text-dim"
-                    )}
-                  >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Search Input + Map/Grid Mode Switch */}
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div className="relative flex-1 sm:flex-none min-w-[200px] sm:w-[230px]">
-              <Search className="w-4 h-4 text-dim absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {/* Phải: Tìm kiếm + Chế độ + Đồng bộ + Kiến trúc */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-48 sm:w-56">
+              <Search className="w-3.5 h-3.5 text-dim absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm thực thể, mã phòng, URN..."
+                placeholder="Tìm thực thể..."
                 aria-label="Tìm kiếm thực thể số"
-                className="input-field input-field-icon py-1.5 text-xs h-9"
+                className="input-field input-field-icon py-1 text-xs h-8"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-dim hover:text-ink"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-dim hover:text-ink"
                   aria-label="Xóa tìm kiếm"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1021,7 +1014,7 @@ export const DigitalTwinClient: React.FC = () => {
             <div
               className="inline-flex rounded-lg p-0.5 bg-paper-subtle border border-line shrink-0"
               role="tablist"
-              aria-label="Chế độ hiển thị không gian"
+              aria-label="Chế độ hiển thị"
             >
               <button
                 type="button"
@@ -1029,14 +1022,14 @@ export const DigitalTwinClient: React.FC = () => {
                 aria-selected={viewMode === "map"}
                 onClick={() => setViewMode("map")}
                 className={clsx(
-                  "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all",
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all",
                   viewMode === "map"
                     ? "bg-paper-white text-ink shadow-sm border border-line"
                     : "text-muted hover:text-ink"
                 )}
               >
                 <MapIcon className="w-3.5 h-3.5" />
-                Bản đồ Không gian 2D
+                Đồ thị
               </button>
               <button
                 type="button"
@@ -1044,25 +1037,195 @@ export const DigitalTwinClient: React.FC = () => {
                 aria-selected={viewMode === "grid"}
                 onClick={() => setViewMode("grid")}
                 className={clsx(
-                  "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all",
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all",
                   viewMode === "grid"
                     ? "bg-paper-white text-ink shadow-sm border border-line"
                     : "text-muted hover:text-ink"
                 )}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                Lưới Thực thể Số
-                {nonSpatialCount > 0 && (
-                  <span className="px-1.5 rounded-full bg-accent-soft text-accent text-[11px] tabular-nums">
-                    +{nonSpatialCount}
-                  </span>
-                )}
+                Danh sách
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => void syncFromPlugins()}
+              disabled={isSyncing}
+              className="btn-ghost btn-sm h-8 border border-accent/30 bg-accent-soft/40 text-accent hover:bg-accent-soft"
+              title="Đồng bộ tự động dữ liệu từ các Plugin đang bật"
+            >
+              <RefreshCw
+                className={clsx("w-3.5 h-3.5", isSyncing && "animate-spin")}
+              />
+              {isSyncing ? "Đang đồng bộ..." : "Đồng bộ"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowArchitecture((prev) => !prev)}
+              aria-expanded={showArchitecture}
+              className={clsx(
+                "btn-ghost btn-sm h-8 border",
+                showArchitecture
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-line text-muted hover:text-ink"
+              )}
+              title="Xem kiến trúc đồng bộ Lớp 3 (NGSI-LD, Outbox, PostGIS, PII Gatekeeper)"
+            >
+              <Server className="w-3.5 h-3.5" />
+              Kiến trúc
+            </button>
           </div>
         </div>
 
-        {/* Thông báo lỗi kết nối hoặc hướng dẫn nạp dữ liệu thật khi CSDL chưa có thực thể */}
+        {/* Popover / Panel Kiến trúc (ẩn mặc định, mở khi bấm nút Kiến trúc) */}
+        {showArchitecture && (
+          <div className="p-3.5 rounded-xl bg-paper-subtle border border-line space-y-3 animate-scale-in">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-ink">
+                  Luồng dữ liệu thời gian thực ETSI NGSI-LD v1.6
+                </span>
+                <span className="mono-tag inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-semantic-emerald" />
+                  PII Gatekeeper Active
+                </span>
+                <span className="text-dim">•</span>
+                <span className="text-muted">
+                  Nguồn:{" "}
+                  <code className="font-mono text-[11px] text-ink-soft">
+                    {source}
+                  </code>{" "}
+                  · {formatTimeShort(lastUpdatedAt)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void refresh()}
+                  disabled={isRefreshing}
+                  className="btn-ghost btn-sm h-7 text-xs"
+                >
+                  <RefreshCw
+                    className={clsx(
+                      "w-3 h-3",
+                      isRefreshing && "animate-spin"
+                    )}
+                  />
+                  Làm mới
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowArchitecture(false)}
+                  className="icon-btn p-1"
+                  aria-label="Đóng bảng kiến trúc"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-paper-white border border-line">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Database className="w-4 h-4 text-accent shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink truncate">
+                      ① PostgreSQL Outbox (ACID)
+                    </div>
+                    <div className="text-[11px] text-dim truncate">
+                      Transactional Event Capture & RLS
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 text-accent shrink-0 hidden md:block" />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-paper-white border border-line">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Server className="w-4 h-4 text-accent shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink truncate">
+                      ② FIWARE Orion-LD (NGSI-LD)
+                    </div>
+                    <div className="text-[11px] text-dim truncate">
+                      Context Broker & Anti-Loop Sync
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 text-accent shrink-0 hidden md:block" />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-paper-white border border-line">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Activity className="w-4 h-4 text-semantic-emerald shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink truncate">
+                      ③ PostGIS Spatial & Hasura Live
+                    </div>
+                    <div className="text-[11px] text-dim truncate">
+                      WGS84 Geometry • {connBadge.detailLabel}
+                    </div>
+                  </div>
+                </div>
+                <Radio className="w-3.5 h-3.5 text-semantic-emerald shrink-0" />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Thanh lọc 1 dòng tiếng Việt (chỉ hiện loại đang có dữ liệu) */}
+        {(entities.length > 0 || alertsOnly) && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pt-1 pb-0.5 border-t border-line/60">
+            {visibleFilterTabs.map((tab) => {
+              const active = typeFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setTypeFilter(tab.key)}
+                  className={clsx(
+                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all border shrink-0 tabular-nums",
+                    active
+                      ? "bg-accent-solid text-white border-transparent shadow-sm"
+                      : "bg-paper-white text-muted border-line hover:border-line-hi hover:text-ink"
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={clsx(
+                      "text-[11px] font-semibold",
+                      active ? "text-white/85" : "text-dim"
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+
+            {alertCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setAlertsOnly((prev) => !prev)}
+                aria-pressed={alertsOnly}
+                className={clsx(
+                  "ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all border shrink-0 tabular-nums",
+                  alertsOnly
+                    ? "bg-danger-light text-semantic-rose border-semantic-rose/40"
+                    : "bg-paper-white text-muted border-line hover:border-semantic-amber/50 hover:text-ink"
+                )}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-semantic-amber" />
+                Chỉ xem cảnh báo ({alertCount})
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Thông báo lỗi hoặc hướng dẫn nạp dữ liệu thật (#925) */}
         {error && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg border border-semantic-amber/30 bg-warning-light text-xs text-ink">
             <div className="flex items-center gap-2">
@@ -1092,7 +1255,7 @@ export const DigitalTwinClient: React.FC = () => {
                 </p>
                 <p>
                   {emptyHint ||
-                    "Hãy nạp dữ liệu thật qua POST /api/v1/context/entities, script deploy/scripts/seed_context_entities.sql hoặc kích hoạt đồng bộ từ Plugin / Orion-LD."}
+                    "Hãy nạp dữ liệu thật qua POST /api/v1/context/entities, script deploy/scripts/seed_context_entities.sql hoặc bấm Đồng bộ từ Plugin."}
                 </p>
               </div>
             </div>
@@ -1109,47 +1272,43 @@ export const DigitalTwinClient: React.FC = () => {
       </section>
 
       {/* ═══════════════════════════════════════════════════════════
-          2. KHÔNG GIAN CHÍNH: BẢN ĐỒ 2D / LƯỚI THỰC THỂ + INSPECTOR
+          2. KHÔNG GIAN CHÍNH: ĐỒ THỊ / DANH SÁCH + INSPECTOR (CHỈ MỞ KHI CHỌN)
          ═══════════════════════════════════════════════════════════ */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left / Center Canvas (7 or 8 cols when inspector open, 12 cols if none selected) */}
         <div
           className={clsx(
-            selectedEntity ? "lg:col-span-7 xl:col-span-8" : "lg:col-span-12",
+            selectedEntity ? "lg:col-span-8" : "lg:col-span-12",
             "space-y-3"
           )}
         >
           {viewMode === "map" ? (
             <div className="card overflow-hidden">
-              {/* Map Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-line bg-paper-subtle/60">
-                <div className="flex items-center gap-2 text-xs">
-                  {hasSpatialEntities || canvasPins.length === 0 ? (
+              {/* Thanh công cụ Canvas gọn */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-line bg-paper-subtle/50">
+                <div className="flex items-center gap-2 text-xs text-muted">
+                  {hasSpatialEntities ? (
                     <>
                       <MapPin className="w-3.5 h-3.5 text-accent" />
-                      <span className="font-semibold text-ink">
-                        Bản đồ Không gian PostGIS 2D
-                      </span>
-                      <span className="font-mono text-[11px] text-dim hidden sm:inline">
-                        WGS84 • EPSG:4326
+                      <span className="font-medium text-ink">
+                        Bản đồ Không gian
                       </span>
                     </>
                   ) : (
                     <>
                       <Network className="w-3.5 h-3.5 text-accent" />
-                      <span className="font-semibold text-ink">
-                        Đồ thị Ngữ cảnh Tự động (Auto Topology)
-                      </span>
-                      <span className="mono-tag hidden sm:inline-flex">
-                        Auto-Sync từ Plugin
+                      <span className="font-medium text-ink">
+                        Đồ thị Ngữ cảnh
                       </span>
                     </>
                   )}
+                  <span className="text-dim">•</span>
+                  <span className="hidden sm:inline">
+                    Di chuột hoặc bấm vào điểm nút để lọc liên kết
+                  </span>
                 </div>
 
                 <div className="flex items-center gap-3">
-                  {/* Legend */}
-                  <div className="hidden md:flex items-center gap-3 text-[11px] text-muted">
+                  <div className="hidden md:flex items-center gap-2.5 text-[11px] text-muted">
                     <span className="inline-flex items-center gap-1">
                       <span
                         className="w-2 h-2 rounded-full"
@@ -1180,25 +1339,24 @@ export const DigitalTwinClient: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Zoom Controls */}
                   <div className="inline-flex items-center rounded-lg border border-line bg-paper-white p-0.5">
                     <button
                       type="button"
                       onClick={handleZoomOut}
-                      className="icon-btn w-7 h-7"
-                      title="Thu nhỏ (Zoom Out)"
+                      className="icon-btn w-6 h-6"
+                      title="Thu nhỏ"
                       aria-label="Thu nhỏ bản đồ"
                     >
                       <ZoomOut className="w-3.5 h-3.5" />
                     </button>
-                    <span className="px-2 text-[11px] font-mono tabular-nums text-ink-soft">
+                    <span className="px-1.5 text-[11px] font-mono tabular-nums text-ink-soft">
                       {Math.round(zoom * 100)}%
                     </span>
                     <button
                       type="button"
                       onClick={handleZoomIn}
-                      className="icon-btn w-7 h-7"
-                      title="Phóng to (Zoom In)"
+                      className="icon-btn w-6 h-6"
+                      title="Phóng to"
                       aria-label="Phóng to bản đồ"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
@@ -1206,18 +1364,18 @@ export const DigitalTwinClient: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleResetView}
-                      className="icon-btn w-7 h-7 border-l border-line rounded-l-none"
-                      title="Đặt lại góc nhìn (Reset View)"
+                      className="icon-btn w-6 h-6 border-l border-line rounded-l-none"
+                      title="Đặt lại góc nhìn"
                       aria-label="Đặt lại góc nhìn bản đồ"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
+                      <RotateCcw className="w-3 h-3" />
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Interactive SVG Spatial Viewport */}
-              <div className="relative w-full aspect-[16/9.2] min-h-[380px] bg-paper select-none overflow-hidden">
+              {/* SVG Canvas: Dot-Grid + Focus Mode */}
+              <div className="relative w-full aspect-[16/8.8] min-h-[420px] bg-paper select-none overflow-hidden">
                 <svg
                   viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
                   className={clsx(
@@ -1229,32 +1387,38 @@ export const DigitalTwinClient: React.FC = () => {
                   onPointerUp={handlePointerUp}
                   onPointerLeave={handlePointerUp}
                   role="img"
-                  aria-label="Bản đồ không gian số PostGIS EPSG:4326"
+                  aria-label="Đồ thị Bản sao số"
                 >
                   <defs>
                     <pattern
-                      id="dt-minor-grid"
-                      width="28"
-                      height="28"
+                      id="dt-dot-grid"
+                      width="22"
+                      height="22"
                       patternUnits="userSpaceOnUse"
                     >
-                      <path
-                        d="M 28 0 L 0 0 0 28"
-                        fill="none"
-                        stroke="var(--line)"
-                        strokeWidth="0.7"
-                        strokeOpacity="0.65"
+                      <circle
+                        cx="2"
+                        cy="2"
+                        r="1.1"
+                        fill="var(--line-hi)"
+                        fillOpacity="0.6"
                       />
                     </pattern>
                   </defs>
 
-                  {/* Base Map Background */}
                   <rect
                     x="0"
                     y="0"
                     width={SVG_WIDTH}
                     height={SVG_HEIGHT}
                     fill="var(--paper)"
+                  />
+                  <rect
+                    x="0"
+                    y="0"
+                    width={SVG_WIDTH}
+                    height={SVG_HEIGHT}
+                    fill="url(#dt-dot-grid)"
                   />
 
                   <g
@@ -1264,38 +1428,26 @@ export const DigitalTwinClient: React.FC = () => {
                       -SVG_HEIGHT / 2
                     })`}
                   >
-                    {/* Architectural Sub-grid */}
-                    <rect
-                      x={SVG_PAD_LEFT - 14}
-                      y={SVG_PAD_Y - 20}
-                      width={SVG_WIDTH - SVG_PAD_LEFT - SVG_PAD_RIGHT + 28}
-                      height={SVG_HEIGHT - (SVG_PAD_Y - 20) * 2}
-                      rx="14"
-                      fill="url(#dt-minor-grid)"
-                      stroke="var(--line-hi)"
-                      strokeWidth="1"
-                    />
-
-                    {projectedPins.length > 0 && (
+                    {/* Lưới tọa độ WGS84 tinh tế khi có thực thể GPS */}
+                    {hasSpatialEntities && projectedPins.length > 0 && (
                       <>
-                        {/* WGS84 Graticule Longitude Lines */}
                         {lonTicks.map((t) => (
                           <g key={`lon-${t.label}`}>
                             <line
                               x1={t.x}
-                              y1={SVG_PAD_Y - 20}
+                              y1={SVG_PAD_Y - 12}
                               x2={t.x}
-                              y2={SVG_HEIGHT - SVG_PAD_Y + 20}
-                              stroke="var(--line-hi)"
-                              strokeWidth="0.85"
-                              strokeDasharray="4 4"
+                              y2={SVG_HEIGHT - SVG_PAD_Y + 12}
+                              stroke="var(--line)"
+                              strokeWidth="0.7"
+                              strokeOpacity="0.55"
                             />
                             <text
                               x={t.x}
                               y={SVG_HEIGHT - 14}
                               textAnchor="middle"
                               fill="var(--dim)"
-                              fontSize="10"
+                              fontSize="9.5"
                               fontFamily="monospace"
                             >
                               {t.label}
@@ -1303,24 +1455,23 @@ export const DigitalTwinClient: React.FC = () => {
                           </g>
                         ))}
 
-                        {/* WGS84 Graticule Latitude Lines */}
                         {latTicks.map((t) => (
                           <g key={`lat-${t.label}`}>
                             <line
-                              x1={SVG_PAD_LEFT - 14}
+                              x1={SVG_PAD_LEFT - 12}
                               y1={t.y}
-                              x2={SVG_WIDTH - SVG_PAD_RIGHT + 14}
+                              x2={SVG_WIDTH - SVG_PAD_RIGHT + 12}
                               y2={t.y}
-                              stroke="var(--line-hi)"
-                              strokeWidth="0.85"
-                              strokeDasharray="4 4"
+                              stroke="var(--line)"
+                              strokeWidth="0.7"
+                              strokeOpacity="0.55"
                             />
                             <text
-                              x={SVG_PAD_LEFT - 20}
+                              x={SVG_PAD_LEFT - 18}
                               y={t.y + 3}
                               textAnchor="end"
                               fill="var(--dim)"
-                              fontSize="10"
+                              fontSize="9.5"
                               fontFamily="monospace"
                             >
                               {t.label}
@@ -1330,6 +1481,7 @@ export const DigitalTwinClient: React.FC = () => {
                       </>
                     )}
 
+                    {/* Khung cụm gọn tiếng Việt ở chế độ Auto Topology */}
                     {!hasSpatialEntities &&
                       topologyData.groups.map((grp) => (
                         <g key={`topo-grp-${grp.type}`}>
@@ -1338,162 +1490,98 @@ export const DigitalTwinClient: React.FC = () => {
                             y={grp.y}
                             width={grp.w}
                             height={grp.h}
-                            rx="10"
-                            fill="var(--paper-white)"
-                            fillOpacity="0.6"
-                            stroke="var(--line-hi)"
-                            strokeWidth="1"
-                            strokeDasharray="4 3"
-                          />
-                          <rect
-                            x={grp.x + 8}
-                            y={grp.y + 7}
-                            width={Math.min(grp.w - 16, grp.type.length * 6.6 + 44)}
-                            height="18"
-                            rx="5"
+                            rx="12"
                             fill="var(--paper-subtle)"
+                            fillOpacity="0.45"
                             stroke="var(--line)"
-                            strokeWidth="0.8"
+                            strokeWidth="1"
                           />
                           <text
-                            x={grp.x + 15}
-                            y={grp.y + 19}
-                            fill="var(--ink-soft)"
-                            fontSize="9.5"
+                            x={grp.x + 12}
+                            y={grp.y + 20}
+                            fill="var(--muted)"
+                            fontSize="10.5"
                             fontWeight="600"
-                            fontFamily="monospace"
                           >
-                            {`${grp.type} (${grp.count})`}
+                            {`${getTypeLabel(grp.type)} · ${grp.count}`}
                           </text>
                         </g>
                       ))}
 
-                    {/* Ambient Context Graph Edges across visible pins */}
-                    {canvasPins.map(({ entity, x: fx, y: fy }) =>
-                      entity.relationships.map((rel) => {
-                        const target = pinPosById.get(rel.target_id);
-                        if (!target) return null;
-                        const mx = (fx + target.x) / 2;
-                        const my = (fy + target.y) / 2 - 10;
-                        return (
+                    {/* Cạnh đồ thị với Focus Mode (hết mạng nhện) */}
+                    {allCanvasEdges.map((edge) => {
+                      const isHighlighted =
+                        activeFocusId !== null &&
+                        (edge.fromId === activeFocusId ||
+                          edge.toId === activeFocusId);
+                      const mx = (edge.fromX + edge.toX) / 2;
+                      const my = (edge.fromY + edge.toY) / 2 - 12;
+
+                      const strokeColor = isHighlighted
+                        ? "var(--accent)"
+                        : "var(--line-hi)";
+                      const strokeOpacity =
+                        activeFocusId === null
+                          ? 0.28
+                          : isHighlighted
+                            ? 0.9
+                            : 0.08;
+                      const strokeWidth = isHighlighted ? 1.85 : 1;
+
+                      return (
+                        <g key={edge.key}>
                           <path
-                            key={`bg-edge-${entity.entity_id}-${rel.predicate}-${rel.target_id}`}
-                            d={`M ${fx} ${fy} Q ${mx} ${my} ${target.x} ${target.y}`}
+                            d={`M ${edge.fromX} ${edge.fromY} Q ${mx} ${my} ${edge.toX} ${edge.toY}`}
                             fill="none"
-                            stroke="var(--line-hi)"
-                            strokeOpacity="0.6"
-                            strokeWidth="1.15"
-                            strokeDasharray="3 3"
+                            stroke={strokeColor}
+                            strokeOpacity={strokeOpacity}
+                            strokeWidth={strokeWidth}
                           />
-                        );
-                      })
-                    )}
+                        </g>
+                      );
+                    })}
 
-                    {/* Active Relationship Graph Arcs on Spatial Map */}
-                    {selectedEntity &&
-                      pinPosById.has(selectedEntity.entity_id) &&
-                      selectedGraphLinks.map((lnk) => {
-                        const from = pinPosById.get(selectedEntity.entity_id);
-                        const to = pinPosById.get(lnk.target_id);
-                        if (!from || !to) return null;
-                        const dist = Math.hypot(to.x - from.x, to.y - from.y);
-                        const midX = (from.x + to.x) / 2;
-                        const midY = (from.y + to.y) / 2 - (dist > 140 ? 18 : 12);
-                        const pillW = Math.max(72, lnk.predicate.length * 5.8 + 16);
-                        const pillRect = {
-                          l: midX - pillW / 2 - 4,
-                          r: midX + pillW / 2 + 4,
-                          t: midY - 12,
-                          b: midY + 10,
-                        };
-                        const collidesWithPin = canvasPins.some((pin) => {
-                          const pinLabel = getEntityDisplayName(pin.entity);
-                          const shortPin =
-                            pinLabel.length > 22 ? `${pinLabel.slice(0, 21)}…` : pinLabel;
-                          const halfW = (shortPin.length * 6.2 + 20) / 2;
-                          const labelTop = pin.y + pin.labelOffsetY - 16;
-                          const labelBot = pin.y + pin.labelOffsetY + 4;
-                          const hitCircle =
-                            pillRect.l < pin.x + 15 &&
-                            pillRect.r > pin.x - 15 &&
-                            pillRect.t < pin.y + 15 &&
-                            pillRect.b > pin.y - 15;
-                          const hitLabel =
-                            pillRect.l < pin.x + halfW &&
-                            pillRect.r > pin.x - halfW &&
-                            pillRect.t < labelBot &&
-                            pillRect.b > labelTop;
-                          return hitCircle || hitLabel;
-                        });
-                        const showPill = dist >= 105 && !collidesWithPin;
-                        return (
-                          <g key={`arc-${lnk.predicate}-${lnk.target_id}`}>
-                            <title>{`${lnk.predicate} → ${lnk.target_label}`}</title>
-                            <path
-                              d={`M ${from.x} ${from.y} Q ${midX} ${midY} ${to.x} ${to.y}`}
-                              fill="none"
-                              stroke="var(--accent)"
-                              strokeWidth="2"
-                              strokeDasharray="5 4"
-                            />
-                            {showPill && (
-                              <>
-                                <rect
-                                  x={midX - pillW / 2}
-                                  y={midY - 9}
-                                  width={pillW}
-                                  height="16"
-                                  rx="4"
-                                  fill="var(--paper-raised)"
-                                  stroke="var(--accent)"
-                                  strokeWidth="0.8"
-                                />
-                                <text
-                                  x={midX}
-                                  y={midY + 2}
-                                  textAnchor="middle"
-                                  fill="var(--accent)"
-                                  fontSize="8.8"
-                                  fontFamily="monospace"
-                                >
-                                  {lnk.predicate}
-                                </text>
-                              </>
-                            )}
-                          </g>
-                        );
-                      })}
-
-                    {/* Projected NGSI-LD Spatial / Auto-Topology Entity Pins */}
+                    {/* Pin / Node kèm Icon phân loại bên trong + Focus Mode */}
                     {canvasPins.map(({ entity, x, y, labelOffsetY }) => {
                       const st = getStatusConfig(entity.status_indicator);
+                      const Icon = getTypeIcon(entity.type);
                       const isSelected =
                         selectedEntity?.entity_id === entity.entity_id;
-                      const label = getEntityDisplayName(entity);
-                      const shortLabel =
-                        label.length > 22 ? `${label.slice(0, 21)}…` : label;
+                      const isDimmed =
+                        focusedNodeIds !== null &&
+                        !focusedNodeIds.has(entity.entity_id);
+                      const shortLabel = truncateLabel(
+                        getEntityDisplayName(entity)
+                      );
+                      const pillW = shortLabel.length * 6.0 + 18;
 
                       return (
                         <g
                           key={entity.entity_id}
                           data-pin-node="true"
                           transform={`translate(${x}, ${y})`}
+                          opacity={isDimmed ? 0.22 : 1}
+                          onMouseEnter={() => setHoveredId(entity.entity_id)}
+                          onMouseLeave={() =>
+                            setHoveredId((prev) =>
+                              prev === entity.entity_id ? null : prev
+                            )
+                          }
                           onClick={(ev) => {
                             ev.stopPropagation();
                             setSelectedId(entity.entity_id);
                           }}
-                          className="cursor-pointer"
+                          className="cursor-pointer transition-opacity duration-150"
                         >
-                          {/* Pulse Ring for warning / critical / busy */}
-                          {st.pulse && (
+                          {st.pulse && !isDimmed && (
                             <circle
-                              r={isSelected ? 22 : 17}
+                              r={isSelected ? 22 : 18}
                               fill={st.colorVar}
-                              fillOpacity="0.18"
+                              fillOpacity="0.16"
                             >
                               <animate
                                 attributeName="r"
-                                values={isSelected ? "12;25;12" : "10;20;10"}
+                                values={isSelected ? "15;25;15" : "13;21;13"}
                                 dur={
                                   entity.status_indicator === "critical"
                                     ? "1.5s"
@@ -1503,7 +1591,7 @@ export const DigitalTwinClient: React.FC = () => {
                               />
                               <animate
                                 attributeName="fill-opacity"
-                                values="0.32;0.04;0.32"
+                                values="0.28;0.04;0.28"
                                 dur={
                                   entity.status_indicator === "critical"
                                     ? "1.5s"
@@ -1514,46 +1602,52 @@ export const DigitalTwinClient: React.FC = () => {
                             </circle>
                           )}
 
-                          {/* Selection Halo */}
                           {isSelected && (
                             <circle
-                              r="15"
+                              r="18"
                               fill="none"
                               stroke="var(--accent)"
-                              strokeWidth="2.2"
+                              strokeWidth="2"
                             />
                           )}
 
-                          {/* Pin Outer & Core */}
                           <circle
-                            r={isSelected ? "10.5" : "8.5"}
+                            r={isSelected ? 15 : 13}
                             fill="var(--paper-white)"
                             stroke={st.colorVar}
-                            strokeWidth={isSelected ? "3" : "2.4"}
+                            strokeWidth={isSelected ? 2.6 : 2}
                           />
-                          <circle r="4.2" fill={st.colorVar} />
 
-                          {/* Crisp Callout Pill */}
+                          <Icon
+                            x={-6.5}
+                            y={-6.5}
+                            width={13}
+                            height={13}
+                            stroke={st.colorVar}
+                            strokeWidth={2.1}
+                          />
+
                           <g transform={`translate(0, ${labelOffsetY})`}>
                             <rect
-                              x={-(shortLabel.length * 3.1 + 10)}
-                              y="-15"
-                              width={shortLabel.length * 6.2 + 20}
+                              x={-pillW / 2}
+                              y="-14"
+                              width={pillW}
                               height="18"
                               rx="5"
                               fill={
                                 isSelected
                                   ? "var(--ink)"
-                                  : "var(--paper-raised)"
+                                  : "var(--paper-white)"
                               }
+                              fillOpacity={isSelected ? 1 : 0.94}
                               stroke={
                                 isSelected ? "var(--ink)" : "var(--line-hi)"
                               }
-                              strokeWidth="1"
+                              strokeWidth="0.9"
                             />
                             <text
                               x="0"
-                              y="-3"
+                              y="-2"
                               textAnchor="middle"
                               fill={
                                 isSelected ? "var(--paper-white)" : "var(--ink)"
@@ -1568,103 +1662,23 @@ export const DigitalTwinClient: React.FC = () => {
                       );
                     })}
                   </g>
-
-                  {/* Compass Rose & Scale Overlay (Fixed HUD) */}
-                  <g transform={`translate(${SVG_WIDTH - 48}, 38)`}>
-                    <circle
-                      r="17"
-                      fill="var(--paper-raised)"
-                      stroke="var(--line-hi)"
-                      strokeWidth="1"
-                    />
-                    <polygon points="0,-11 4,3 0,0 -4,3" fill="var(--accent)" />
-                    <text
-                      x="0"
-                      y="12"
-                      textAnchor="middle"
-                      fill="var(--muted)"
-                      fontSize="8.5"
-                      fontWeight="700"
-                    >
-                      N
-                    </text>
-                  </g>
                 </svg>
 
                 {isLoading && (
                   <div className="absolute inset-0 bg-paper/70 backdrop-blur-[1px] flex items-center justify-center">
                     <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-paper-white border border-line shadow-card text-xs font-medium text-ink">
                       <RefreshCw className="w-4 h-4 animate-spin text-accent" />
-                      Đang đồng bộ không gian thực thể số...
+                      Đang tải Bản sao số...
                     </div>
                   </div>
-                )}
-              </div>
-
-              {/* Map Footer Status */}
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-line bg-paper-subtle/50 text-xs text-muted">
-                <div className="flex flex-wrap items-center gap-3">
-                  {hasSpatialEntities || canvasPins.length === 0 ? (
-                    <span>
-                      Hiển thị{" "}
-                      <strong className="text-ink tabular-nums">
-                        {projectedPins.length}
-                      </strong>{" "}
-                      điểm thực thể có tọa độ GPS
-                    </span>
-                  ) : (
-                    <span>
-                      Hiển thị{" "}
-                      <strong className="text-ink tabular-nums">
-                        {canvasPins.length}
-                      </strong>{" "}
-                      thực thể logic từ Plugin (tự động sắp xếp theo loại & đồ thị quan hệ)
-                    </span>
-                  )}
-                  <span className="text-dim hidden sm:inline">•</span>
-                  <span className="hidden sm:inline">
-                    Kéo chuột để di chuyển bản đồ, bấm vào điểm nút để mở Đồ thị
-                    & JSON-LD
-                  </span>
-                </div>
-
-                {nonSpatialCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("grid")}
-                    className="text-accent hover:underline font-medium inline-flex items-center gap-1"
-                  >
-                    Xem thêm {nonSpatialCount} thực thể logic (không tọa độ GPS)
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
                 )}
               </div>
             </div>
           ) : (
             /* ═══════════════════════════════════════════════════════════
-               CHẾ ĐỘ LƯỚI THỰC THỂ SỐ (ENTITY GRID CHO CẢ CÓ & KHÔNG GPS)
+               CHẾ ĐỘ DANH SÁCH (SẠCH & TỐI GIẢN: TÊN + LOẠI, TRẠNG THÁI, LIÊN KẾT)
                ═══════════════════════════════════════════════════════════ */
             <div className="card p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-line pb-3">
-                <div className="flex items-center gap-2 text-xs">
-                  <LayoutGrid className="w-4 h-4 text-accent" />
-                  <span className="font-semibold text-ink">
-                    Lưới Thực thể Số (Digital Twin Entity Grid)
-                  </span>
-                  <span className="mono-tag tabular-nums">
-                    {filteredEntities.length} thực thể
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("map")}
-                  className="btn-ghost btn-sm"
-                >
-                  <MapIcon className="w-3.5 h-3.5" />
-                  Chuyển sang Bản đồ 2D
-                </button>
-              </div>
-
               {filteredEntities.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted">
                   Không có thực thể nào khớp với bộ lọc hiện tại.
@@ -1683,45 +1697,30 @@ export const DigitalTwinClient: React.FC = () => {
                         type="button"
                         onClick={() => setSelectedId(entity.entity_id)}
                         className={clsx(
-                          "card-interactive text-left p-3.5 space-y-2.5",
+                          "card-interactive text-left p-3.5 space-y-3",
                           isSelected &&
                             "ring-2 ring-accent border-accent bg-accent-soft/30"
                         )}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-paper-subtle border border-line text-accent shrink-0">
                               <Icon className="w-4 h-4" />
                             </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-ink truncate">
-                                {getEntityDisplayName(entity)}
-                              </div>
-                              <div className="text-[11px] font-mono text-dim truncate">
-                                {getShortUrn(entity.entity_id)}
-                              </div>
+                            <div className="text-sm font-semibold text-ink truncate">
+                              {getEntityDisplayName(entity)}
                             </div>
                           </div>
-                          <span className="tag-chip shrink-0">{entity.type}</span>
+                          <span className="tag-chip shrink-0">
+                            {getTypeLabel(entity.type)}
+                          </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line text-[11px]">
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-line/70 text-xs">
                           <span className={st.badgeClass}>{st.label}</span>
-                          <span className="text-dim font-mono tabular-nums">
-                            {entity.coordinates
-                              ? `${entity.coordinates[0].toFixed(4)}, ${entity.coordinates[1].toFixed(4)}`
-                              : "Logical (No GPS)"}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between text-[11px] text-muted">
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-muted tabular-nums">
                             <GitFork className="w-3 h-3 text-accent" />
-                            {entity.relationships.length} liên kết đồ thị
-                          </span>
-                          <span className="inline-flex items-center gap-1 tabular-nums">
-                            <Clock className="w-3 h-3" />
-                            {formatTimeShort(entity.updated_at)}
+                            {entity.relationships.length} liên kết
                           </span>
                         </div>
                       </button>
@@ -1734,14 +1733,13 @@ export const DigitalTwinClient: React.FC = () => {
         </div>
 
         {/* ═══════════════════════════════════════════════════════════
-            3. ENTITY INSPECTOR PANEL / DRAWER (BÊN PHẢI)
+            3. INSPECTOR DRAWER BÊN PHẢI (2 TAB: TỔNG QUAN / KỸ THUẬT)
            ═══════════════════════════════════════════════════════════ */}
         {selectedEntity && (
           <aside
             aria-label="Chi tiết thực thể bản sao số"
-            className="lg:col-span-5 xl:col-span-4 card overflow-hidden animate-scale-in"
+            className="lg:col-span-4 card overflow-hidden animate-scale-in"
           >
-            {/* Inspector Header */}
             <div className="p-4 border-b border-line bg-paper-subtle/50 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -1755,7 +1753,9 @@ export const DigitalTwinClient: React.FC = () => {
                   })()}
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="tag-chip">{selectedEntity.type}</span>
+                      <span className="tag-chip">
+                        {getTypeLabel(selectedEntity.type)}
+                      </span>
                       <span
                         className={
                           getStatusConfig(selectedEntity.status_indicator)
@@ -1784,22 +1784,6 @@ export const DigitalTwinClient: React.FC = () => {
                 </button>
               </div>
 
-              <div className="p-2 rounded-lg bg-paper-white border border-line font-mono text-[11px] text-ink-soft break-all">
-                {selectedEntity.entity_id}
-              </div>
-
-              {/* PII Gatekeeper Security Assurance Badge */}
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-semantic-emerald/25 bg-success-light text-xs">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-semantic-emerald">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  🛡️ PII Gatekeeper Protected
-                </span>
-                <span className="text-[11px] text-muted">
-                  Zero PII Leaked
-                </span>
-              </div>
-
-              {/* Inspector Tabs */}
               <div
                 className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-paper-white border border-line"
                 role="tablist"
@@ -1807,69 +1791,50 @@ export const DigitalTwinClient: React.FC = () => {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={inspectorTab === "graph"}
-                  onClick={() => setInspectorTab("graph")}
+                  aria-selected={inspectorTab === "overview"}
+                  onClick={() => setInspectorTab("overview")}
                   className={clsx(
                     "inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-all",
-                    inspectorTab === "graph"
+                    inspectorTab === "overview"
                       ? "bg-accent-solid text-white shadow-sm"
                       : "text-muted hover:text-ink"
                   )}
                 >
                   <GitFork className="w-3.5 h-3.5" />
-                  Thuộc tính & Đồ thị
+                  Tổng quan
                 </button>
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={inspectorTab === "jsonld"}
-                  onClick={() => setInspectorTab("jsonld")}
+                  aria-selected={inspectorTab === "technical"}
+                  onClick={() => setInspectorTab("technical")}
                   className={clsx(
                     "inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-all",
-                    inspectorTab === "jsonld"
+                    inspectorTab === "technical"
                       ? "bg-accent-solid text-white shadow-sm"
                       : "text-muted hover:text-ink"
                   )}
                 >
                   <Code2 className="w-3.5 h-3.5" />
-                  JSON-LD (@context)
+                  Kỹ thuật
                 </button>
               </div>
             </div>
 
-            {/* Inspector Body */}
-            <div className="p-4 max-h-[560px] overflow-y-auto space-y-4">
-              {inspectorTab === "graph" ? (
+            <div className="p-4 max-h-[540px] overflow-y-auto space-y-4">
+              {inspectorTab === "overview" ? (
                 <>
-                  {/* Spatial Coordinates Summary */}
-                  <div className="p-3 rounded-lg bg-paper-subtle/70 border border-line flex items-center justify-between gap-2 text-xs">
-                    <span className="text-muted inline-flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-accent" />
-                      Tọa độ PostGIS (WGS84):
-                    </span>
-                    {selectedEntity.coordinates ? (
-                      <span className="font-mono font-semibold text-ink tabular-nums">
-                        [{selectedEntity.coordinates[0].toFixed(5)},{" "}
-                        {selectedEntity.coordinates[1].toFixed(5)}]
-                      </span>
-                    ) : (
-                      <span className="text-dim italic">
-                        Thực thể logic (Không gắn GPS)
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Normalized Attributes */}
+                  {/* Thuộc tính chính */}
                   <div className="space-y-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">
-                      Thuộc tính Chuẩn hóa (NGSI-LD Properties)
+                      Thuộc tính chính
                     </h3>
                     {(() => {
                       const props = extractNormalizedProperties(selectedEntity);
                       if (props.length === 0) {
                         return (
                           <div className="p-3 rounded-lg border border-line text-xs text-muted">
-                            Thực thể chưa khai báo thuộc tính mở rộng.
+                            Chưa có thuộc tính bổ sung.
                           </div>
                         );
                       }
@@ -1898,11 +1863,11 @@ export const DigitalTwinClient: React.FC = () => {
                     })()}
                   </div>
 
-                  {/* Linked Graph Relationships */}
+                  {/* Thực thể liên quan */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">
-                        Liên kết Đồ thị Ngữ cảnh (Linked Graph)
+                        Thực thể liên quan
                       </h3>
                       <span className="tag-chip tabular-nums">
                         {selectedGraphLinks.length} liên kết
@@ -1911,8 +1876,7 @@ export const DigitalTwinClient: React.FC = () => {
 
                     {selectedGraphLinks.length === 0 ? (
                       <div className="p-3.5 rounded-lg border border-dashed border-line text-xs text-muted text-center">
-                        Thực thể này hiện chưa có cạnh liên kết (`Relationship`)
-                        sang thực thể khác.
+                        Chưa có liên kết sang thực thể khác.
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -1925,7 +1889,7 @@ export const DigitalTwinClient: React.FC = () => {
                               disabled={!rel.existsInLoaded}
                               onClick={() => handleJumpToEntity(rel.target_id)}
                               className={clsx(
-                                "w-full text-left p-3 rounded-lg border transition-all flex items-center justify-between gap-2.5",
+                                "w-full text-left p-2.5 rounded-lg border transition-all flex items-center justify-between gap-2.5",
                                 rel.existsInLoaded
                                   ? "bg-paper-white border-line hover:border-accent hover:bg-accent-soft/40 cursor-pointer group"
                                   : "bg-paper-subtle/50 border-line opacity-75 cursor-default"
@@ -1934,16 +1898,13 @@ export const DigitalTwinClient: React.FC = () => {
                               <div className="min-w-0 space-y-1">
                                 <div className="flex items-center gap-1.5 text-[11px] font-mono text-accent">
                                   <span>
-                                    {rel.direction === "outbound" ? "──" : "◀──"}
+                                    {rel.direction === "outbound" ? "→" : "←"}
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded bg-accent-soft font-semibold">
+                                  <span className="font-semibold">
                                     {rel.predicate}
                                   </span>
-                                  <span>
-                                    {rel.direction === "outbound" ? "──▶" : "──"}
-                                  </span>
                                   <span className="tag-chip">
-                                    {rel.target_type}
+                                    {getTypeLabel(rel.target_type)}
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-2 min-w-0">
@@ -1951,9 +1912,6 @@ export const DigitalTwinClient: React.FC = () => {
                                   <span className="text-xs font-semibold text-ink truncate">
                                     {rel.target_label}
                                   </span>
-                                </div>
-                                <div className="text-[10.5px] font-mono text-dim truncate">
-                                  {rel.target_id}
                                 </div>
                               </div>
 
@@ -1968,53 +1926,85 @@ export const DigitalTwinClient: React.FC = () => {
                   </div>
                 </>
               ) : (
-                /* Tab 2: Chuẩn Quốc tế ETSI NGSI-LD JSON-LD (@context) */
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-semantic-emerald" />
-                        ETSI NGSI-LD v1.6 Payload
-                      </div>
-                      <p className="text-[11px] text-muted">
-                        Tương thích liên thông FIWARE Orion-LD & Smart Data
-                        Models quốc tế.
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyJsonLd()}
-                      className="btn-accent btn-sm shrink-0"
-                    >
-                      {copiedJsonLd ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          Đã sao chép!
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          Copy JSON-LD
-                        </>
-                      )}
-                    </button>
+                /* Tab 2: Kỹ thuật (PII Gatekeeper, URN, WGS84, JSON-LD) */
+                <div className="space-y-3.5">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-semantic-emerald/25 bg-success-light text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-semantic-emerald">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      PII Gatekeeper Protected
+                    </span>
+                    <span className="text-[11px] text-muted">
+                      Zero PII Leaked
+                    </span>
                   </div>
 
-                  <pre
-                    className="p-3.5 rounded-xl font-mono text-[11.5px] leading-relaxed overflow-x-auto border"
-                    style={{
-                      background: "var(--plate)",
-                      color: "#E2E8F0",
-                      borderColor: "var(--plate-border)",
-                    }}
-                  >
-                    {JSON.stringify(
-                      buildCanonicalJsonLd(selectedEntity),
-                      null,
-                      2
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-dim">
+                      URN định danh
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-paper-subtle border border-line font-mono text-[11px] text-ink-soft break-all">
+                      {selectedEntity.entity_id}
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-paper-subtle/70 border border-line flex items-center justify-between gap-2 text-xs">
+                    <span className="text-muted inline-flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-accent" />
+                      Tọa độ PostGIS (WGS84):
+                    </span>
+                    {selectedEntity.coordinates ? (
+                      <span className="font-mono font-semibold text-ink tabular-nums">
+                        [{selectedEntity.coordinates[0].toFixed(5)},{" "}
+                        {selectedEntity.coordinates[1].toFixed(5)}]
+                      </span>
+                    ) : (
+                      <span className="text-dim italic">
+                        Chưa gắn tọa độ GPS
+                      </span>
                     )}
-                  </pre>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-semantic-emerald" />
+                        ETSI NGSI-LD v1.6 (@context)
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyJsonLd()}
+                        className="btn-accent btn-sm shrink-0"
+                      >
+                        {copiedJsonLd ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            Đã sao chép!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            Copy JSON-LD
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <pre
+                      className="p-3 rounded-xl font-mono text-[11px] leading-relaxed overflow-x-auto border"
+                      style={{
+                        background: "var(--plate)",
+                        color: "#E2E8F0",
+                        borderColor: "var(--plate-border)",
+                      }}
+                    >
+                      {JSON.stringify(
+                        buildCanonicalJsonLd(selectedEntity),
+                        null,
+                        2
+                      )}
+                    </pre>
+                  </div>
                 </div>
               )}
             </div>
