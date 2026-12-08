@@ -21,7 +21,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT * FROM {{TENANT_SCHEMA}}.hr_leave_balances WHERE employee_id = $1 AND year = extract(year from current_date);",
+        "query": "SELECT id AS employee_id, COALESCE(annual_leave_balance, 0) AS remaining_days FROM {{TENANT_SCHEMA}}.hr_employees WHERE id = $1::uuid;",
         "options": {
           "queryReplacement": "={{$json.body.employee_id}}"
         }

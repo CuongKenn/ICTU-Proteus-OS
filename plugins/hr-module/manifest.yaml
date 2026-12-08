@@ -87,13 +87,13 @@ workflows:
   - id: "wf_leave_request"
     file: "workflows/leave_request.json"
     name: "HR Leave Request Workflow"
-    description: "Xử lý luồng duyệt/từ chối đơn nghỉ phép"
+    description: "Tạo đơn xin nghỉ phép mới hoặc duyệt/từ chối đơn nghỉ phép cho nhân viên"
     trigger: "webhook"
 
   - id: "wf_employee_onboarding"
     file: "workflows/employee_onboarding.json"
     name: "Employee Onboarding Workflow"
-    description: "Tạo tài khoản hệ thống khi nhân viên mới vào"
+    description: "Thêm nhân sự mới vào hệ thống HR và khởi tạo quy trình onboarding"
     trigger: "webhook"
 
   - id: "wf_leave_balance_reset"
@@ -106,7 +106,7 @@ workflows:
   - id: "wf_attendance_checkin"
     file: "workflows/attendance_checkin.json"
     name: "Attendance Check-in/Check-out"
-    description: "Xử lý sự kiện chấm công vào/ra"
+    description: "Xử lý sự kiện chấm công vào/ra cho nhân viên"
     trigger: "webhook"
 
   - id: "wf_leave_balance_check"
