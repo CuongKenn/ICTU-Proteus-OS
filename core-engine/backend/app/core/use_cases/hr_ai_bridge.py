@@ -1,0 +1,751 @@
+# Copyright (c) 2026 CuongKenn & ICTU Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Bridge thực thi nghiệp vụ HR thật vào PostgreSQL (tenant_<id>, FORCE RLS)
+# khi AI Command được phê duyệt HITL cho các workflow HR cốt lõi:
+# - hr.wf_leave_request      (tạo đơn hoặc duyệt/từ chối đơn nghỉ phép)
+# - hr.wf_attendance_checkin (chấm công vào / ra)
+# - hr.wf_employee_onboarding (thêm nhân sự mới + khởi tạo tác vụ onboarding)
+
+from __future__ import annotations
+
+import re
+import unicodedata
+import uuid
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+HR_BRIDGE_ACTIONS: frozenset[str] = frozenset(
+    {
+        "hr.wf_leave_request",
+        "hr.wf_attendance_checkin",
+        "hr.wf_employee_onboarding",
+    }
+)
+
+_SCHEMA_RE = re.compile(r"^tenant_[0-9a-f_]+$")
+_CODE_RE = re.compile(r"\b(NV\d+)\b", re.IGNORECASE)
+_DAYS_RE = re.compile(r"(\d+)\s*(?:ngày|ngay)\b", re.IGNORECASE)
+_ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_EMAIL_RE = re.compile(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})")
+
+
+def _tenant_schema(tenant_id: Any) -> str:
+    uid = uuid.UUID(str(tenant_id))
+    schema = f"tenant_{str(uid).replace('-', '_')}"
+    if not _SCHEMA_RE.match(schema):
+        raise ValueError(f"Tenant schema không hợp lệ: {schema}")
+    return schema
+
+
+def _fold_text(value: str) -> str:
+    replaced = (value or "").replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFKD", replaced)
+    stripped = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", stripped).strip().lower()
+
+
+def _slugify_ascii(value: str) -> str:
+    folded = _fold_text(value)
+    return re.sub(r"[^a-z0-9]+", "", folded) or "member"
+
+
+def _to_uuid(value: Any) -> uuid.UUID | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+async def _set_tenant_rls(session: AsyncSession, tenant_uuid: uuid.UUID) -> None:
+    await session.execute(
+        text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+        {"tid": str(tenant_uuid)},
+    )
+
+
+async def _list_employees(
+    session: AsyncSession, schema: str, tenant_uuid: uuid.UUID
+) -> list[dict[str, Any]]:
+    q = text(
+        f"SELECT id, employee_code, full_name, email, "  # nosec B608
+        f"COALESCE(annual_leave_balance, 0) AS annual_leave_balance, department_id "
+        f"FROM {schema}.hr_employees WHERE tenant_id = :tid "
+        f"ORDER BY employee_code ASC"
+    )
+    res = await session.execute(q, {"tid": tenant_uuid})
+    return [dict(row) for row in res.mappings().all()]
+
+
+def _match_employee(
+    employees: list[dict[str, Any]],
+    params: dict[str, Any],
+    approver_email: str | None = None,
+) -> dict[str, Any] | None:
+    if not employees:
+        return None
+
+    emp_id = _to_uuid(params.get("employee_id"))
+    if emp_id is not None:
+        for emp in employees:
+            if _to_uuid(emp.get("id")) == emp_id:
+                return emp
+
+    raw_input = str(params.get("raw_input") or "")
+    code_hint = str(params.get("employee_code") or "").strip().upper()
+    if not code_hint:
+        m_code = _CODE_RE.search(raw_input)
+        if m_code:
+            code_hint = m_code.group(1).upper()
+    if code_hint:
+        for emp in employees:
+            if str(emp.get("employee_code") or "").strip().upper() == code_hint:
+                return emp
+
+    name_hint = str(
+        params.get("employee_name") or params.get("full_name") or ""
+    ).strip()
+    if name_hint:
+        folded_hint = _fold_text(name_hint)
+        for emp in employees:
+            if _fold_text(str(emp.get("full_name") or "")) == folded_hint:
+                return emp
+        for emp in employees:
+            emp_folded = _fold_text(str(emp.get("full_name") or ""))
+            if emp_folded and (folded_hint in emp_folded or emp_folded in folded_hint):
+                return emp
+
+    folded_raw = _fold_text(raw_input)
+    if folded_raw:
+        by_len = sorted(
+            employees,
+            key=lambda e: len(str(e.get("full_name") or "")),
+            reverse=True,
+        )
+        for emp in by_len:
+            emp_folded = _fold_text(str(emp.get("full_name") or ""))
+            if emp_folded and emp_folded in folded_raw:
+                return emp
+
+    email_hint = str(params.get("email") or "").strip().lower()
+    if email_hint:
+        for emp in employees:
+            if str(emp.get("email") or "").strip().lower() == email_hint:
+                return emp
+
+    if approver_email and (
+        not name_hint and ("toi" in folded_raw or "minh" in folded_raw or not raw_input)
+    ):
+        app_lower = approver_email.strip().lower()
+        for emp in employees:
+            if str(emp.get("email") or "").strip().lower() == app_lower:
+                return emp
+
+    return None
+
+
+def _parse_leave_dates(params: dict[str, Any]) -> tuple[date, date, int]:
+    raw_input = str(params.get("raw_input") or "")
+    folded = _fold_text(raw_input)
+
+    duration = params.get("duration_days")
+    days: int | None = None
+    if duration is not None:
+        try:
+            days = max(1, int(duration))
+        except (TypeError, ValueError):
+            days = None
+    if days is None:
+        m_days = _DAYS_RE.search(raw_input)
+        days = max(1, int(m_days.group(1))) if m_days else 1
+
+    start_val: date | None = None
+    raw_start = params.get("start_date")
+    if isinstance(raw_start, date):
+        start_val = raw_start
+    elif isinstance(raw_start, str) and raw_start.strip():
+        try:
+            start_val = date.fromisoformat(raw_start.strip()[:10])
+        except ValueError:
+            start_val = None
+    if start_val is None:
+        dates = _ISO_DATE_RE.findall(raw_input)
+        if dates:
+            try:
+                start_val = date.fromisoformat(dates[0])
+            except ValueError:
+                start_val = None
+    if start_val is None:
+        today = date.today()
+        if "hom nay" in folded:
+            start_val = today
+        else:
+            start_val = today + timedelta(days=1)
+
+    end_val: date | None = None
+    raw_end = params.get("end_date")
+    if isinstance(raw_end, date):
+        end_val = raw_end
+    elif isinstance(raw_end, str) and raw_end.strip():
+        try:
+            end_val = date.fromisoformat(raw_end.strip()[:10])
+        except ValueError:
+            end_val = None
+    if end_val is None or end_val < start_val:
+        end_val = start_val + timedelta(days=days - 1)
+    else:
+        days = max(days, (end_val - start_val).days + 1)
+
+    return start_val, end_val, days
+
+
+def _detect_leave_mode(params: dict[str, Any]) -> str:
+    op = str(params.get("operation") or "").strip().lower()
+    if op in {"approve", "approved"}:
+        return "APPROVE"
+    if op in {"reject", "rejected"}:
+        return "REJECT"
+    if op in {"create", "submit", "new"}:
+        return "CREATE"
+
+    folded = _fold_text(str(params.get("raw_input") or ""))
+    is_create = any(
+        kw in folded for kw in ("tao", "gui", "xin nghi", "dang ky", "nop don")
+    )
+    if not is_create:
+        if "tu choi" in folded or "reject" in folded:
+            return "REJECT"
+        if "duyet" in folded or "approve" in folded:
+            return "APPROVE"
+    return "CREATE"
+
+
+def _extract_new_employee_name(params: dict[str, Any]) -> str:
+    explicit = str(params.get("full_name") or params.get("employee_name") or "").strip()
+    if explicit:
+        return explicit
+
+    raw = str(params.get("raw_input") or "").strip()
+    patterns = [
+        r"(?:tên\s+là|tên|nhân\s*sự|nhân\s*viên|cho|onboarding)\s+"
+        r"([A-ZÀ-ỸĐ][^\d,;.\n]{1,60})",
+        r"(?:thêm|tạo|tuyển)\s+(?:mới\s+)?(?:hồ\s*sơ\s+)?"
+        r"([A-ZÀ-ỸĐ][^\d,;.\n]{1,60})",
+    ]
+    for pat in patterns:
+        match = re.search(pat, raw)
+        if match:
+            cand = match.group(1).strip()
+            cand = re.split(
+                r"\s+(?:vào\s+phòng|phòng|bộ\s+phận|vị\s+trí|chức\s+vụ|email|với)\b",
+                cand,
+                maxsplit=1,
+                flags=re.IGNORECASE,
+            )[0].strip(" .,-:")
+            if len(cand.split()) >= 2:
+                return cand
+
+    cap_groups = re.findall(
+        r"\b(?:[A-ZÀ-ỸĐ][a-zà-ỹđ]+(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+)+)\b",
+        raw,
+    )
+    for grp in cap_groups:
+        folded = _fold_text(grp)
+        if folded not in {"phong ban", "nhan su", "cong nghe thong tin"}:
+            return grp.strip()
+
+    raise ValueError(
+        "Vui lòng nêu rõ họ tên nhân sự cần thêm (VD: 'Thêm nhân sự Nguyễn Thành Trung')."
+    )
+
+
+async def _handle_leave_request(
+    session: AsyncSession,
+    schema: str,
+    tenant_uuid: uuid.UUID,
+    approver_uuid: uuid.UUID,
+    approver_email: str | None,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    employees = await _list_employees(session, schema, tenant_uuid)
+    emp = _match_employee(employees, params, approver_email=approver_email)
+    if emp is None:
+        raise ValueError(
+            "Không tìm thấy nhân viên phù hợp trong HR (vui lòng ghi rõ họ tên hoặc mã NV)."
+        )
+
+    emp_uuid = _to_uuid(emp["id"])
+    emp_name = str(emp.get("full_name") or emp.get("employee_code") or "")
+    emp_code = str(emp.get("employee_code") or "")
+    mode = _detect_leave_mode(params)
+    note = (
+        str(params.get("reason") or params.get("reviewer_note") or "").strip() or None
+    )
+    start_date, end_date, duration_days = _parse_leave_dates(params)
+
+    if mode in {"APPROVE", "REJECT"}:
+        req_id = _to_uuid(params.get("request_id"))
+        target_status = "APPROVED" if mode == "APPROVE" else "REJECTED"
+        if req_id is not None:
+            find_q = text(
+                f"SELECT id, duration_days, start_date, end_date "  # nosec B608
+                f"FROM {schema}.hr_leave_requests "
+                f"WHERE id = :rid AND tenant_id = :tid AND status = 'PENDING_APPROVAL' "
+                f"LIMIT 1"
+            )
+            row = (
+                (await session.execute(find_q, {"rid": req_id, "tid": tenant_uuid}))
+                .mappings()
+                .first()
+            )
+        else:
+            find_q = text(
+                f"SELECT id, duration_days, start_date, end_date "  # nosec B608
+                f"FROM {schema}.hr_leave_requests "
+                f"WHERE employee_id = :eid AND tenant_id = :tid "
+                f"AND status = 'PENDING_APPROVAL' "
+                f"ORDER BY created_at DESC LIMIT 1"
+            )
+            row = (
+                (await session.execute(find_q, {"eid": emp_uuid, "tid": tenant_uuid}))
+                .mappings()
+                .first()
+            )
+
+        if row is not None:
+            actual_days = int(row.get("duration_days") or duration_days)
+            upd_q = text(
+                f"UPDATE {schema}.hr_leave_requests "  # nosec B608
+                f"SET status = :st, approved_by = :aby, "
+                f"reviewer_note = COALESCE(:note, reviewer_note) "
+                f"WHERE id = :rid AND tenant_id = :tid "
+                f"RETURNING id, status, start_date, end_date, duration_days"
+            )
+            updated = (
+                (
+                    await session.execute(
+                        upd_q,
+                        {
+                            "st": target_status,
+                            "aby": approver_uuid,
+                            "note": note
+                            or (
+                                "Đã duyệt qua Proteus AI"
+                                if mode == "APPROVE"
+                                else "Từ chối qua Proteus AI"
+                            ),
+                            "rid": row["id"],
+                            "tid": tenant_uuid,
+                        },
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            if mode == "APPROVE" and actual_days > 0:
+                await session.execute(
+                    text(
+                        f"UPDATE {schema}.hr_employees "  # nosec B608
+                        f"SET annual_leave_balance = GREATEST(0, COALESCE(annual_leave_balance, 0) - :d) "
+                        f"WHERE id = :eid AND tenant_id = :tid"
+                    ),
+                    {"d": actual_days, "eid": emp_uuid, "tid": tenant_uuid},
+                )
+            verdict = "đã được duyệt" if mode == "APPROVE" else "đã bị từ chối"
+            return {
+                "ok": True,
+                "mode": mode.lower(),
+                "request_id": str(updated["id"]),
+                "employee_id": str(emp_uuid),
+                "employee_code": emp_code,
+                "employee_name": emp_name,
+                "start_date": str(updated["start_date"]),
+                "end_date": str(updated["end_date"]),
+                "duration_days": int(updated["duration_days"]),
+                "status": updated["status"],
+                "markdown": (
+                    f"✅ Đơn nghỉ phép của **{emp_name}** ({emp_code}) "
+                    f"({updated['start_date']} → {updated['end_date']}, "
+                    f"{updated['duration_days']} ngày) {verdict}."
+                ),
+            }
+
+    final_status = (
+        "APPROVED"
+        if mode == "APPROVE"
+        else ("REJECTED" if mode == "REJECT" else "PENDING_APPROVAL")
+    )
+    ins_q = text(
+        f"INSERT INTO {schema}.hr_leave_requests "  # nosec B608
+        f"(employee_id, start_date, end_date, duration_days, status, approved_by, reviewer_note, tenant_id) "
+        f"VALUES (:eid, :sd, :ed, :days, :st, :aby, :note, :tid) "
+        f"RETURNING id, status, start_date, end_date, duration_days"
+    )
+    created = (
+        (
+            await session.execute(
+                ins_q,
+                {
+                    "eid": emp_uuid,
+                    "sd": start_date,
+                    "ed": end_date,
+                    "days": duration_days,
+                    "st": final_status,
+                    "aby": (
+                        approver_uuid
+                        if final_status in {"APPROVED", "REJECTED"}
+                        else None
+                    ),
+                    "note": note or str(params.get("raw_input") or "")[:300] or None,
+                    "tid": tenant_uuid,
+                },
+            )
+        )
+        .mappings()
+        .one()
+    )
+
+    if final_status == "APPROVED" and duration_days > 0:
+        await session.execute(
+            text(
+                f"UPDATE {schema}.hr_employees "  # nosec B608
+                f"SET annual_leave_balance = GREATEST(0, COALESCE(annual_leave_balance, 0) - :d) "
+                f"WHERE id = :eid AND tenant_id = :tid"
+            ),
+            {"d": duration_days, "eid": emp_uuid, "tid": tenant_uuid},
+        )
+
+    return {
+        "ok": True,
+        "mode": mode.lower(),
+        "request_id": str(created["id"]),
+        "employee_id": str(emp_uuid),
+        "employee_code": emp_code,
+        "employee_name": emp_name,
+        "start_date": str(created["start_date"]),
+        "end_date": str(created["end_date"]),
+        "duration_days": int(created["duration_days"]),
+        "status": created["status"],
+        "markdown": (
+            f"✅ Đã ghi nhận đơn nghỉ phép vào HR cho **{emp_name}** ({emp_code}): "
+            f"{created['start_date']} → {created['end_date']} ({created['duration_days']} ngày, "
+            f"trạng thái `{created['status']}`)."
+        ),
+    }
+
+
+async def _handle_attendance(
+    session: AsyncSession,
+    schema: str,
+    tenant_uuid: uuid.UUID,
+    approver_email: str | None,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    employees = await _list_employees(session, schema, tenant_uuid)
+    emp = _match_employee(employees, params, approver_email=approver_email)
+    if emp is None:
+        raise ValueError(
+            "Không tìm thấy nhân viên phù hợp trong HR để chấm công (vui lòng ghi rõ tên hoặc mã NV)."
+        )
+
+    emp_uuid = _to_uuid(emp["id"])
+    emp_name = str(emp.get("full_name") or emp.get("employee_code") or "")
+    emp_code = str(emp.get("employee_code") or "")
+    raw_input = str(params.get("raw_input") or "")
+    folded = _fold_text(raw_input)
+
+    ev = str(params.get("event_type") or "").strip().upper()
+    if ev not in {"CHECK_IN", "CHECK_OUT"}:
+        if any(k in folded for k in ("ra ca", "tan lam", "check out", "checkout")):
+            ev = "CHECK_OUT"
+        else:
+            ev = "CHECK_IN"
+
+    location = str(params.get("location") or "Văn phòng chính (Proteus AI)").strip()
+
+    if ev == "CHECK_OUT":
+        find_open = text(
+            f"SELECT id FROM {schema}.hr_attendance_logs "  # nosec B608
+            f"WHERE employee_id = :eid AND tenant_id = :tid AND check_out_time IS NULL "
+            f"ORDER BY check_in_time DESC LIMIT 1"
+        )
+        open_row = (
+            (await session.execute(find_open, {"eid": emp_uuid, "tid": tenant_uuid}))
+            .mappings()
+            .first()
+        )
+        if open_row is not None:
+            upd = text(
+                f"UPDATE {schema}.hr_attendance_logs "  # nosec B608
+                f"SET check_out_time = NOW(), "
+                f"worked_hours = ROUND(GREATEST(0.1, EXTRACT(EPOCH FROM (NOW() - check_in_time)) / 3600.0)::numeric, 2) "
+                f"WHERE id = :lid AND tenant_id = :tid "
+                f"RETURNING id, worked_hours"
+            )
+            out_row = (
+                (
+                    await session.execute(
+                        upd, {"lid": open_row["id"], "tid": tenant_uuid}
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            return {
+                "ok": True,
+                "log_id": str(out_row["id"]),
+                "employee_id": str(emp_uuid),
+                "employee_name": emp_name,
+                "event_type": "CHECK_OUT",
+                "worked_hours": float(out_row["worked_hours"]),
+                "markdown": (
+                    f"✅ Đã chấm công **Check-out** cho **{emp_name}** ({emp_code}) "
+                    f"— Số giờ ghi nhận: {out_row['worked_hours']}h."
+                ),
+            }
+
+        ins_out = text(
+            f"INSERT INTO {schema}.hr_attendance_logs "  # nosec B608
+            f"(employee_id, log_time, check_in_time, check_out_time, worked_hours, location, device_id, tenant_id) "
+            f"VALUES (:eid, NOW() - INTERVAL '8 hours', NOW() - INTERVAL '8 hours', NOW(), 8.0, :loc, 'Proteus-AI', :tid) "
+            f"RETURNING id, worked_hours"
+        )
+        out_row = (
+            (
+                await session.execute(
+                    ins_out, {"eid": emp_uuid, "loc": location, "tid": tenant_uuid}
+                )
+            )
+            .mappings()
+            .one()
+        )
+        return {
+            "ok": True,
+            "log_id": str(out_row["id"]),
+            "employee_id": str(emp_uuid),
+            "employee_name": emp_name,
+            "event_type": "CHECK_OUT",
+            "worked_hours": 8.0,
+            "markdown": f"✅ Đã ghi nhận **Check-out** cho **{emp_name}** ({emp_code}).",
+        }
+
+    ins_in = text(
+        f"INSERT INTO {schema}.hr_attendance_logs "  # nosec B608
+        f"(employee_id, log_time, check_in_time, location, device_id, tenant_id) "
+        f"VALUES (:eid, NOW(), NOW(), :loc, 'Proteus-AI', :tid) "
+        f"RETURNING id, check_in_time"
+    )
+    in_row = (
+        (
+            await session.execute(
+                ins_in, {"eid": emp_uuid, "loc": location, "tid": tenant_uuid}
+            )
+        )
+        .mappings()
+        .one()
+    )
+    return {
+        "ok": True,
+        "log_id": str(in_row["id"]),
+        "employee_id": str(emp_uuid),
+        "employee_name": emp_name,
+        "event_type": "CHECK_IN",
+        "location": location,
+        "markdown": (
+            f"✅ Đã chấm công **Check-in** vào hệ thống HR cho **{emp_name}** "
+            f"({emp_code}) tại `{location}`."
+        ),
+    }
+
+
+async def _handle_onboarding(
+    session: AsyncSession,
+    schema: str,
+    tenant_uuid: uuid.UUID,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    employees = await _list_employees(session, schema, tenant_uuid)
+    full_name = _extract_new_employee_name(params)
+    raw_input = str(params.get("raw_input") or "")
+    folded_raw = _fold_text(raw_input)
+
+    dept_q = text(
+        f"SELECT id, code, name FROM {schema}.hr_departments "  # nosec B608
+        f"WHERE tenant_id = :tid ORDER BY code ASC"
+    )
+    depts = [
+        dict(r)
+        for r in (await session.execute(dept_q, {"tid": tenant_uuid})).mappings().all()
+    ]
+    dept_hint = _fold_text(str(params.get("department") or ""))
+    search_ctx = dept_hint or folded_raw
+
+    chosen_dept = depts[0] if depts else None
+    for d in depts:
+        d_code = _fold_text(str(d.get("code") or ""))
+        d_name = _fold_text(str(d.get("name") or ""))
+        if (d_code and d_code in search_ctx) or (d_name and d_name in search_ctx):
+            chosen_dept = d
+            break
+    if chosen_dept is None and depts:
+        if any(k in search_ctx for k in ("cong nghe", "it", "ky thuat", "dev")):
+            chosen_dept = next(
+                (d for d in depts if "it" in _fold_text(str(d.get("code") or ""))),
+                depts[0],
+            )
+        elif any(k in search_ctx for k in ("nhan su", "hr")):
+            chosen_dept = next(
+                (d for d in depts if "hr" in _fold_text(str(d.get("code") or ""))),
+                depts[0],
+            )
+        elif any(k in search_ctx for k in ("ke toan", "tai chinh", "acc")):
+            chosen_dept = next(
+                (d for d in depts if "acc" in _fold_text(str(d.get("code") or ""))),
+                depts[0],
+            )
+
+    existing = _match_employee(employees, {"full_name": full_name})
+    if existing is not None:
+        emp_uuid = _to_uuid(existing["id"])
+        emp_code = str(existing.get("employee_code") or "")
+        emp_email = str(existing.get("email") or "")
+        dept_name = str((chosen_dept or {}).get("name") or "Chưa gán")
+    else:
+        max_num = 0
+        used_emails = {str(e.get("email") or "").strip().lower() for e in employees}
+        for e in employees:
+            m = re.match(r"^NV(\d+)$", str(e.get("employee_code") or "").strip(), re.I)
+            if m:
+                max_num = max(max_num, int(m.group(1)))
+        emp_code = (
+            str(params.get("employee_code") or "").strip().upper()
+            or f"NV{max_num + 1:03d}"
+        )
+
+        email_match = _EMAIL_RE.search(raw_input)
+        candidate_email = str(params.get("email") or "").strip().lower() or (
+            email_match.group(1).lower() if email_match else ""
+        )
+        if not candidate_email:
+            slug = _slugify_ascii(full_name)
+            candidate_email = f"{slug}@company.local"
+            suffix = 2
+            while candidate_email in used_emails:
+                candidate_email = f"{slug}{suffix}@company.local"
+                suffix += 1
+        emp_email = candidate_email
+        position = str(params.get("position") or "Nhân viên").strip()
+        dept_id = _to_uuid((chosen_dept or {}).get("id"))
+        dept_name = str((chosen_dept or {}).get("name") or "Chưa gán")
+
+        ins_emp = text(
+            f"INSERT INTO {schema}.hr_employees "  # nosec B608
+            f"(employee_code, full_name, email, department_id, position, hire_date, status, annual_leave_balance, tenant_id) "
+            f"VALUES (:code, :name, :email, :did, :pos, CURRENT_DATE, 'active', 12, :tid) "
+            f"RETURNING id"
+        )
+        new_row = (
+            (
+                await session.execute(
+                    ins_emp,
+                    {
+                        "code": emp_code,
+                        "name": full_name,
+                        "email": emp_email,
+                        "did": dept_id,
+                        "pos": position,
+                        "tid": tenant_uuid,
+                    },
+                )
+            )
+            .mappings()
+            .one()
+        )
+        emp_uuid = _to_uuid(new_row["id"])
+
+    tasks = (
+        "Cấp tài khoản SSO & Email nội bộ",
+        "Bàn giao thiết bị & định hướng hội nhập",
+    )
+    for task_name in tasks:
+        await session.execute(
+            text(
+                f"INSERT INTO {schema}.hr_onboarding_tasks "  # nosec B608
+                f"(employee_id, task_name, is_completed, tenant_id) "
+                f"VALUES (:eid, :tname, false, :tid)"
+            ),
+            {"eid": emp_uuid, "tname": task_name, "tid": tenant_uuid},
+        )
+
+    first_name, _, last_name = full_name.partition(" ")
+    return {
+        "ok": True,
+        "employee_id": str(emp_uuid),
+        "employee_code": emp_code,
+        "employee_name": full_name,
+        "full_name": full_name,
+        "first_name": first_name,
+        "last_name": last_name or first_name,
+        "username": emp_email.split("@")[0],
+        "email": emp_email,
+        "department_name": dept_name,
+        "onboarding_tasks": list(tasks),
+        "markdown": (
+            f"✅ Đã thêm nhân sự **{full_name}** (`{emp_code}`) vào **{dept_name}** "
+            f"và tạo {len(tasks)} tác vụ onboarding trong HR."
+        ),
+    }
+
+
+async def execute_hr_write_action(
+    ai_command_repo: Any,
+    action: str,
+    tenant_id: Any,
+    approver: Any,
+    params: dict[str, Any],
+) -> tuple[bool, dict[str, Any] | None]:
+    """Thực thi hành động ghi HR trực tiếp vào bảng `tenant_<id>` sau khi duyệt HITL.
+
+    Trả về `(False, None)` khi action không thuộc HR bridge hoặc repo là mock
+    không gắn `AsyncSession` thật.
+    """
+    if action not in HR_BRIDGE_ACTIONS:
+        return False, None
+
+    session = getattr(ai_command_repo, "_session", None) or getattr(
+        ai_command_repo, "session", None
+    )
+    if not isinstance(session, AsyncSession):
+        return False, None
+
+    tenant_uuid = _to_uuid(tenant_id)
+    if tenant_uuid is None:
+        raise ValueError("Thiếu tenant_id hợp lệ để ghi dữ liệu HR.")
+
+    approver_uuid = _to_uuid(getattr(approver, "id", None)) or tenant_uuid
+    approver_email = getattr(approver, "email", None)
+    schema = _tenant_schema(tenant_uuid)
+
+    await _set_tenant_rls(session, tenant_uuid)
+
+    if action == "hr.wf_leave_request":
+        res = await _handle_leave_request(
+            session, schema, tenant_uuid, approver_uuid, approver_email, params
+        )
+        return True, res
+    if action == "hr.wf_attendance_checkin":
+        res = await _handle_attendance(
+            session, schema, tenant_uuid, approver_email, params
+        )
+        return True, res
+    if action == "hr.wf_employee_onboarding":
+        res = await _handle_onboarding(session, schema, tenant_uuid, params)
+        return True, res
+    return False, None

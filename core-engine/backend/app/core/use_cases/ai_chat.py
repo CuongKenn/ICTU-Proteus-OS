@@ -82,6 +82,24 @@ _MAX_SYNTH_CHARS = 800
 """Số ký tự tối đa mỗi trích dẫn trong prompt tổng hợp."""
 
 
+_ANALYTICS_HINTS: tuple[str, ...] = (
+    "thống kê",
+    "tổng hợp",
+    "đếm",
+    "bao nhiêu",
+    "theo phòng ban",
+    "phân bổ",
+    "tỷ lệ",
+    "so sánh",
+)
+
+
+def _is_analytics_query(question: str) -> bool:
+    """True nếu câu hỏi yêu cầu thống kê / đếm / tổng hợp từ dữ liệu đọc được."""
+    lowered = (question or "").strip().lower()
+    return any(hint in lowered for hint in _ANALYTICS_HINTS)
+
+
 def _strip_think(text: str) -> str:
     """Bỏ khối <think>...</think> của model reasoning (VD: qwen3).
 
@@ -290,24 +308,41 @@ class AIChatUseCase:
             "{\n"
             '  "action": "<tên hành động>",\n'
             '  "effect": "<read | write | critical>",\n'
-            '  "parameters": { "raw_input": "<câu lệnh gốc của người dùng>" },\n'
+            '  "parameters": {\n'
+            '    "raw_input": "<câu lệnh gốc của người dùng>",\n'
+            '    "employee_name": "<họ tên nhân sự nếu có>",\n'
+            '    "employee_code": "<mã NV nếu có>",\n'
+            '    "email": "<email nếu có>",\n'
+            '    "department": "<tên/mã phòng ban nếu có>",\n'
+            '    "start_date": "<YYYY-MM-DD nếu có>",\n'
+            '    "duration_days": "<số nguyên ngày nghỉ nếu có>",\n'
+            '    "operation": "<create | approve | reject nếu là đơn nghỉ>",\n'
+            '    "event_type": "<CHECK_IN | CHECK_OUT nếu là chấm công>"\n'
+            "  },\n"
             '  "approval_message": "<như trên>"\n'
-            "}\n\n"
+            "}\n"
+            "(Chỉ giữ trong `parameters` các khóa trích được từ câu lệnh cùng "
+            "`raw_input`, bỏ qua các khóa rỗng/null.)\n\n"
             "Danh sách các hành động (action) được hỗ trợ hiện tại:\n"
             f"{action_list}\n\n"
             'Quy tắc effect: "read" cho tra cứu/báo cáo (trả lời ngay), '
             '"write" cho thay đổi dữ liệu (cần 1 duyệt), '
             '"critical" cho xóa/khóa/chuyển khoản (cần 2 duyệt).\n\n'
-            'Xử lý hội thoại (dùng "core.chat.reply", parameters.reply '
-            'TIẾNG VIỆT, xưng "tôi"):\n'
+            "Xử lý hội thoại & phân tích:\n"
+            "- Yêu cầu thống kê, đếm số lượng hoặc tổng hợp dữ liệu nghiệp vụ "
+            '(VD: "Thống kê nhân sự theo phòng ban"): HÃY gọi action `read` '
+            'tương ứng (VD: "hr.wf_hr_employees_read") để lấy dữ liệu thật, '
+            "KHÔNG từ chối.\n"
             '- Chào/cảm ơn/tạm biệt ("xin chào", "hello", "cảm ơn", "bye"...): '
+            'dùng "core.chat.reply" (parameters.reply TIẾNG VIỆT, xưng "tôi"), '
             "chào lại thân thiện + gợi ý 1-2 việc có thể làm.\n"
             '- Được hỏi khả năng ("làm được gì", "tính năng", "bạn là ai"...): '
-            "LIỆT KÊ từ danh sách actions ở trên (nhóm tra cứu / cần phê duyệt), "
-            "không bịa thêm action.\n"
-            "- Câu nghiệp vụ không có action phù hợp: giải thích không làm được "
-            "+ gợi ý việc gần nhất.\n"
-            "TUYỆT ĐỐI không gọi action nghiệp vụ cho các câu trên.\n\n"
+            'dùng "core.chat.reply", LIỆT KÊ từ danh sách actions ở trên '
+            "(nhóm tra cứu / cần phê duyệt), không bịa thêm action.\n"
+            '- Câu nghiệp vụ không có action phù hợp: dùng "core.chat.reply", '
+            "giải thích không làm được + gợi ý việc gần nhất.\n"
+            "TUYỆT ĐỐI không gọi action nghiệp vụ cho 3 trường hợp chitchat/"
+            "hỏi khả năng/ngoài phạm vi trên.\n\n"
             "Ví dụ:\n"
             '- Input "xin chào" → {"action": "core.chat.reply", "effect": "read", '
             '"parameters": {"reply": "Xin chào! Tôi là Proteus AI, trợ lý điều hành '
@@ -804,7 +839,58 @@ class AIChatUseCase:
                     )
                     if synth:
                         summary = synth
+            elif _is_analytics_query(question):
+                records = [
+                    item
+                    for o in outcomes
+                    if o.get("status") == AICommandStatus.COMPLETED.value
+                    and isinstance(o.get("result"), dict)
+                    for item in (o["result"].get("data") or [])
+                ]
+                if records:
+                    synth = await self._synthesize_analytics_answer(question, records)
+                    if synth:
+                        summary = synth
+                        result["analytics_synthesized"] = True
         return overall, summary, result
+
+    async def _synthesize_analytics_answer(
+        self, question: str, records: list[Any]
+    ) -> str | None:
+        """Tổng hợp thống kê/nhóm số liệu bằng tiếng Việt từ JSON `records` thật."""
+        if not records or self.llm_port is None:
+            return None
+        try:
+            serialized = json.dumps(records[:100], ensure_ascii=False, default=str)[
+                :6000
+            ]
+        except Exception:
+            return None
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Bạn là trợ lý phân tích dữ liệu doanh nghiệp Proteus AI. "
+                    "Trả lời BẰNG TIẾNG VIỆT, ngắn gọn, súc tích và CHỈ tính toán "
+                    "từ danh sách bản ghi JSON thật dưới đây. Tuyệt đối không bịa "
+                    "thêm bản ghi hoặc số liệu ngoài JSON."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Yêu cầu: {question}\n\n"
+                    f"Dữ liệu thật ({len(records)} bản ghi):\n{serialized}"
+                ),
+            },
+        ]
+        try:
+            text = (await self.llm_port.ainvoke(messages)).content
+        except Exception as e:
+            logger.warning("Tổng hợp thống kê từ records thất bại: %s", e)
+            return None
+        cleaned = _strip_think((text or "").strip())
+        return cleaned or None
 
     async def _synthesize_knowledge_answer(
         self, question: str, citations: list[dict[str, Any]]

@@ -34,6 +34,7 @@ from app.core.domain.exceptions import (
 from app.core.domain.ports import AbstractChatOpsPort, AbstractWorkflowEnginePort
 from app.core.use_cases.dsl_dry_run import DSLDryRunEngine
 from app.core.use_cases.dsl_validator import DSLValidationError, DSLValidator
+from app.core.use_cases.hr_ai_bridge import execute_hr_write_action
 from app.infrastructure.config import settings
 
 
@@ -1410,6 +1411,93 @@ class AICommandUseCase:
                     status="success",
                 )
                 return "approved"
+
+        # Đồng bộ HR thật vào schema tenant_<id> ngay khi HITL duyệt (#965),
+        # vẫn bắn webhook n8n best-effort (không làm fail giao dịch DB nếu workflow chưa có node INSERT).
+        try:
+            hr_handled, hr_res = await execute_hr_write_action(
+                self.ai_command_repo,
+                cmd.get("action", ""),
+                tenant_id,
+                approver,
+                params,
+            )
+        except Exception as hr_err:
+            logger.error(
+                "HR write bridge failed after approval",
+                command_id=str(cmd_id),
+                error=str(hr_err),
+            )
+            await self.ai_command_repo.rollback()
+            await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
+            await self.ai_command_repo.commit()
+            await self._audit(
+                tenant_id,
+                "SYSTEM",
+                "ai.command.failed",
+                cmd_id,
+                payload={"action": cmd.get("action"), "error": str(hr_err)},
+                status="failed",
+            )
+            raise
+
+        if hr_handled and hr_res is not None:
+            try:
+                webhook_url = self._resolve_action_url(
+                    cmd["action"], tenant_id=cmd.get("tenant_id")
+                )
+                envelope = {
+                    **params,
+                    **hr_res,
+                    "tenant_id": str(tenant_id),
+                    "user_id": str(
+                        cmd.get("issued_by_user_id")
+                        or cmd.get("requested_by")
+                        or cmd.get("user_id")
+                        or ""
+                    ),
+                    "plugin": "hr",
+                    "action": cmd["action"],
+                    "idempotency_key": str(cmd_id),
+                }
+                await self.n8n_adapter.trigger_webhook(
+                    webhook_url=webhook_url, payload=envelope
+                )
+            except Exception as wf_err:
+                logger.warning(
+                    "Best-effort n8n trigger sau HR DB write thất bại: %s",
+                    wf_err,
+                )
+
+            await self._complete_approved_command(
+                cmd_id, hr_res, status=AICommandStatus.COMPLETED
+            )
+            if self.notification_repo is not None:
+                try:
+                    synced = await self.notification_repo.sync_ai_command_status(
+                        tenant_id=tenant_id,
+                        command_id=str(cmd_id),
+                        action_status="APPROVED",
+                        acted_by=approver.id,
+                    )
+                    for item in synced:
+                        await self._publish_notification_event(tenant_id, item)
+                except Exception as sync_err:
+                    logger.warning(
+                        "Đồng bộ notification APPROVED thất bại (best-effort): %s",
+                        sync_err,
+                    )
+            await self.ai_command_repo.commit()
+            await self._audit(
+                tenant_id,
+                "SYSTEM",
+                "ai.command.executed",
+                cmd_id,
+                payload={"action": cmd.get("action")},
+                result=self._wrap_execution_result(hr_res),
+                status="success",
+            )
+            return "approved"
 
         last_err = None
         n8n_response: Any = None
