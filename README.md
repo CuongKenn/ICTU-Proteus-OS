@@ -3,364 +3,632 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/images/proteus_logo_dark.png">
     <source media="(prefers-color-scheme: light)" srcset="./docs/images/proteus_logo_v2.png">
-    <img src="./docs/images/proteus_logo_v2.png" alt="Proteus OS Logo" width="180">
+    <img src="./docs/images/proteus_logo_v2.png" alt="Proteus OS Logo" width="185">
   </picture>
 
   <h1>Proteus OS (ICTU.Proteus)</h1>
 
-  <p><strong>Hệ điều hành Quản trị Đa năng Mã nguồn mở (Universal Work OS / DX-OS) — Tích hợp AI Nội bộ, Bản sao số Thời gian thực &amp; Rào chắn Poka-Yoke</strong></p>
-  <p><em>Sản phẩm dự thi <strong>Olympic Tin học Sinh viên Việt Nam – Khối Phần mềm Nguồn mở 2026 (OLP PMNM / VFOSSA)</strong></em><br>
-  <em>Đội tuyển <strong>ICTU.Proteus</strong> · Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU) – Đại học Thái Nguyên</em></p>
-
-  <br>
-
-  [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blueviolet.svg?style=flat-square&logo=gnu)](./LICENSE)
-  [![Release: v1.3.1](https://img.shields.io/badge/Release-v1.3.1-0ea5e9.svg?style=flat-square&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/releases/tag/v1.3.1)
-  [![Live Demo](https://img.shields.io/badge/Live_Demo-nttspace.online-10b981.svg?style=flat-square&logo=googlechrome&logoColor=white)](https://nttspace.online)
-  [![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-  [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?style=flat-square&logo=fastapi&logoColor=white)](./core-engine/backend)
-  [![Next.js 14](https://img.shields.io/badge/Frontend-Next.js_14-000000.svg?style=flat-square&logo=next.js&logoColor=white)](./core-engine/frontend)
-  [![PostgreSQL 16 + PostGIS](https://img.shields.io/badge/Database-PostgreSQL_16_%2B_PostGIS-4169E1.svg?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-  [![FIWARE NGSI-LD](https://img.shields.io/badge/Digital_Twin-FIWARE_NGSI--LD-2563EB.svg?style=flat-square)](./docs/ngsi-ld-model.md)
-  [![Hasura GraphQL](https://img.shields.io/badge/GraphQL-Hasura_v2.44-1EB4D4.svg?style=flat-square&logo=hasura&logoColor=white)](https://hasura.io/)
-  [![Keycloak 26](https://img.shields.io/badge/Auth-Keycloak_26_OIDC-008AD7.svg?style=flat-square&logo=keycloak&logoColor=white)](https://www.keycloak.org/)
-  [![Ollama 0.9](https://img.shields.io/badge/Local_AI-Ollama_0.9-0f172a.svg?style=flat-square&logo=ollama&logoColor=white)](https://ollama.com/)
-  [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED.svg?style=flat-square&logo=docker&logoColor=white)](./deploy)
-
-  <br>
-
-  [![GitHub Stars](https://img.shields.io/github/stars/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=ffd700&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/stargazers)
-  [![GitHub Issues](https://img.shields.io/github/issues/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=f0455a&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/issues)
-  [![GitHub Forks](https://img.shields.io/github/forks/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=22c47a&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/network/members)
-  [![Last Commit](https://img.shields.io/github/last-commit/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=6c63ff&logo=git&logoColor=white)](https://github.com/CuongKenn/ICTU-Proteus-OS/commits/main)
-
-  <br>
+  <p>
+    <strong>Hệ điều hành Quản trị Đa năng Mã nguồn mở (Universal Work OS / DX-OS)</strong><br>
+    <strong>Vi nhân Đa thuê bao · AI Nội bộ có Kiểm chứng Hình thức Z3 &amp; HITL · Bản sao số NGSI-LD · Rào chắn Poka-Yoke</strong>
+  </p>
 
   <p>
-    <a href="https://nttspace.online"><strong>Demo Trực tuyến</strong></a> ·
-    <a href="#3-sơ-đồ-kiến-trúc-tổng-thể--phân-tầng-hệ-thống"><strong>Kiến trúc</strong></a> ·
-    <a href="#4-hệ-sinh-thái-10-plugin-chính-thức--sdk-mở-rộng"><strong>10 Plugins</strong></a> ·
-    <a href="#7-hướng-dẫn-cài-đặt-biên-dịch-từ-mã-nguồn--khởi-chạy-nhanh"><strong>Cài đặt &amp; Biên dịch</strong></a> ·
-    <a href="./BUILDING.md"><strong>BUILDING.md</strong></a> ·
-    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/issues"><strong>Báo lỗi</strong></a>
+    <em>Sản phẩm dự thi <strong>Olympic Tin học Sinh viên Việt Nam – Khối Phần mềm Nguồn mở 2026 (OLP PMNM / VFOSSA)</strong></em><br>
+    <em>Đội tuyển <strong>ICTU.Proteus</strong> · Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU) – Đại học Thái Nguyên</em>
+  </p>
+
+  <p>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GNU_AGPL_v3-7c3aed.svg?style=flat-square&logo=gnu&logoColor=white" alt="License: AGPL v3"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/releases/tag/v1.3.1"><img src="https://img.shields.io/badge/Release-v1.3.1-0ea5e9.svg?style=flat-square&logo=github" alt="Release: v1.3.1"></a>
+    <a href="https://nttspace.online"><img src="https://img.shields.io/badge/Live_Demo-nttspace.online-10b981.svg?style=flat-square&logo=googlechrome&logoColor=white" alt="Live Demo"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/actions/workflows/backend-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/CuongKenn/ICTU-Proteus-OS/backend-ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=Backend%20CI" alt="Backend CI"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/actions/workflows/frontend-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/CuongKenn/ICTU-Proteus-OS/frontend-ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=Frontend%20CI" alt="Frontend CI"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/actions/workflows/plugin-manifest-lint.yml"><img src="https://img.shields.io/github/actions/workflow/status/CuongKenn/ICTU-Proteus-OS/plugin-manifest-lint.yml?branch=main&style=flat-square&logo=checkmarx&logoColor=white&label=Plugin%20Contracts" alt="Plugin Contracts"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/actions/workflows/license-scan.yml"><img src="https://img.shields.io/github/actions/workflow/status/CuongKenn/ICTU-Proteus-OS/license-scan.yml?branch=main&style=flat-square&logo=opensourceinitiative&logoColor=white&label=OSI%20License%20Scan" alt="License Scan"></a>
+  </p>
+
+  <p>
+    <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.12"></a>
+    <a href="./core-engine/backend"><img src="https://img.shields.io/badge/Micro--Kernel-FastAPI-009688.svg?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI"></a>
+    <a href="./core-engine/frontend"><img src="https://img.shields.io/badge/Launchpad-Next.js_14-000000.svg?style=flat-square&logo=next.js&logoColor=white" alt="Next.js 14"></a>
+    <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/Database-PostgreSQL_16_%2B_PostGIS-4169E1.svg?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16 + PostGIS"></a>
+    <a href="https://github.com/Z3Prover/z3"><img src="https://img.shields.io/badge/Formal_Guard-Microsoft_Z3_SMT-5C2D91.svg?style=flat-square" alt="Z3 SMT Solver"></a>
+    <a href="./docs/ngsi-ld-model.md"><img src="https://img.shields.io/badge/Digital_Twin-FIWARE_NGSI--LD-2563EB.svg?style=flat-square" alt="FIWARE NGSI-LD"></a>
+    <a href="https://hasura.io/"><img src="https://img.shields.io/badge/Realtime-Hasura_v2.44-1EB4D4.svg?style=flat-square&logo=hasura&logoColor=white" alt="Hasura v2.44"></a>
+    <a href="https://www.keycloak.org/"><img src="https://img.shields.io/badge/IAM_&_SSO-Keycloak_26-008AD7.svg?style=flat-square&logo=keycloak&logoColor=white" alt="Keycloak 26"></a>
+    <a href="https://ollama.com/"><img src="https://img.shields.io/badge/Local_AI-Ollama_0.9_%2F_vLLM-0f172a.svg?style=flat-square&logo=ollama&logoColor=white" alt="Ollama 0.9"></a>
+    <a href="./deploy"><img src="https://img.shields.io/badge/Deploy-Docker_Compose-2496ED.svg?style=flat-square&logo=docker&logoColor=white" alt="Docker Ready"></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/stargazers"><img src="https://img.shields.io/github/stars/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=f59e0b&logo=github" alt="GitHub Stars"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/network/members"><img src="https://img.shields.io/github/forks/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=10b981&logo=github" alt="GitHub Forks"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/issues"><img src="https://img.shields.io/github/issues/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=ef4444&logo=github" alt="GitHub Issues"></a>
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/commits/main"><img src="https://img.shields.io/github/last-commit/CuongKenn/ICTU-Proteus-OS?style=flat-square&color=6366f1&logo=git&logoColor=white" alt="Last Commit"></a>
+  </p>
+
+  <p>
+    <a href="https://nttspace.online"><strong>🌐 Demo Trực tuyến</strong></a> ·
+    <a href="#sec-3"><strong>🏗️ Kiến trúc 5 Tầng</strong></a> ·
+    <a href="#sec-4"><strong>🧠 AI + Z3 + HITL</strong></a> ·
+    <a href="#sec-5"><strong>🧩 10 Plugins &amp; SDK</strong></a> ·
+    <a href="#sec-8"><strong>🚀 Cài đặt Nhanh</strong></a> ·
+    <a href="./BUILDING.md"><strong>🛠️ BUILDING.md</strong></a> ·
+    <a href="#sec-6"><strong>⚖️ Pháp lý OSI / AGPLv3</strong></a> ·
+    <a href="https://github.com/CuongKenn/ICTU-Proteus-OS/issues"><strong>🐞 Báo lỗi</strong></a>
   </p>
 
 </div>
 
 ---
 
-## Mục lục
-- [1. Giới thiệu Tổng quan & Bài toán Giải quyết](#1-giới-thiệu-tổng-quan--bài-toán-giải-quyết)
-- [2. Trải nghiệm Trực tuyến & Giao diện Sản phẩm](#2-trải-nghiệm-trực-tuyến--giao-diện-sản-phẩm)
-- [3. Sơ đồ Kiến trúc Tổng thể & Phân tầng Hệ thống](#3-sơ-đồ-kiến-trúc-tổng-thể--phân-tầng-hệ-thống)
-- [4. Hệ sinh thái 10 Plugin Chính thức & SDK Mở rộng](#4-hệ-sinh-thái-10-plugin-chính-thức--sdk-mở-rộng)
-- [5. Ngăn xếp Công nghệ 100% Mã nguồn mở](#5-ngăn-xếp-công-nghệ-100-mã-nguồn-mở)
-- [6. Cấu trúc Thư mục Kho mã nguồn](#6-cấu-trúc-thư-mục-kho-mã-nguồn)
-- [7. Hướng dẫn Cài đặt, Biên dịch từ Mã nguồn & Khởi chạy Nhanh](#7-hướng-dẫn-cài-đặt-biên-dịch-từ-mã-nguồn--khởi-chạy-nhanh)
-- [8. Kiểm thử Tự động, CI/CD & Đảm bảo Chất lượng](#8-kiểm-thử-tự-động-cicd--đảm-bảo-chất-lượng)
-- [9. Hệ thống Tài liệu Kỹ thuật](#9-hệ-thống-tài-liệu-kỹ-thuật)
-- [10. Quy chuẩn Đóng góp, Đội ngũ Phát triển & Bản quyền](#10-quy-chuẩn-đóng-góp-đội-ngũ-phát-triển--bản-quyền)
+## 📑 Mục lục Điều hướng
+
+1. [Giới thiệu Tổng quan, Bài toán & Định vị Giải pháp](#sec-1)
+2. [Trải nghiệm Trực tuyến, Giao diện Sản phẩm & Kịch bản Demo](#sec-2)
+3. [Sơ đồ Kiến trúc Tổng thể 5 Phân vùng & Bảo mật Đa tầng](#sec-3)
+4. [Giải phẫu 3 Cơ chế Cốt lõi (AI + Z3 + HITL · Saga & Poka-Yoke · Digital Twin)](#sec-4)
+5. [Hệ sinh thái 10 Plugin Chính thức, AI Plugin Studio & Proteus SDK](#sec-5)
+6. [Ngăn xếp Công nghệ, Zero-Bundling & Ma trận Tuân thủ Giấy phép (OSI / AGPLv3)](#sec-6)
+7. [Cấu trúc Thư mục Kho mã nguồn (Monorepo Layout)](#sec-7)
+8. [Hướng dẫn Cài đặt, Biên dịch từ Mã nguồn & Khởi chạy Nhanh](#sec-8)
+9. [Kiểm thử Tự động, CI/CD, Benchmark & Diễn tập Phục hồi Thảm họa (DR)](#sec-9)
+10. [An toàn Thông tin & Tuân thủ Pháp lý Dữ liệu (Nghị định 13/2023/NĐ-CP)](#sec-10)
+11. [Hệ thống Tài liệu Kỹ thuật Chuyên sâu (`/docs`)](#sec-11)
+12. [Quy chuẩn Đóng góp, Đội ngũ Phát triển (`ICTU.Proteus`) & Bản quyền](#sec-12)
 
 ---
 
-## 1. Giới thiệu Tổng quan & Bài toán Giải quyết
+## <a id="sec-1"></a>1. Giới thiệu Tổng quan, Bài toán & Định vị Giải pháp
 
-### Thực trạng cần giải quyết
-Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường học và bệnh viện hiện nay, công tác vận hành thường bị phân mảnh qua **6–10 phần mềm rời rạc** (nhân sự, bán hàng/CRM, tài sản, tài chính, nhóm chat rời, bảng Excel thủ công). Hệ quả là **ốc đảo dữ liệu (Data Silos)**, nhân sự phải nhập liệu lặp lại nhiều lần, quy trình thiếu kiểm soát dễ sai sót và việc đưa dữ liệu nội bộ lên các công cụ AI đám mây công cộng tiềm ẩn rủi ro lộ lọt bí mật tổ chức.
+### 1.1. Bối cảnh & 4 Nỗi đau Vận hành trong Tổ chức Việt Nam
+Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường đại học, viện nghiên cứu và cơ sở y tế hiện nay, hoạt động điều hành hằng ngày đang bị cắt vụn qua **6–10 phần mềm rời rạc** (nhân sự, tài chính, CRM, tài sản, công văn, nhóm chat rời, bảng tính Excel thủ công), dẫn đến 4 hệ lụy cốt lõi:
 
-### Giải pháp Proteus OS (ICTU.Proteus)
-**Proteus OS** là **Hệ điều hành Quản trị Đa năng (Universal Work Operating System / DX-OS)** mã nguồn mở theo mô hình **4 trụ cột H-P-D-I** *(Con người — Quy trình — Dữ liệu — Hạ tầng)*, đóng vai trò lớp **Micro-Kernel** hợp nhất danh tính, quy trình, AI nội bộ và dữ liệu thời gian thực trên một nền tảng tự chủ hoàn toàn:
+1. **Ốc đảo dữ liệu (*Data Silos*) & Chi phí tích hợp đắt đỏ:** Dữ liệu nhân sự, dự án, tài sản và tài chính không liên thông; nhân viên phải nhập liệu thủ công lặp lại trên nhiều hệ thống, còn tài khoản của nhân sự đã nghỉ việc vẫn tồn đọng rải rác gây lỗ hổng bảo mật.
+2. **Sai sót quy trình tác nghiệp (*Human Process Errors*):** Các phần mềm quản lý truyền thống chỉ đóng vai trò "sổ ghi chép thụ động" (CRUD), cho phép đóng dự án khi công việc con chưa xong, hoàn tất phiếu hỗ trợ khi chưa nhập nghiệm thu hoặc duyệt chi vượt quy trình.
+3. **Rủi ro mất chủ quyền dữ liệu từ *Shadow AI* & mất kiểm soát *Agentic AI*:** Đưa tài liệu nội bộ lên AI đám mây công cộng tiềm ẩn nguy cơ lộ bí mật tổ chức; ngược lại, giao quyền tự động cho AI nội bộ mà không có chốt chặn toán học và phê duyệt con người dễ gây thảm họa ghi/xóa nhầm dữ liệu.
+4. **Phụ thuộc nhà cung cấp (*Vendor Lock-in*):** Các nền tảng SaaS đóng thu phí theo đầu người dùng, không cho phép tự chủ hạ tầng (On-Premise), khó tùy biến quy trình đặc thù và thiếu cơ chế kết xuất dữ liệu chủ quyền minh bạch.
 
-| Tầng giá trị | Giải pháp kỹ thuật trong Proteus OS | Hiệu quả mang lại |
-|:---|:---|:---|
-| **1. Không gian Làm việc & SSO** | **Next.js 14 Launchpad** (BFF) + **Keycloak 26 OIDC** + **Admin 2FA TOTP** + **Traefik v3.7**. Tích hợp **Mattermost**, **Outline Wiki**, **Metabase**. | Một tài khoản đăng nhập toàn hệ sinh thái; **cắt quyền 1 chạm (Offboarding)** khóa đồng bộ Keycloak, Mattermost, Outline và Postgres. |
-| **2. Vi nhân & Plugin Poka-Yoke** | **FastAPI Core Engine** (Hexagonal Ports & Adapters) + **10 Plugin chính thức** nạp động qua **MFE Gateway** + **n8n Workflows**. | Cài / nâng cấp / gỡ cài đặt qua **Saga 6 bước** có Rollback, không sửa mã lõi; **9/9 plugin tác nghiệp** phủ **Poka-Yoke (`process` + `sla`)** & **Z3 SMT Solver** chặn sai quy trình trước khi lưu. |
-| **3. AI Nội bộ & Kiểm soát HITL** | **Ollama 0.9 / vLLM** (on-premise) + **Qdrant RAG Grounding** (bắt buộc trích dẫn nguồn Outline Wiki) + **Human-in-the-Loop** duyệt qua Chat/Notification. | Không rò rỉ dữ liệu ra đám mây; AI không thể tự ý thực thi thao tác ghi/nhạy cảm (`write`/`critical`) nếu chưa có người có thẩm quyền phê duyệt. |
-| **4. Bản sao số & Chủ quyền Dữ liệu** | **FIWARE Orion-LD** (ETSI NGSI-LD) + **PostgreSQL 16 PostGIS FORCE RLS** + **Transactional Outbox** + **Hasura GraphQL WebSocket** + **NĐ 13/2023**. | Bản sao số **100% dữ liệu thật** theo tenant; tuân thủ **Nghị định 13/2023/NĐ-CP** (Consent, DSAR, 4 mức mật) và kết xuất dữ liệu chủ quyền **JSON/CSV + SHA-256**. |
+### 1.2. Giải pháp Proteus OS — Hệ điều hành Quản trị Đa năng theo Mô hình 4 Trụ cột `H-P-D-I`
+**Proteus OS (`ICTU.Proteus`)** được thiết kế như một **Hệ điều hành Quản trị Đa năng (Universal Work Operating System / DX-OS)** mang kiến trúc **Vi nhân (Micro-Kernel)** phát hành dưới giấy phép nguồn mở **GNU AGPLv3**. Hệ thống hợp nhất đồng bộ 4 trụ cột chuyển đổi số **H-P-D-I** (*Human — Process — Data — Infrastructure*):
 
-### Điểm nhấn Kỹ thuật Mới nhất (`v1.3.1`)
-* **Poka-Yoke + Z3 Formal Guard & Generic SLA Watchdog:** Kiểm chứng quy tắc phê duyệt bằng **Z3 SMT Solver**; rào chắn liên bảng `no_open_children` (cấm đóng dự án khi còn công việc chưa `DONE`); cảnh báo sớm SLA (`80%`) và vi phạm SLA (`100%`) cho 9/9 phân hệ về cả **Mattermost** lẫn **Notification Center (In-App HITL)**.
-* **Public Intake Form (`/intake/[tenantSlug]`):** Cổng tiếp nhận yêu cầu hỗ trợ công khai cho khách ngoài không cần đăng nhập, bảo vệ rate-limit bằng `SlowAPI` và tự động đối khớp hồ sơ CRM.
-* **Chấm điểm Trưởng thành Số HPDI (`maturity-assessment`):** Bộ 20 câu hỏi chuẩn hóa trên 4 trục H-P-D-I, tính điểm tổng hợp và trực quan hóa biểu đồ radar.
-* **Diễn tập Phục hồi Thảm họa (`dr_drill_verify.sh`) & Audit Log SHA-256:** Tra cứu Audit Log theo tenant, xuất chứng từ kiểm toán gắn mã băm toàn vẹn và kịch bản diễn tập đo RPO/RTO cho PostgreSQL + RLS.
+| Trụ cột `H-P-D-I` | Kiến trúc Kỹ thuật trong Proteus OS | Giá trị Đột phá cho Tổ chức |
+| :--- | :--- | :--- |
+| **H — Human**<br>*(Con người & Định danh)* | **Next.js 14 Launchpad (BFF)** + **Keycloak 26 OIDC** + **Admin 2FA TOTP**. Hợp nhất **Mattermost ChatOps** & **Outline Wiki** trên một App Shell duy nhất. | Đăng nhập một lần (**SSO**) xuyên suốt toàn hệ sinh thái; **Cắt quyền 1 chạm (1-Click Offboarding)** thu hồi đồng bộ quyền truy cập trên Postgres, Keycloak, Mattermost và Outline. |
+| **P — Process**<br>*(Quy trình & Tự động hóa)* | **FastAPI Hexagonal Micro-Kernel** + **10 Plugin nạp động** + **Rào chắn Poka-Yoke** + **Z3 SMT Solver** + **SLA Watchdog** + **46 n8n Workflows**. | Cài/nâng cấp/gỡ từng phân hệ như App Store qua **Saga 6 bước** có Rollback (*Zero-Downtime*); chặn thao tác sai quy trình ngay từ biểu mẫu & API trước khi chạm vào CSDL. |
+| **D — Data**<br>*(Dữ liệu & Bản sao số)* | **PostgreSQL 16 + PostGIS (`FORCE RLS`)** + **Transactional Outbox** + **FIWARE Orion-LD (ETSI NGSI-LD)** + **Hasura Live GraphQL** + **Metabase BI**. | Dựng **Bản sao số (Digital Twin)** thời gian thực 100% từ dữ liệu thật có cổng lọc **PII Gatekeeper**; cô lập vật lý đa thuê bao ở tầng Database Engine; tuân thủ **Nghị định 13/2023/NĐ-CP**. |
+| **I — Infrastructure**<br>*(Hạ tầng & AI Nội bộ)* | **Ollama 0.9 / vLLM** (chạy `Qwen3` / `Llama` tại chỗ) + **Qdrant Grounded RAG** + **Human-in-the-Loop (HITL)** + **Traefik v3.7** + **Prometheus/Grafana/Loki**. | **100% dữ liệu nằm tại máy chủ tổ chức**; AI bắt buộc trích dẫn nguồn Wiki nội bộ và không thể tự ý chạy lệnh `write`/`critical` nếu chưa được người có thẩm quyền bấm duyệt. |
+
+### 1.3. Đối chiếu Định vị Giải pháp (Comparison Matrix)
+
+| Tiêu chí Kỹ thuật & Quản trị | ERP Nguyên khối Truyền thống | Tổ hợp SaaS Đóng *(Notion/Base + Zapier + Cloud AI)* | **Proteus OS (`ICTU.Proteus` v1.3.1)** |
+| :--- | :---: | :---: | :---: |
+| **Kiến trúc Mở rộng Phân hệ** | Nguyên khối (Monolith), sửa code lõi, cần downtime | Phụ thuộc Marketplace đóng của hãng | **Micro-Kernel + Saga 6 bước + AI Plugin Studio** *(Zero-Core-Edit)* |
+| **Chủ quyền Dữ liệu & AI** | Thường không có AI hoặc nối API ngoài | Dữ liệu & Prompt gửi lên đám mây bên thứ 3 | **100% On-Premise** (`Ollama`/`vLLM` + `Qdrant RAG` nội bộ) |
+| **Kiểm soát An toàn Tác vụ AI** | Không có | Tự động chạy hoặc chỉ xác nhận text đơn giản | **Z3 SMT Formal Proof + Phê duyệt HITL đa kênh (Chat/In-App)** |
+| **Chống sai quy trình từ gốc** | Kiểm tra rời rạc bằng code thủ công | Ràng buộc yếu ở phía giao diện | **Declarative Poka-Yoke** (`manifest.yaml` đồng bộ UI ↔ Backend) |
+| **Cách ly Đa thuê bao (Multi-Tenant)** | Tách DB tốn tài nguyên hoặc lọc `WHERE` dễ sót | Hộp đen phía nhà cung cấp | **Schema-per-Tenant + PostgreSQL `FORCE ROW LEVEL SECURITY`** |
+| **Bản sao số (Digital Twin)** | Không hỗ trợ | Không hỗ trợ chuẩn mở | **Chuẩn quốc tế ETSI NGSI-LD (`FIWARE Orion-LD` + `PostGIS`)** |
+| **Tuân thủ Pháp lý & Chống Lock-in** | Khó xuất toàn bộ dữ liệu chuẩn hóa | Ràng buộc hợp đồng & định dạng riêng | **NĐ 13/2023/NĐ-CP (Consent, DSAR) + Xuất JSON/CSV ký `SHA-256`** |
+
+### 1.4. Điểm nhấn Kỹ thuật Mới nhất trên Phiên bản `v1.3.1`
+- **Poka-Yoke + Z3 Formal Guard & Generic SLA Watchdog:** Phủ rào chắn máy trạng thái (`process`) và cam kết chất lượng phục vụ (`sla`) trên **9/9 phân hệ tác nghiệp**; hỗ trợ kiểm tra liên bảng `no_open_children` (ví dụ: cấm đóng dự án sang `COMPLETED` khi vẫn còn công việc con chưa `DONE`), cảnh báo sớm SLA ở ngưỡng `75%–85%` và báo động vi phạm `100%` đồng thời qua **Mattermost** và **In-App Notification Center**.
+- **Cổng Tiếp nhận Công khai (`Public Intake Form` — `/intake/[tenantSlug]`):** Cho phép khách hàng, sinh viên hoặc đối tác ngoài tổ chức gửi yêu cầu hỗ trợ không cần tài khoản nội bộ, bảo vệ chống spam bằng `SlowAPI` Rate-Limiter, cấp mã theo dõi hạn SLA và đối khớp hồ sơ CRM.
+- **Đánh giá Độ chín Chuyển đổi số HPDI (`maturity-assessment`):** Bộ 20 chỉ số đánh giá chuẩn hóa trên 4 trục *Human – Process – Data – Infrastructure*, tự động tổng hợp điểm trưởng thành số và biểu diễn đồ thị Radar đa chiều.
+- **Diễn tập Phục hồi Thảm họa (`dr_drill_verify.sh`) & Nhật ký Kiểm toán Bất biến (`SHA-256`):** Bộ công cụ tra cứu Audit Log theo từng tổ chức, kết xuất biên bản pháp lý gắn chữ ký băm toàn vẹn và kịch bản diễn tập đo lường thực tế chỉ số **RPO / RTO**.
 
 ---
 
-## 2. Trải nghiệm Trực tuyến & Giao diện Sản phẩm
+## <a id="sec-2"></a>2. Trải nghiệm Trực tuyến, Giao diện Sản phẩm & Kịch bản Demo
 
-* **Môi trường Demo trực tuyến:** [**https://nttspace.online**](https://nttspace.online)
-* **Kịch bản hướng dẫn Demo chi tiết (8 kịch bản):** xem tại [docs/demo-guide.md](./docs/demo-guide.md).
+- 🌐 **Môi trường Demo trực tuyến:** [**https://nttspace.online**](https://nttspace.online)
+- 🎬 **Tài liệu Kịch bản Thuyết minh & Demo 8 Tình huống Thực tế:** Xem chi tiết tại [**docs/demo-guide.md**](./docs/demo-guide.md)
+
+<div align="center">
+  <img src="./docs/images/proteus_os_launchpad.png" alt="Proteus OS Unified Launchpad" width="100%">
+  <p><em>Không gian Điều hành Hợp nhất (Proteus OS Launchpad) — Giao diện Glassmorphism Dark-First kết nối toàn bộ ứng dụng, thông báo HITL &amp; Trợ lý AI Nội bộ</em></p>
+</div>
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="./docs/images/ui_marketplace.jpg" alt="Proteus OS Plugin Marketplace" width="100%">
-      <br><em>Chợ Ứng dụng (Plugin Marketplace) hỗ trợ cài đặt động 10 phân hệ &amp; AI Plugin Studio</em>
+    <td width="50%" align="center" valign="top">
+      <img src="./docs/images/proteus_os_marketplace.png" alt="Proteus OS Plugin Marketplace & AI Studio" width="100%">
+      <br><strong>Chợ Ứng dụng (Plugin Marketplace) &amp; AI Plugin Studio</strong>
+      <br><em>Cài đặt, nâng cấp, gỡ bỏ động 10 phân hệ nghiệp vụ hoặc tổng hợp phân hệ mới từ ngôn ngữ tự nhiên không cần khởi động lại lõi</em>
     </td>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <img src="./docs/images/ui_digital_twin.jpg" alt="Proteus OS Digital Twin Command Center" width="100%">
-      <br><em>Trung tâm Bản sao số (Digital Twin Command Center) chuẩn ETSI NGSI-LD &amp; PostGIS 2D</em>
+      <br><strong>Trung tâm Bản sao số (Digital Twin Command Center)</strong>
+      <br><em>Trực quan hóa mạng lưới thực thể &amp; không gian địa lý PostGIS 2D thời gian thực theo chuẩn quốc tế ETSI NGSI-LD (100% dữ liệu thật)</em>
     </td>
   </tr>
 </table>
 
+<details>
+<summary><strong>🎯 Xem nhanh 8 Kịch bản Demo Trọng tâm trước Hội đồng Chấm thi (Bấm để mở rộng)</strong></summary>
+
+<br>
+
+| # | Kịch bản Trình diễn | Điểm nhấn Kỹ thuật Kiểm chứng Trực tiếp |
+| :-: | :--- | :--- |
+| **1** | **SSO Hợp nhất & Cô lập Multi-Tenant** | Đăng nhập OIDC qua Keycloak 26; đối chiếu 2 Tenant chạy chung 1 cụm PostgreSQL nhưng cô lập tuyệt đối ở mức vật lý bằng `FORCE ROW LEVEL SECURITY`. |
+| **2** | **Micro-Kernel & Cài đặt Plugin Động** | Cài mới phân hệ từ `/marketplace`, theo dõi thanh tiến trình **Saga 6 bước** tự động tạo bảng, RLS, Role, n8n Workflow, Metabase Dashboard và gắn menu UI *Zero-Downtime*. |
+| **3** | **AI Nội bộ + Z3 Proof + Phê duyệt HITL** | Ra lệnh tác vụ nhạy cảm (`effect="write"`/`"critical"`) qua Proteus AI → Z3 kiểm chứng ràng buộc → Bot gửi thẻ tương tác **[Phê duyệt] / [Từ chối]** sang Mattermost & Notification Center → Duyệt xong mới thực thi và ghi Audit Log. |
+| **4** | **Nhúng Hệ sinh thái BI & Low-code qua BFF** | Trải nghiệm Metabase Dashboard ký JWT động theo `tenant_id`, Outline Wiki RAG và n8n Workflows ngay trong khung App Shell mà không lộ token xuống trình duyệt. |
+| **5** | **Rào chắn Poka-Yoke Chặn sai từ Biểu mẫu** | Thử đóng một Dự án đang `ACTIVE` sang `COMPLETED` tại `/plugins/project-module` khi vẫn còn Task con chưa `DONE` → Hệ thống chặn tức thì theo luật `no_open_children`. |
+| **6** | **Cổng Tiếp nhận Khách ngoài (`Public Intake`)** | Mở tab ẩn danh vào `/intake/<tenant-slug>` gửi phiếu yêu cầu hỗ trợ không cần đăng nhập → Tự động cấp mã phiếu, tính hạn cam kết SLA và khớp thông tin CRM. |
+| **7** | **Cắt quyền 1 chạm & Tuân thủ NĐ 13/2023** | Thực hiện **Offboard 1 chạm** thu hồi toàn bộ phiên SSO/Chat/Wiki/DB; quản lý Consent 4 mức mật, xử lý yêu cầu ẩn danh DSAR và xuất chứng từ kiểm toán gắn mã băm `SHA-256`. |
+| **8** | **Digital Twin NGSI-LD & Diễn tập DR Drill** | Đồng bộ thực thể thật lên `FIWARE Orion-LD`, quan sát đồ thị liên kết thực thể và chạy `deploy/scripts/dr_drill_verify.sh` xuất báo cáo đo lường RPO/RTO tự động. |
+
+</details>
+
 ---
 
-## 3. Sơ đồ Kiến trúc Tổng thể & Phân tầng Hệ thống
+## <a id="sec-3"></a>3. Sơ đồ Kiến trúc Tổng thể 5 Phân vùng & Bảo mật Đa tầng
 
-Toàn bộ hệ thống **Proteus OS** được module hóa thành **5 phân vùng kiến trúc** rõ ràng, kết nối qua các giao thức mở và ranh giới cô lập **Multi-Tenant RLS**:
+Toàn bộ nền tảng **Proteus OS** được phân tách thành **5 phân vùng kiến trúc** độc lập, giao tiếp qua các chuẩn giao thức mở và đặt dưới vành đai cô lập **Multi-Tenant `FORCE RLS`**:
 
 <div align="center">
   <img src="./docs/images/architecture_flow_v2.svg" alt="Proteus OS System Architecture Diagram" width="100%">
-  <p><em>Sơ đồ Kiến trúc Công nghệ &amp; 4 Luồng Ngữ nghĩa Hệ thống Proteus OS</em></p>
+  <p><em>Sơ đồ Kiến trúc Tổng thể 5 Phân vùng &amp; 4 Luồng Ngữ nghĩa Hệ thống Proteus OS</em></p>
 </div>
 
-### Giải mã 4 luồng dữ liệu & 5 phân vùng chính
-1. **Giao diện (Presentation Layer):** `Next.js 14 Launchpad` (BFF + Proxy an toàn, không lộ access token xuống trình duyệt), `Plugins MFE Gateway` (Module Federation nạp UI động từ `plugins/<code>/frontend`), `Outline Wiki` (kho tri thức RAG), `Metabase BI` (báo cáo nhúng IFrame ký JWT) và `Mattermost` (ChatOps & duyệt lệnh AI **HITL**).
-2. **Edge & Định danh (Ingress & IAM):** `Traefik Proxy v3.7` tiếp nhận HTTPS/TLS (Let's Encrypt) và định tuyến qua Path/Host; `Keycloak 26` xác thực tập trung **OIDC/JWT**, nhúng claim `x-hasura-tenant-id` / `x-hasura-default-role` và bắt buộc **2FA TOTP** với tài khoản quản trị.
-3. **Proteus OS · Micro-Kernel (Core & Automation):**
-   * `FastAPI Core Engine (Python 3.12)` thiết kế theo **Hexagonal Architecture (Ports & Adapters)**, quản lý **Plugin Lifecycle (Saga 6 bước + Rollback)**, thực thi **Poka-Yoke + Z3 Guard**, **AI Orchestrator (RAG + DX-DSL)** và ghi **Transactional Outbox** trong cùng giao dịch ACID.
-   * `Hasura GraphQL Engine v2.44` cung cấp Live Queries qua WebSocket (<2s) với phân quyền dòng/cột theo JWT claim.
-   * `FIWARE Orion-LD` + `Context Sync Worker` đồng bộ trạng thái thực thể sang Digital Twin với cơ chế **Anti-Sync Loop** (chống bão lặp webhook) và **Dead Letter Queue (DLQ)** (`POST /api/v1/context/outbox/replay-dlq`).
-   * `n8n Workflow Engine` điều phối quy trình tự động hóa theo sự kiện từ **Redis Streams** và luồng phê duyệt đa tầng về Mattermost.
-4. **Lưu trữ Dữ liệu & Suy luận AI Nội bộ (Persistence & Local AI):** `PostgreSQL 16 + PostGIS` kích hoạt **`FORCE ROW LEVEL SECURITY`** cho toàn bộ bảng Core & Plugin; `Redis 7` làm Cache & Event Bus (`maxlen=10000`); `Qdrant Vector DB` phục vụ truy xuất ngữ nghĩa RAG; `Ollama 0.9` / `vLLM` suy luận mô hình **Qwen3 / Llama** hoàn toàn tại chỗ.
-5. **Giám sát & Hạ tầng (Observability Stack):** `Prometheus` chủ động pull/scrape metrics (`/metrics`, Outbox lag, DLQ, containers), `Grafana` truy vấn & hiển thị cảnh báo thời gian thực, kết hợp `Grafana Loki` + `Promtail` tập trung log hệ thống.
+### 3.1. Giải mã 5 Phân vùng Kiến trúc
+1. **Tầng Trình diễn & Cổng BFF (`Presentation & BFF Layer`):**
+   - **Next.js 14 Launchpad:** Đóng vai trò khung vỏ ứng dụng thống nhất (*Unified App Shell*) kiêm **Backend-for-Frontend (BFF) Proxy**. Trình duyệt tuyệt đối không lưu hay gọi trực tiếp bằng JWT xuống FastAPI; toàn bộ Access/Refresh Token được giữ trong Cookie `HttpOnly` phía server để triệt tiêu nguy cơ đánh cắp phiên qua XSS.
+   - **Plugins Micro-Frontend Gateway (`mfe-gateway`):** Tải giao diện động của 10 phân hệ nghiệp vụ cùng thanh hướng dẫn trạng thái `@shared/pokaYoke`, kết hợp nhúng đồng bộ **Mattermost** (ChatOps), **Outline Wiki** (Kho tri thức) và **Metabase** (BI ký JWT).
+2. **Tầng Biên & Quản trị Định danh (`Edge Ingress & IAM Layer`):**
+   - **Traefik Proxy v3.7:** Cổng tiếp nhận duy nhất điều phối định tuyến theo Host/Path và tự động hóa chứng chỉ HTTPS/TLS (Let's Encrypt).
+   - **Keycloak 26 (OIDC / OAuth2):** Quản lý định danh tập trung, phân quyền RBAC đa tầng, nhúng claims `tenant_id` / `x-hasura-tenant-id` vào token và cưỡng chế xác thực hai nhân tố (**2FA TOTP**) đối với tài khoản quản trị viên.
+3. **Tầng Vi nhân & Tự động hóa (`Proteus OS Micro-Kernel & Automation`):**
+   - **FastAPI Core Engine (Python 3.12 — Hexagonal Ports & Adapters):** Giữ lõi hệ thống tinh gọn, tách biệt hoàn toàn *Domain & Use Cases* khỏi cơ sở hạ tầng bên ngoài; điều phối vòng đời Plugin (**Saga 6 bước**), thực thi **Poka-Yoke + Z3 Formal Guard**, **Generic SLA Watchdog**, **AI Orchestrator (DX-DSL)** và ghi **Transactional Outbox** trong cùng một giao dịch ACID.
+   - **n8n Workflow Engine:** Vận hành 46 luồng tự động hóa nghiệp vụ theo lịch Cron, Webhook và sự kiện liên phân hệ.
+   - **FIWARE Orion-LD & Hasura GraphQL v2.44:** Cung cấp Context Broker chuẩn quốc tế **ETSI NGSI-LD** và kênh truy vấn/đăng ký biến động thời gian thực cho Bản sao số.
+4. **Tầng Lưu trữ Bền vững & Suy luận AI Nội bộ (`Persistence & On-Premise AI`):**
+   - **PostgreSQL 16 + PostGIS 3.4:** Cơ sở dữ liệu hạt nhân kết hợp cô lập schema `tenant_<uuid>` và chính sách **`FORCE ROW LEVEL SECURITY`** trên toàn bộ bảng dữ liệu.
+   - **Redis 7.2:** Đảm nhiệm bộ nhớ đệm tốc độ cao, khóa chống trùng lặp (*Idempotency*), Rate-Limiting và kênh truyền sự kiện thời gian thực (SSE / PubSub / Streams).
+   - **Qdrant Vector DB + FastEmbed + Ollama 0.9 / vLLM:** Lưu trữ vector ngữ nghĩa tách biệt theo từng Tenant và suy luận mô hình ngôn ngữ lớn (`Qwen3` / `Llama`) hoàn toàn nội bộ.
+5. **Tầng Quan sát & Vận hành (`Observability & Resilience Stack`):**
+   - **Prometheus + Grafana + Loki + Promtail:** Thu thập chỉ số hiệu năng API, độ trễ đồng bộ Outbox/DLQ, tài nguyên container và gom nhật ký cấu trúc JSON (`structlog`) tập trung kèm kịch bản sao lưu/diễn tập DR tự động.
 
 ---
 
-## 4. Hệ sinh thái 10 Plugin Chính thức & SDK Mở rộng
+## <a id="sec-4"></a>4. Giải phẫu 3 Cơ chế Cốt lõi Làm nên Sự Khác biệt của Proteus OS
 
-Mọi phân hệ nghiệp vụ đều là các **Plugin độc lập** định nghĩa qua `manifest.yaml`, schema SQL cô lập theo schema `tenant_<id>` (có kiểm duyệt sandbox allowlist/denylist), migration có version, workflow n8n, dashboard Metabase và giao diện MFE riêng:
+### 4.1. Chuỗi An toàn AI Nội bộ: `Grounded RAG` ➔ `Z3 Formal Verification` ➔ `Human-in-the-Loop (HITL)`
+Khác với các chatbot doanh nghiệp thông thường cho phép LLM gọi thẳng hàm sửa cơ sở dữ liệu (*Function Calling* trần), Proteus OS áp dụng nguyên tắc **"AI Đề xuất — Toán học Kiểm chứng — Con người Quyết định"**:
 
-| Mã Plugin (`plugins/`) | Phiên bản | Nhóm | Số bảng DB | Số Workflows | Rào chắn Poka-Yoke & SLA |
-|:---|:---:|:---|:---:|:---:|:---|
-| [`hr-module`](./plugins/hr-module) | `v1.3.0` | HR | 12 | 10 | `process` + `sla` (Hồ sơ, chấm công, nghỉ phép, tuyển dụng) |
-| [`crm-module`](./plugins/crm-module) | `v1.2.0` | CRM | 8 | 4 | `process` + `sla` (Lead, cơ hội, chăm sóc & đồng bộ intake) |
-| [`asset-module`](./plugins/asset-module) | `v1.2.0` | IT | 8 | 4 | `process` + `sla` + `ngsi` (Tài sản cố định, cấp phát, bảo trì) |
-| [`document-module`](./plugins/document-module) | `v1.1.0` | Utilities | 7 | 6 | `process` + `sla` (Văn thư đi/đến, trình ký, lưu trữ) |
-| [`procurement-module`](./plugins/procurement-module) | `v1.1.0` | Operations | 6 | 5 | `process` + `sla` (Đề xuất mua sắm, PO, hợp đồng, vendor) |
-| [`finance-module`](./plugins/finance-module) | `v1.1.0` | Finance | 6 | 4 | `process` + `sla` (Thu chi, ngân sách, hóa đơn, báo cáo) |
-| [`it-helpdesk-module`](./plugins/it-helpdesk-module) | `v1.1.0` | IT | 6 | 4 | `process` + `sla` (Chặn đóng ticket thiếu `resolution`, escalation) |
-| [`meeting-module`](./plugins/meeting-module) | `v1.1.0` | Communication | 6 | 4 | `process` + `sla` + `ngsi` (Đặt phòng họp, lịch họp, biên bản) |
-| [`project-module`](./plugins/project-module) | `v1.1.0` | Operations | 6 | 4 | `process` + `sla` + `no_open_children` (Cấm đóng dự án khi còn task) |
-| [`maturity-assessment`](./plugins/maturity-assessment) | `v1.0.0` | Analytics | 3 | — | Bộ 20 câu hỏi chấm điểm chuyển đổi số **4 trục H-P-D-I** |
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Nhân sự (Launchpad)
+    participant AI as FastAPI AI Orchestrator
+    participant RAG as Qdrant + Outline Wiki
+    participant LLM as Ollama / vLLM (Local)
+    participant Z3 as Microsoft Z3 SMT Solver
+    participant HITL as Mattermost & In-App Center
+    actor Boss as Cấp Quản lý Duyệt
+    participant DB as PostgreSQL (FORCE RLS)
 
-* **Khuôn mẫu & Bộ công cụ phát triển Plugin:** Xem [`plugins/_template`](./plugins/_template), [`sdk/proteus_sdk`](./sdk/proteus_sdk), [docs/plugin-manifest-spec.md](./docs/plugin-manifest-spec.md) và [docs/plugin-developer-guide.md](./docs/plugin-developer-guide.md).
-* **Kiểm định hợp đồng tự động:** Chạy `python scripts/verify_plugin_contracts.py` để kiểm tra schema, migration, workflow, AI tools và Poka-Yoke của toàn bộ plugin.
+    User->>AI: Yêu cầu ngôn ngữ tự nhiên (VD: Duyệt nghỉ phép / Tạo phiếu chi)
+    AI->>RAG: Truy xuất tri thức & quy chế nội bộ theo tenant_id
+    RAG-->>AI: Đoạn văn bản chuẩn + Nguồn trích dẫn (Grounding)
+    AI->>LLM: Tổng hợp câu trả lời / Sinh lệnh cấu trúc DX-DSL + Dry-Run
+    LLM-->>AI: Bản nháp lệnh DX-DSL (effect: read | write | critical)
+    AI->>Z3: Kiểm chứng hình thức ràng buộc miền giá trị, quyền & ngữ cảnh
+    alt Vi phạm ràng buộc Toán học (UNSAT)
+        Z3-->>AI: Từ chối + Bằng chứng phản ví dụ (Counter-example)
+        AI-->>User: Chặn thực thi ngay từ gốc & giải thích lý do vi phạm
+    else Thỏa mãn ràng buộc (SAT) & effect = write / critical
+        Z3-->>AI: Chứng minh hợp lệ (SAT Proof)
+        AI->>DB: Lưu trạng thái PENDING_APPROVAL
+        AI->>HITL: Đẩy thẻ tương tác [Phê duyệt] / [Từ chối] ký HMAC
+        Boss->>HITL: Xác thực quyền & bấm [Phê duyệt] (chống tự duyệt)
+        HITL->>AI: Webhook / Callback xác nhận phê duyệt
+        AI->>DB: Thực thi lệnh trong giao dịch ACID & ghi Audit Log
+        AI-->>User: Thông báo hoàn tất thời gian thực qua SSE
+    end
+```
 
----
+### 4.2. Động cơ Vòng đời Plugin (Saga 6 Bước có Bù trừ Rollback) & Máy trạng thái Poka-Yoke
+Mọi phân hệ trong `plugins/` được lắp ghép vào vi nhân thông qua mẫu thiết kế **Orchestration-based Saga**. Nếu bất kỳ bước nào gặp sự cố (ví dụ lỗi kết nối n8n hoặc Metabase ở bước 4–5), bộ điều phối lập tức kích hoạt chuỗi **hành động bù trừ ngược (Compensating Rollback)** để dọn sạch tài nguyên dở dang, giữ hệ thống luôn ở trạng thái nhất quán:
 
-## 5. Ngăn xếp Công nghệ 100% Mã nguồn mở
+```mermaid
+flowchart LR
+    M["manifest.yaml"] --> S1["1. Kiểm định Hợp đồng & Sandbox SQL"]
+    S1 --> S2["2. Khởi tạo Schema tenant_id, Migrations & FORCE RLS"]
+    S2 --> S3["3. Đồng bộ Roles & Quyền RBAC lên Keycloak"]
+    S3 --> S4["4. Triển khai & Kích hoạt Workflows trên n8n"]
+    S4 --> S5["5. Khởi tạo Dashboards BI trên Metabase"]
+    S5 --> S6["6. Mở cổng MFE UI, Nạp Poka-Yoke, SLA & Outbox Trigger"]
 
-Dự án thực hiện **chính sách Zero-Bundling** (không nhúng mã nguồn thư viện bên thứ ba vào Git; chi tiết xem tại [docs/LICENSE_NOTICE.md](./docs/LICENSE_NOTICE.md)):
+    S6 -. "Lỗi ở bước k -> Tự động Rollback ngược từ (k-1) về 1" .-> S1
+```
 
-### 5.1. Mã nguồn lõi & Thư viện liên kết trực tiếp (100% OSI-Approved, tương thích GNU AGPLv3)
+### 4.3. Đường ống Bản sao số Thời gian thực (Layer 3 Digital Twin & PII Gatekeeper)
+Để đảm bảo không bao giờ mất đồng bộ giữa CSDL giao dịch và Context Broker (*Dual-Write Problem*) đồng thời không làm rò rỉ dữ liệu nhạy cảm cá nhân sang tầng đồ thị, Proteus OS triển khai mẫu **Transactional Outbox kết hợp Cổng lọc PII tự động**:
 
-| Thành phần | Công nghệ & Phiên bản | Giấy phép OSI | Vai trò trong hệ thống |
-|:---|:---|:---|:---|
-| **Core Backend** | Python `3.12`, FastAPI, SQLAlchemy, Alembic, Pydantic | `PSF` / `MIT` | Lõi vi nhân Hexagonal, REST API, Saga Plugin Lifecycle |
-| **Formal Guard** | Microsoft `z3-solver` | `MIT` | Kiểm chứng hình thức quy tắc phê duyệt & chuyển trạng thái |
-| **AI & Vector SDK** | LangChain, `qdrant-client`, `fastembed`, `httpx` | `MIT` / `Apache-2.0` / `BSD-3` | Điều phối LLM, embedding nội bộ, Grounded RAG |
-| **Core Frontend** | Next.js `14`, React `18`, TypeScript, TailwindCSS, Zustand | `MIT` / `Apache-2.0` | Launchpad UI, BFF Proxy, Marketplace, MFE Gateway |
-| **Testing & Lint** | `pytest`, `testcontainers`, Vitest, Playwright, `ruff`, `black` | `MIT` / `Apache-2.0` | Kiểm thử tự động Unit, Integration, Contract & E2E |
-
-### 5.2. Hạ tầng & Dịch vụ Container Độc lập (*Separate Works Boundary* qua TCP/REST/OAuth2)
-
-| Phân hệ | Image tham chiếu ([`docker-compose.yml`](./deploy/docker-compose.yml)) | Giấy phép | Ghi chú tuân thủ ([LICENSE_NOTICE.md](./docs/LICENSE_NOTICE.md)) |
-|:---|:---|:---|:---|
-| **Database & Geo** | `postgis/postgis:16-3.4`, `postgres:16.4-alpine` | `PostgreSQL` / `GPL-2.0+` | OSI-Approved — Lưu trữ quan hệ, không gian & `FORCE RLS` |
-| **Event Bus & Cache** | `redis:7.2.16-alpine` | `BSD-3-Clause` | OSI-Approved — Redis Streams, Idempotency & Cache |
-| **Vector Database** | `qdrant/qdrant:v1.8.4` | `Apache-2.0` | OSI-Approved — Tìm kiếm ngữ nghĩa & kho vector RAG |
-| **Identity & SSO** | `quay.io/keycloak/keycloak:26.0.7` | `Apache-2.0` | OSI-Approved — OIDC/OAuth2, Realm đa tenant, Admin 2FA TOTP |
-| **Edge Proxy & TLS** | `traefik:v3.7` | `MIT` | OSI-Approved — Reverse proxy, HTTPS Let's Encrypt, Path routing |
-| **Local LLM** | `ollama/ollama:0.9.0` (hoặc `vllm/vllm-openai:v0.5.4`) | `MIT` / `Apache-2.0` | OSI-Approved — Chạy mô hình `qwen3` cục bộ tại máy chủ |
-| **Digital Twin (Lớp 3)** | `fiware/orion-ld:1.6.0`, `hasura/graphql-engine:v2.44.0`, `mongo:5.0` | `AGPL-3.0` / `Apache-2.0` / `SSPL` | Broker chuẩn ETSI NGSI-LD & Realtime GraphQL Subscriptions |
-| **ChatOps & BI** | `mattermost/mattermost-team-edition:10.0.2`, `metabase/metabase:v0.49.9` | `MIT`+`AGPLv3` / `AGPL-3.0` | OSI-Approved — Giao tiếp đội nhóm, ChatOps HITL & Dashboard |
-| **Observability** | `grafana/grafana:10.4.3`, `grafana/loki:3.0.0`, `grafana/promtail:3.5`, `prometheus` | `AGPL-3.0` / `Apache-2.0` | OSI-Approved — Theo dõi metrics, cảnh báo & tập trung log |
-| **Workflow & Wiki** | `n8nio/n8n:1.54.4`, `outlinewiki/outline:0.76.1` | `SUL 1.0` / `BSL 1.1` | Service container riêng giao tiếp qua REST/OIDC; khai báo minh bạch ranh giới *Separate Works* |
-
----
-
-## 6. Cấu trúc Thư mục Kho mã nguồn
-
-```text
-ICTU-Proteus-OS/
-├── core-engine/
-│   ├── backend/                 # FastAPI Micro-Kernel (Domain, Use Cases, Adapters, Alembic, 111+ tests)
-│   ├── frontend/                # Next.js 14 Launchpad, BFF API Proxy, Marketplace, Vitest & Playwright E2E
-│   └── Dockerfile               # Multi-stage Docker build chuẩn hóa cho Backend & Frontend
-├── plugins/
-│   ├── _template/               # Khuôn mẫu chuẩn để khởi tạo plugin mới
-│   ├── mfe-gateway/             # Micro-Frontend Gateway + @shared/pokaYoke
-│   └── <10 official modules>/   # hr, crm, asset, document, finance, it-helpdesk, meeting, procurement, project, maturity-assessment
-├── sdk/proteus_sdk/             # SDK phát triển plugin & kiểm chuẩn hợp đồng
-├── deploy/
-│   ├── docker-compose.yml       # Stack chính (Core + Traefik + Keycloak + n8n + Mattermost + Metabase + Monitoring)
-│   ├── docker-compose.prod.yml  # Overlay Production HTTPS/TLS (Let's Encrypt)
-│   ├── docker-compose.dx-lite.yml # Profile tinh gọn tài nguyên cho SME
-│   ├── .env.example             # Mẫu cấu hình biến môi trường (tuyệt đối không sửa mã nguồn khi cấu hình)
-│   ├── setup.sh / setup.ps1     # Script cài đặt tự động Linux/macOS & Windows
-│   └── scripts/                 # seed_context_entities.sql, dr_drill_verify.sh, backup_mongo.sh...
-├── docs/                        # Hệ thống tài liệu kỹ thuật (SAD, BRD, ERD, OpenAPI, PoF Compliance, Playbook...)
-├── scripts/                     # verify_plugin_contracts.py & công cụ kiểm định dự án
-├── .github/workflows/           # CI/CD: backend-ci, frontend-ci, plugin-manifest-lint, license-scan, docker-ci-cd
-├── BUILDING.md                  # Hướng dẫn biên dịch đầy đủ từ mã nguồn (Docker & Bare-Metal)
-├── CHANGELOG.md                 # Lịch sử phiên bản theo chuẩn Keep a Changelog
-├── CONTRIBUTING.md              # Quy trình đóng góp, Conventional Commits & SPDX header
-├── CODE_OF_CONDUCT.md           # Bộ quy tắc ứng xử cộng đồng nguồn mở
-└── LICENSE                      # Toàn văn giấy phép GNU Affero General Public License v3 (GNU AGPLv3)
+```mermaid
+flowchart LR
+    PG["Bảng Nghiệp vụ PostgreSQL (tenant_uuid)"] -->|"Trigger ACID + Lọc PII"| OB["Bảng context_outbox (PENDING)"]
+    OB -->|"SKIP LOCKED + Anti-Sync Loop"| WK["Context Sync Worker"]
+    WK -->|"Chuẩn hóa URN ETSI NGSI-LD"| OR["FIWARE Orion-LD Broker"]
+    WK -->|"Cập nhật bản chiếu không gian PostGIS"| ES["context.entity_state"]
+    WK -. "Quá ngưỡng Retry" .-> DLQ["Dead Letter Queue (Replay API)"]
+    ES -->|"GraphQL / Live Polling"| UI["Digital Twin Command Center 2D"]
 ```
 
 ---
 
-## 7. Hướng dẫn Cài đặt, Biên dịch từ Mã nguồn & Khởi chạy Nhanh
+## <a id="sec-5"></a>5. Hệ sinh thái 10 Plugin Chính thức, AI Plugin Studio & Proteus SDK
 
-> Toàn bộ tham số triển khai (tên miền, mật khẩu DB, Keycloak, LLM model...) được cấu hình **100% qua biến môi trường `deploy/.env`** — không cần chỉnh sửa bất kỳ tệp mã nguồn hay tệp header nào. Hướng dẫn biên dịch Bare-Metal chi tiết xem tại [**BUILDING.md**](./BUILDING.md).
+### 5.1. Danh mục 10 Phân hệ Nghiệp vụ Chính thức (`plugins/`)
+Mỗi phân hệ là một gói tự chứa (*Self-contained Package*) gồm `manifest.yaml`, lược đồ SQL có kiểm duyệt an toàn, migrations đánh số phiên bản, dữ liệu mẫu, luồng tự động hóa n8n, biểu đồ Metabase và giao diện Micro-Frontend riêng:
 
-### Yêu cầu hệ thống
-* **Hệ điều hành:** Linux (Ubuntu 22.04+ / 24.04 khuyên dùng), macOS hoặc Windows (WSL2).
-* **Công cụ nguồn mở:** **Git**, **Docker Engine >= 24.0**, **Docker Compose >= 2.20** (hoặc Python `3.12+` & Node.js `20+` nếu chạy Bare-Metal).
-* **Phần cứng khuyến nghị:**
-  * Chế độ tinh gọn **DX-Lite**: `2 vCPU`, `4 GB RAM`.
-  * Chế độ tiêu chuẩn: `4 vCPU`, `8 GB RAM`.
-  * Bật đầy đủ **Layer 3 (Digital Twin)** + **Ollama Local AI**: `8 vCPU`, `16 GB RAM` (khuyên dùng có GPU `>= 6 GB VRAM` cho `qwen3:4b`/`qwen3:8b`).
+| Mã Phân hệ (`plugins/`) | Phiên bản | Lĩnh vực | Bảng SQL | Workflows | Rào chắn Poka-Yoke, SLA & Bản sao số |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| [**`hr-module`**](./plugins/hr-module) | `v1.3.0` | Nhân sự (HR) | 12 | 10 | `process` + `sla` — Hồ sơ nhân sự, phòng ban, chấm công, nghỉ phép, tuyển dụng, bảng lương |
+| [**`crm-module`**](./plugins/crm-module) | `v1.2.0` | Khách hàng (CRM) | 8 | 4 | `process` + `sla` — Quản trị Lead, phễu cơ hội (Pipeline), liên hệ, chăm sóc & đồng bộ Public Intake |
+| [**`asset-module`**](./plugins/asset-module) | `v1.2.0` | Tài sản & Thiết bị | 8 | 4 | `process` + `sla` + `ngsi` — Tài sản cố định, cấp phát, bảo trì, thanh lý, khấu hao & định vị thực thể |
+| [**`document-module`**](./plugins/document-module) | `v1.1.0` | Hành chính Văn thư | 7 | 6 | `process` + `sla` — Công văn đến/đi, luồng trình ký phê duyệt, phân loại và lưu trữ hồ sơ số |
+| [**`procurement-module`**](./plugins/procurement-module) | `v1.1.0` | Mua sắm & Cung ứng | 6 | 5 | `process` + `sla` — Đề xuất mua hàng (PR), đơn đặt hàng (PO), nhà cung cấp & đối soát thanh toán |
+| [**`finance-module`**](./plugins/finance-module) | `v1.1.0` | Tài chính – Kế toán | 6 | 4 | `process` + `sla` — Hóa đơn, phiếu thu/chi, kiểm soát hạn mức ngân sách & cảnh báo vượt trần |
+| [**`it-helpdesk-module`**](./plugins/it-helpdesk-module) | `v1.1.0` | Hỗ trợ Kỹ thuật IT | 6 | 4 | `process` + `sla` — Tiếp nhận sự cố, bắt buộc nhập `resolution` trước khi đóng ticket & leo thang tự động |
+| [**`meeting-module`**](./plugins/meeting-module) | `v1.1.0` | Lịch họp & Điều hành | 6 | 4 | `process` + `sla` + `ngsi` — Đặt phòng họp, lịch họp, biên bản và theo dõi đầu việc sau họp |
+| [**`project-module`**](./plugins/project-module) | `v1.1.0` | Quản lý Dự án | 6 | 4 | `process` + `sla` + `ngsi` + `no_open_children` — Dự án, cột mốc, giao việc & khóa đóng dự án khi còn task mở |
+| [**`maturity-assessment`**](./plugins/maturity-assessment) | `v1.0.0` | Đánh giá CĐS (HPDI) | 3 | — | Khảo sát 20 tiêu chí chuẩn hóa trên 4 trục **H-P-D-I**, chấm điểm tự động & biểu đồ Radar |
 
-### Các bước cài đặt & biên dịch từ mã nguồn
+### 5.2. Phát triển Phân hệ Mới trong 60 Giây với `proteus-sdk` (*Zero-Core-Modification*)
+Nhà phát triển bên thứ ba hoặc sinh viên có thể khởi tạo một phân hệ mới hoàn chỉnh mà **không cần chỉnh sửa bất kỳ dòng mã nào trong `core-engine/`**:
 
-1. **Clone mã nguồn dự án:**
-   ```bash
-   git clone https://github.com/CuongKenn/ICTU-Proteus-OS.git
-   cd ICTU-Proteus-OS
-   ```
+```bash
+# 1. Khởi tạo bộ khung Plugin chuẩn AGPL-3.0-or-later (manifest, SQL migration, n8n workflow, React MFE)
+PYTHONPATH=sdk python -m proteus_sdk init lab-equipment-module \
+  --display-name "Quản lý Thiết bị Phòng Thí nghiệm"
 
-2. **Khởi tạo cấu hình trước khi biên dịch (Pre-build Configuration):**
-   ```bash
-   cp deploy/.env.example deploy/.env
-   ```
-   *(Tùy chỉnh `DOMAIN`, mật khẩu trong `deploy/.env` hoặc `LLM_MODEL_NAME=qwen3:4b` / `qwen3:8b` theo cấu hình phần cứng).*
+# 2. Kiểm định tĩnh toàn diện (Schema YAML, bảng SQL, Path Traversal, Webhook & PII Gatekeeper L3-004)
+PYTHONPATH=sdk python -m proteus_sdk validate plugins/lab-equipment-module
 
-3. **Biên dịch & khởi chạy theo nhu cầu:**
-   * **Cách nhanh nhất (tự động bootstrap toàn bộ stack + Keycloak + Database):**
-     ```bash
-     cd deploy
-     ./setup.sh        # Trên Linux / macOS (hoặc .\setup.ps1 trên Windows PowerShell)
-     ```
-   * **Chạy bằng Docker Compose trực tiếp (biên dịch từ source với `--build`):**
-     ```bash
-     cd deploy
+# 3. Kiểm định đồng loạt hợp đồng của toàn bộ hệ sinh thái Plugin trong kho mã
+python scripts/verify_plugin_contracts.py
+```
 
-     # 1. Hệ thống lõi + Apps (Traefik, Keycloak, Postgres, Redis, n8n, Mattermost, Metabase, Outline, Monitoring)
-     docker compose up -d --build
+<details>
+<summary><strong>📄 Xem mẫu khai báo Rào chắn Poka-Yoke, SLA &amp; Bản sao số trong <code>manifest.yaml</code> (Bấm để mở rộng)</strong></summary>
 
-     # 2. Bật thêm Local AI (Ollama 0.9) và/hoặc Bản sao số Thời gian thực (Orion-LD + Hasura + Sync Worker)
-     docker compose --profile ollama --profile layer3 up -d --build
+```yaml
+# Trích cấu trúc khai báo thực tế từ plugins/project-module/manifest.yaml
+name: "project-module"
+display_name: "Quản lý Dự án Công việc"
+version: "1.1.0"
+license: "AGPL-3.0-or-later"
 
-     # 3. Chế độ tinh gọn DX-Lite cho máy cấu hình vừa (SME)
-     docker compose -f docker-compose.dx-lite.yml up -d --build
+process:
+  entities:
+    - table: "project_projects"
+      status_field: "status"
+      initial_state: "PLANNING"
+      states: ["PLANNING", "ACTIVE", "ON_HOLD", "COMPLETED", "CANCELLED"]
+      transitions:
+        - from: "ACTIVE"
+          to: "COMPLETED"
+          required_fields: ["manager_id", "acceptance_report_url"]
+          guard:
+            required_fields: ["manager_id", "acceptance_report_url"]
+            allowed_roles: ["project_manager"]
+            no_open_children:
+              - table: "project_tasks"
+                foreign_key: "project_id"
+                status_field: "status"
+                closed_states: ["DONE"]
+            error_message: "Không thể đóng dự án khi thiếu biên bản nghiệm thu hoặc còn công việc chưa DONE."
 
-     # 4. Triển khai Production có HTTPS/TLS tự động (Let's Encrypt)
-     docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile ollama --profile layer3 up -d --build
-     ```
+sla:
+  business_hours_only: true
+  rules:
+    - table: "project_tasks"
+      priority: "URGENT"
+      response_hours: 2
+      resolve_hours: 8
+      escalate_to_role: "project_manager"
+      warning_threshold_pct: 75
 
-4. **Nạp dữ liệu thực thể thật cho Digital Twin (tùy chọn):**
-   Mặc định màn hình Bản sao số chỉ đọc dữ liệu thật từ `context.entity_state` (không sinh dữ liệu giả lập):
-   ```bash
-   # Cách 1: Nạp nhanh bộ thực thể chuẩn vào PostgreSQL
-   docker exec -i proteus-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < deploy/scripts/seed_context_entities.sql
+ngsi:
+  entities:
+    - table: "project_projects"
+      type: "Project"
+      id_pattern: "urn:ngsi-ld:Project:{tenant}:{id}"
+      relationships:
+        - column: "manager_id"
+          target: "leadBy"
+          entity_type: "Employee"
+          id_pattern: "urn:ngsi-ld:Employee:{tenant}:{manager_id}"
+```
 
-   # Cách 2: Gửi trực tiếp qua API (yêu cầu quyền context.manage)
-   # POST /api/v1/context/entities
-   ```
+</details>
 
-### Điểm truy cập dịch vụ (mặc định qua Traefik Ingress)
-
-| Dịch vụ | Đường dẫn mặc định (`DOMAIN=proteus.local`) | Chức năng |
-|:---|:---|:---|
-| **Proteus OS Launchpad** | `http://${DOMAIN}` | Giao diện điều hành, Marketplace, Proteus AI, Bản sao số |
-| **Core Backend & Swagger** | `http://${DOMAIN}/api/v1` · `http://${DOMAIN}/docs` | REST API lõi & tài liệu OpenAPI tương tác |
-| **Grafana Monitoring** | `http://${DOMAIN}/monitoring/` | Dashboard giám sát metrics, Layer 3 Outbox & Logs |
-| **Plugin Micro-Frontends** | `http://plugins.${DOMAIN}` (hoặc `/plugins-mfe`) | Nạp giao diện động của 10 module plugin |
-| **Keycloak SSO** | `http://auth.${DOMAIN}` | Quản trị định danh, Realm đa tenant, RBAC & 2FA |
-| **Mattermost ChatOps** | `http://chat.${DOMAIN}` | Kênh trao đổi đội nhóm & phê duyệt AI HITL |
-| **Outline Knowledge Wiki** | `http://wiki.${DOMAIN}` | Kho tri thức nội bộ phục vụ RAG |
-| **n8n Workflows** | `http://workflow.${DOMAIN}` | Trình thiết kế luồng tự động hóa low-code |
-| **Metabase BI Analytics** | `http://analytics.${DOMAIN}` | Phân tích dữ liệu & biểu đồ đa chiều |
-| **Hasura GraphQL** | `http://graphql.${DOMAIN}` | Truy vấn GraphQL & WebSocket Live Queries (`profile layer3`) |
+- **Tài liệu hướng dẫn mở rộng chi tiết:** Xem thêm tại [`plugins/_template`](./plugins/_template), [`sdk/proteus_sdk`](./sdk/proteus_sdk), [**docs/plugin-manifest-spec.md**](./docs/plugin-manifest-spec.md) và [**docs/plugin-developer-guide.md**](./docs/plugin-developer-guide.md).
 
 ---
 
-## 8. Kiểm thử Tự động, CI/CD & Đảm bảo Chất lượng
+## <a id="sec-6"></a>6. Ngăn xếp Công nghệ, Zero-Bundling & Ma trận Tuân thủ Giấy phép (OSI / AGPLv3)
 
-Dự án duy trì hơn **111 tệp kiểm thử Backend** (`core-engine/backend/tests/`), bộ test **Frontend Vitest + Playwright E2E** và bộ kiểm định hợp đồng plugin:
+> [!IMPORTANT]
+> **Cam kết Zero-Bundling & Minh bạch Bản quyền Nguồn mở:** Kho mã nguồn **Proteus OS** tuân thủ tuyệt đối chính sách **không nhúng mã nguồn của dự án bên thứ ba vào Git** (*Zero-Bundling*). Toàn bộ mã nguồn tự phát triển mang giấy phép **GNU AGPLv3 (`AGPL-3.0-or-later`)** được **OSI** phê chuẩn; mọi thư viện liên kết trực tiếp đều thuộc nhóm **100% OSI-Approved** tương thích hoàn toàn với AGPLv3. Hồ sơ giải trình pháp lý đầy đủ xem tại [**docs/LICENSE_NOTICE.md**](./docs/LICENSE_NOTICE.md) và [**docs/POF_COMPLIANCE.md**](./docs/POF_COMPLIANCE.md).
+
+### 6.1. Mã nguồn Lõi & Thư viện Liên kết Trực tiếp (100% OSI-Approved, Tương thích GNU AGPLv3)
+
+| Phân tầng Liên kết | Công nghệ & Gói Thư viện Chính | Giấy phép | Chuẩn OSI | Vai trò trong Vi nhân Proteus OS |
+| :--- | :--- | :--- | :---: | :--- |
+| **Proteus OS Core & Plugins** | Toàn bộ `core-engine/`, `plugins/`, `sdk/`, `scripts/` | `AGPL-3.0-or-later` | ✅ | Mã nguồn gốc do đội ngũ `ICTU.Proteus` phát triển |
+| **Backend Micro-Kernel** | Python `3.12`, FastAPI, SQLAlchemy `2.x`, Alembic, Pydantic `v2`, Uvicorn, `asyncpg` | `PSF` / `MIT` / `BSD-3` / `Apache-2.0` | ✅ | Kiến trúc Hexagonal, REST/SSE API, bất đồng bộ hiệu năng cao & Saga Lifecycle |
+| **Formal Verification** | Microsoft `z3-solver` | `MIT` | ✅ | Bộ giải toán học SMT kiểm chứng hình thức quy tắc AI DX-DSL & phân quyền |
+| **AI & Vector SDK** | LangChain, `qdrant-client`, `fastembed`, `httpx`, `structlog` | `MIT` / `Apache-2.0` / `BSD-3` | ✅ | Điều phối LLM nội bộ, tạo vector embedding tại chỗ & Grounded RAG |
+| **Frontend & MFE** | Next.js `14`, React `18`, TypeScript, TailwindCSS, Zustand, Lucide | `MIT` / `Apache-2.0` / `ISC` | ✅ | Launchpad UI, BFF Cookie Security, Marketplace, Digital Twin Canvas & MFE |
+| **Testing & Quality** | `pytest`, `testcontainers`, Vitest, Playwright, `ruff`, `black` | `MIT` / `Apache-2.0` | ✅ | Kiểm thử tự động Unit, Integration, Contract, Benchmark & E2E |
+
+### 6.2. Hạ tầng & Dịch vụ Container Độc lập (*Separate Works Boundary* qua TCP / REST / OIDC)
+
+Các dịch vụ nền tảng chạy trong **tiến trình container tách biệt**, chỉ giao tiếp với Proteus OS qua giao thức mạng chuẩn (HTTP REST, GraphQL, OAuth2/OIDC, TCP) — tuân thủ chặt chẽ ranh giới **Tác phẩm Độc lập (*Separate Works Boundary*)** của FSF/OSI:
+
+| Nhóm Hạ tầng | Image Ghim Phiên bản ([`docker-compose.yml`](./deploy/docker-compose.yml)) | Giấy phép | OSI? | Ghi chú Pháp lý & Vai trò Kỹ thuật |
+| :--- | :--- | :--- | :---: | :--- |
+| **CSDL Quan hệ & Địa lý** | `postgis/postgis:16-3.4`, `postgres:16.4-alpine` | `PostgreSQL` / `GPL-2.0+` | ✅ | Lưu trữ hạt nhân ACID, truy vấn không gian 2D & `FORCE RLS` |
+| **Event Bus & Cache** | `redis:7.2.16-alpine` *(ghim cứng bản BSD-3)* | `BSD-3-Clause` | ✅ | Cache, Rate-limit, Idempotency & luồng sự kiện thời gian thực |
+| **CSDL Vector RAG** | `qdrant/qdrant:v1.8.4` | `Apache-2.0` | ✅ | Kho tri thức vector cô lập theo từng Tenant |
+| **Định danh & SSO** | `quay.io/keycloak/keycloak:26.0.7` | `Apache-2.0` | ✅ | OIDC/OAuth2 Provider, quản trị Realm, RBAC & 2FA TOTP |
+| **Edge Proxy & Web** | `traefik:v3.7`, `nginx:1.27-alpine` | `MIT` / `BSD-2-Clause` | ✅ | Cổng định tuyến ngược, cấp chứng chỉ TLS & phục vụ tĩnh MFE |
+| **Suy luận AI Nội bộ** | `ollama/ollama:0.9.0` (hoặc `vllm/vllm-openai:v0.5.4`) | `MIT` / `Apache-2.0` | ✅ | Chạy mô hình ngôn ngữ lớn (`Qwen3` — `Apache-2.0`) tại máy chủ |
+| **Bản sao số & GraphQL** | `fiware/orion-ld:1.6.0`, `hasura/graphql-engine:v2.44.0` | `AGPL-3.0` / `Apache-2.0` | ✅ | Context Broker chuẩn ETSI NGSI-LD & GraphQL Engine |
+| **ChatOps & Phân tích BI** | `mattermost/mattermost-team-edition:10.0.2`, `metabase/metabase:v0.49.9` | `MIT`+`AGPLv3` / `AGPL-3.0` | ✅ | Kênh giao tiếp nội bộ, thẻ phê duyệt HITL & Dashboard BI nhúng |
+| **Giám sát & Nhật ký** | `grafana/grafana:10.4.3`, `grafana/loki:3.0.0`, `grafana/promtail:3.5`, `prom/prometheus` | `AGPL-3.0` / `Apache-2.0` | ✅ | Thu thập metrics, bảng điều khiển cảnh báo & lưu trữ log tập trung |
+| **Workflow, Wiki & Store phụ trợ** | `n8nio/n8n:1.54.4`, `outlinewiki/outline:0.76.1`, `mongo:5.0` *(chỉ trong profile `layer3`)* | `SUL 1.0` / `BSL 1.1` / `SSPL 1.0` | ℹ️ *Separate Works* | Container dịch vụ độc lập (Source-Available) gọi qua mạng chuẩn cho nhu cầu tự vận hành nội bộ; không liên kết mã nguồn vào Proteus OS ([chi tiết](./docs/LICENSE_NOTICE.md)) |
+
+---
+
+## <a id="sec-7"></a>7. Cấu trúc Thư mục Kho mã nguồn (Monorepo Layout)
+
+```text
+ICTU-Proteus-OS/
+├── core-engine/                     # LÕI VI NHÂN TỰ PHÁT TRIỂN (GNU AGPLv3)
+│   ├── backend/                     # FastAPI Micro-Kernel (Python 3.12, Hexagonal Architecture)
+│   │   ├── app/
+│   │   │   ├── ai/                  # Bộ tổng hợp AI Plugin Studio & KV-Cache IPC
+│   │   │   ├── core/                # Domain Models, Formal Verification (Z3), Dynamic Loader & Use Cases
+│   │   │   ├── adapters/            # Repositories (SQLAlchemy async) & External Adapters (Keycloak, n8n, Orion-LD...)
+│   │   │   ├── entrypoints/         # REST/SSE Routers, Dependencies (TenantContext/RBAC) & Schemas
+│   │   │   ├── infrastructure/      # Cấu hình Pydantic Settings, Async DB Engine & Rate Limiter
+│   │   │   └── workers/             # Context Sync Worker (Transactional Outbox -> FIWARE Orion-LD)
+│   │   ├── migrations/              # Chuỗi phiên bản lược đồ CSDL & RLS Policies (Alembic)
+│   │   └── tests/                   # Hơn 111 tệp kiểm thử tự động (Unit, Integration, Security, Layer 3)
+│   ├── frontend/                    # Next.js 14 Launchpad, BFF Proxy, Marketplace, Digital Twin, Vitest & Playwright
+│   └── Dockerfile                   # Multi-stage Docker build chuẩn hóa cho Backend & Frontend
+├── plugins/                         # HỆ SINH THÁI PHÂN HỆ MỞ RỘNG ĐỘC LẬP
+│   ├── _template/                   # Khuôn mẫu chuẩn để khởi tạo nhanh phân hệ mới
+│   ├── mfe-gateway/                 # Cổng Micro-Frontend hợp nhất + Thư viện giao diện @shared/pokaYoke
+│   └── <10 official plugins>/       # hr, crm, asset, document, finance, it-helpdesk, meeting, procurement, project, maturity-assessment
+├── sdk/
+│   └── proteus_sdk/                 # Công cụ CLI `proteus-sdk` (`init` & `validate` hợp đồng + PII Gatekeeper)
+├── deploy/                          # HẠ TẦNG TRIỂN KHAI & VẬN HÀNH TỰ ĐỘNG
+│   ├── docker-compose.yml           # Stack tiêu chuẩn + Profiles (`ollama`, `vllm`, `layer3`)
+│   ├── docker-compose.prod.yml      # Lớp phủ Production tự động hóa HTTPS/TLS (Let's Encrypt)
+│   ├── docker-compose.dx-lite.yml   # Cấu hình tinh gọn tài nguyên dành cho máy cấu hình vừa / SME
+│   ├── .env.example                 # Khuôn mẫu biến môi trường tập trung (Zero-Hardcode)
+│   ├── setup.sh / setup.ps1         # Kịch bản cài đặt tự động hóa trên Linux/macOS & Windows
+│   ├── hasura/ · keycloak/ · traefik/ · grafana/ · prometheus/ · loki/ · postgres/
+│   └── scripts/                     # Sao lưu tự động, phục hồi dữ liệu, seed Digital Twin & diễn tập DR Drill
+├── docs/                            # 21 tài liệu kiến trúc, ERD, OpenAPI, NGSI-LD, NĐ13, Playbook & Pháp lý OSI
+├── scripts/                         # Công cụ kiểm định toàn cục `verify_plugin_contracts.py` & sinh sơ đồ kiến trúc
+├── landing-page/                    # Trang giới thiệu sản phẩm tĩnh triển khai qua GitHub Pages
+├── .github/workflows/               # 9 đường ống CI/CD kiểm thử, quét giấy phép OSI & đóng gói container
+├── BUILDING.md                      # Hướng dẫn chi tiết biên dịch từ mã nguồn (Docker & Bare-Metal)
+├── CHANGELOG.md                     # Nhật ký phát hành theo chuẩn Keep a Changelog
+├── CONTRIBUTING.md                  # Quy chuẩn đóng góp cộng đồng, Conventional Commits & SPDX Header
+├── CODE_OF_CONDUCT.md               # Bộ quy tắc ứng xử cộng đồng nguồn mở (Contributor Covenant)
+└── LICENSE                          # Toàn văn giấy phép GNU Affero General Public License v3.0
+```
+
+---
+
+## <a id="sec-8"></a>8. Hướng dẫn Cài đặt, Biên dịch từ Mã nguồn & Khởi chạy Nhanh
+
+> [!TIP]
+> Mọi tham số vận hành (tên miền, mật khẩu CSDL, khóa ký OIDC/JWT, mô hình LLM...) đều được điều khiển **100% qua tệp biến môi trường `deploy/.env`** — hoàn toàn không cần chỉnh sửa mã nguồn khi chuyển đổi giữa máy cá nhân, phòng Lab hay máy chủ Production. Hướng dẫn biên dịch thủ công (Bare-Metal không qua Docker) xem chi tiết tại [**BUILDING.md**](./BUILDING.md).
+
+### 8.1. Yêu cầu Môi trường & Cấu hình Phần cứng Khuyến nghị
+
+| Chế độ Triển khai | Đối tượng Sử dụng | CPU tối thiểu | RAM khuyến nghị | Ghi chú Phần cứng & Công cụ |
+| :--- | :--- | :---: | :---: | :--- |
+| **DX-Lite (`docker-compose.dx-lite.yml`)** | Máy cá nhân, Sinh viên, SME nhỏ | `2 vCPU` | `4 – 6 GB` | Chỉ bật các dịch vụ cốt lõi thiết yếu |
+| **Tiêu chuẩn (`docker-compose.yml`)** | Doanh nghiệp, Trường học, Chấm thi | `4 vCPU` | `8 – 12 GB` | Đầy đủ Launchpad, Backend, Keycloak, n8n, Mattermost, Metabase, Outline, Monitoring |
+| **Toàn diện (`--profile ollama --profile layer3`)** | Trung tâm Điều hành AI + Bản sao số | `8 vCPU` | `16 GB+` | Khuyến nghị GPU `>= 6 GB VRAM` nếu chạy mô hình `qwen3:8b` cục bộ tốc độ cao |
+
+- **Phần mềm nền tảng (100% nguồn mở):** `Git`, `Docker Engine >= 24.0`, `Docker Compose v2.20+` (trên Windows khuyến nghị chạy qua **WSL2 Ubuntu 22.04/24.04**; hoặc `Python 3.12+` & `Node.js 20 LTS` khi build Bare-Metal).
+
+### 8.2. Quy trình 4 Bước Khởi chạy từ Mã nguồn
+
+#### Bước 1 — Tải mã nguồn dự án
+```bash
+git clone https://github.com/CuongKenn/ICTU-Proteus-OS.git
+cd ICTU-Proteus-OS
+```
+
+#### Bước 2 — Khởi tạo cấu hình môi trường & Phân giải tên miền cục bộ (`proteus.local`)
+```bash
+cp deploy/.env.example deploy/.env
+```
+Khi chạy thử nghiệm cục bộ với tên miền mặc định `DOMAIN=proteus.local`, khai báo ánh xạ tên miền về `127.0.0.1` để trình duyệt truy cập được toàn bộ các phân hệ con qua cổng `Traefik`:
+
+- **Trên Linux / macOS / WSL2:**
+  ```bash
+  echo "127.0.0.1 proteus.local auth.proteus.local chat.proteus.local wiki.proteus.local workflow.proteus.local analytics.proteus.local graphql.proteus.local plugins.proteus.local" | sudo tee -a /etc/hosts
+  ```
+- **Trên Windows (chạy PowerShell với quyền Administrator):**
+  ```powershell
+  Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n127.0.0.1 proteus.local auth.proteus.local chat.proteus.local wiki.proteus.local workflow.proteus.local analytics.proteus.local graphql.proteus.local plugins.proteus.local"
+  ```
+
+#### Bước 3 — Biên dịch từ mã nguồn & Khởi chạy hệ thống
+- **Phương án A — Tự động hóa trọn gói (Khuyên dùng cho lần cài đầu tiên):**
+  Tự động sinh khóa mật mã an toàn, khởi tạo CSDL phụ trợ, đồng bộ Keycloak Realm/Client và nâng toàn bộ dịch vụ:
+  ```bash
+  cd deploy
+  chmod +x setup.sh && ./setup.sh    # Trên Linux / macOS / WSL2
+  ```
+- **Phương án B — Điều khiển trực tiếp bằng `docker compose --build` theo từng kịch bản:**
+  ```bash
+  cd deploy
+
+  # 1. Chạy Stack tiêu chuẩn (Core + IAM + ChatOps + Wiki + Workflow + BI + Observability)
+  docker compose up -d --build
+
+  # 2. Bật đầy đủ AI Nội bộ (Ollama) + Bản sao số Thời gian thực Layer 3 (Orion-LD + Hasura + Sync Worker)
+  docker compose --profile ollama --profile layer3 up -d --build
+
+  # 3. Chạy chế độ tinh gọn tài nguyên DX-Lite
+  docker compose -f docker-compose.dx-lite.yml up -d --build
+
+  # 4. Triển khai máy chủ Production với chứng chỉ HTTPS/TLS tự động (Let's Encrypt)
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile ollama --profile layer3 up -d --build
+  ```
+
+#### Bước 4 — Nạp thực thể mẫu cho Bản sao số Digital Twin *(Tùy chọn)*
+Màn hình `/digital-twin` tuân thủ nguyên tắc **100% dữ liệu thật** từ `context.entity_state` (không vẽ dữ liệu giả lập khi CSDL trống). Có thể nạp nhanh bộ thực thể không gian mẫu để trải nghiệm ngay:
+```bash
+docker exec -i proteus-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < deploy/scripts/seed_context_entities.sql
+```
+
+### 8.3. Bảng Điểm Truy cập Dịch vụ (Qua Cổng Traefik Ingress)
+
+| Phân hệ Dịch vụ | Địa chỉ Mặc định (`DOMAIN=proteus.local`) | Vai trò & Chức năng Trải nghiệm |
+| :--- | :--- | :--- |
+| **Proteus OS Launchpad** | `http://proteus.local` | Giao diện điều hành trung tâm, Marketplace, Proteus AI, Cài đặt & Bản sao số |
+| **Core REST API & OpenAPI** | `http://proteus.local/api/v1` · `http://proteus.local/docs` | Cổng API vi nhân FastAPI & tài liệu tương tác Swagger UI |
+| **Plugin MFE Gateway** | `http://proteus.local/plugins-mfe` *(hoặc `http://plugins.proteus.local`)* | Cổng phân phối giao diện Micro-Frontend động cho 10 phân hệ |
+| **Public Intake Portal** | `http://proteus.local/intake/<tenant-slug>` | Biểu mẫu tiếp nhận yêu cầu hỗ trợ công khai cho khách ngoài |
+| **Keycloak IAM & SSO** | `http://auth.proteus.local` | Quản trị Realm, Tổ chức, Người dùng, Vai trò RBAC & 2FA TOTP |
+| **Mattermost ChatOps** | `http://chat.proteus.local` | Giao tiếp đội nhóm thời gian thực & phê duyệt lệnh AI **HITL** |
+| **Outline Knowledge Wiki** | `http://wiki.proteus.local` | Kho văn bản quy chế, tài liệu P.A.R.A làm nguồn tri thức chuẩn cho RAG |
+| **n8n Workflow Studio** | `http://workflow.proteus.local` | Thiết kế và giám sát 46 luồng tự động hóa nghiệp vụ low-code |
+| **Metabase BI Analytics** | `http://analytics.proteus.local` | Hệ thống phân tích số liệu quản trị và 18 bảng biểu trực quan |
+| **Hasura GraphQL & Grafana** | `http://graphql.proteus.local` · `http://proteus.local/monitoring/` | Cổng GraphQL Layer 3 (`profile layer3`) & Trung tâm giám sát hệ thống |
+
+<details>
+<summary><strong>🔧 Bảng Tham chiếu Biến Môi trường Quan trọng &amp; Xử lý Sự cố Nhanh (Bấm để mở rộng)</strong></summary>
+
+<br>
+
+- **Các nhóm biến cốt lõi trong `deploy/.env`:**
+  - `DOMAIN`, `APP_MODE` (`local` | `production`), `PUBLIC_SCHEME` (`http` | `https`), `LETSENCRYPT_EMAIL`.
+  - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD`.
+  - `KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_BFF_CLIENT_ID`, `KEYCLOAK_BFF_CLIENT_SECRET`, `NEXTAUTH_SECRET`.
+  - `LLM_PROVIDER` (`ollama` | `vllm`), `LLM_MODEL_NAME` (`qwen3:4b` | `qwen3:8b`), `QDRANT_URL`.
+  - `MATTERMOST_BOT_TOKEN`, `MATTERMOST_WEBHOOK_SECRET`, `N8N_API_KEY`, `METABASE_SECRET_KEY`, `OUTLINE_API_KEY`.
+- **Mẹo kiểm tra nhanh khi khởi chạy lần đầu:**
+  - Kiểm tra tiến trạng sức khỏe toàn bộ container: `docker compose ps` (chờ `keycloak` và `postgres` chuyển sang trạng thái `healthy`).
+  - Xem log trực tiếp của lõi vi nhân: `docker compose logs -f backend frontend`.
+  - Nếu chạy trên Windows, ưu tiên thực thi các kịch bản `.sh` bên trong môi trường **WSL2 (Ubuntu)** hoặc đảm bảo Git giữ chuẩn xuống dòng `LF` (`git config core.autocrlf input`) cho thư mục `deploy/scripts/`.
+
+</details>
+
+---
+
+## <a id="sec-9"></a>9. Kiểm thử Tự động, CI/CD, Benchmark & Diễn tập Phục hồi Thảm họa (DR)
+
+Chất lượng mã nguồn được bảo vệ bởi **hơn 111 tệp kiểm thử Backend**, bộ kiểm thử giao diện **Vitest + Playwright E2E**, trình kiểm định hợp đồng tĩnh cho toàn bộ Plugin và kịch bản đo kiểm hiệu năng Layer 3:
 
 ```bash
-# 1. Backend Unit Tests (pytest)
+# 1. Chạy bộ kiểm thử đơn vị & nghiệp vụ lõi Backend (pytest)
 cd core-engine/backend
 python -m pytest tests/unit -q
 
-# 2. Kiểm định hợp đồng 10 Plugin (manifest, SQL, migrations, workflows, Poka-Yoke)
+# 2. Kiểm định hợp đồng tĩnh toàn bộ hệ sinh thái Plugin (Manifest, SQL, Workflows, Poka-Yoke, PII Gatekeeper)
 cd ../..
 python scripts/verify_plugin_contracts.py
 
-# 3. Frontend Unit Tests & E2E (Vitest + Playwright)
+# 3. Kiểm thử thành phần giao diện & luồng người dùng đầu-cuối (Vitest + Playwright E2E)
 cd core-engine/frontend
 npm test
 npx playwright test
 
-# 4. Kiểm tra format chuẩn & benchmark Layer 3 Outbox/Context
+# 4. Kiểm tra chuẩn định dạng mã nguồn & đo hiệu năng đồng bộ Bản sao số Layer 3
 cd ../backend
 python -m black --check app/
 python -m isort --check-only app/
 python benchmark_layer3.py
 
-# 5. Diễn tập sao lưu & kiểm chứng phục hồi PostgreSQL + FORCE RLS
+# 5. Diễn tập sao lưu, khôi phục & kiểm chứng chính sách FORCE RLS (xuất báo cáo RPO/RTO)
 bash deploy/scripts/dr_drill_verify.sh
 ```
 
-**Hệ thống CI/CD tự động qua GitHub Actions ([`.github/workflows`](./.github/workflows)):**
-* [`backend-ci.yml`](./.github/workflows/backend-ci.yml): Chạy pytest & kiểm tra chất lượng code Python.
-* [`frontend-ci.yml`](./.github/workflows/frontend-ci.yml): Chạy TypeScript check, Vitest và build Next.js.
-* [`plugin-manifest-lint.yml`](./.github/workflows/plugin-manifest-lint.yml): Kiểm tra hợp đồng toàn bộ thư mục `plugins/`.
-* [`license-scan.yml`](./.github/workflows/license-scan.yml): Quét giấy phép mọi thư viện Python/npm và cấm tag Docker `:latest` trôi nổi.
-* [`docker-ci-cd.yml`](./.github/workflows/docker-ci-cd.yml) & [`pr-check.yml`](./.github/workflows/pr-check.yml): Kiểm chứng đóng gói Docker và quy chuẩn PR.
+### Hệ thống Đường ống CI/CD Tự động (`.github/workflows/`)
+
+| Workflow | Tệp Cấu hình | Nhiệm vụ Kiểm soát Chất lượng Tự động trên mỗi Pull Request |
+| :--- | :--- | :--- |
+| **Backend CI** | [`backend-ci.yml`](./.github/workflows/backend-ci.yml) | Kiểm tra định dạng Python, lint, migration và chạy bộ test `pytest` trên PostgreSQL + Redis thật |
+| **Frontend CI** | [`frontend-ci.yml`](./.github/workflows/frontend-ci.yml) | Kiểm tra kiểu tĩnh TypeScript, ESLint, chạy unit test `Vitest` và kiểm chứng build Next.js 14 |
+| **Plugin Contract Lint** | [`plugin-manifest-lint.yml`](./.github/workflows/plugin-manifest-lint.yml) | Xác thực lược đồ `manifest.yaml`, SQL sandbox, n8n workflows, Poka-Yoke & cổng chặn PII |
+| **OSI License Scan** | [`license-scan.yml`](./.github/workflows/license-scan.yml) | Quét toàn bộ cây phụ thuộc Python/npm đảm bảo tương thích `AGPLv3` và cấm tag Docker `:latest` |
+| **Docker Build & PR Gate** | [`docker-ci-cd.yml`](./.github/workflows/docker-ci-cd.yml) · [`pr-check.yml`](./.github/workflows/pr-check.yml) | Kiểm chứng đóng gói Multi-stage Docker image và chuẩn Conventional Commits / PR Template |
 
 ---
 
-## 9. Hệ thống Tài liệu Kỹ thuật
+## <a id="sec-10"></a>10. An toàn Thông tin & Tuân thủ Pháp lý Dữ liệu (Nghị định 13/2023/NĐ-CP)
 
-Toàn bộ tài liệu phân tích, thiết kế và vận hành được lưu trữ có cấu trúc trong thư mục [`/docs`](./docs):
+Proteus OS được thiết kế sẵn theo nguyên lý **Privacy & Security by Design**, đáp ứng trực tiếp các yêu cầu bảo vệ dữ liệu cá nhân tại Việt Nam theo **Nghị định 13/2023/NĐ-CP**:
 
-| Nhóm tài liệu | Tài liệu & Liên kết | Nội dung chính |
-|:---|:---|:---|
-| **Kiến trúc & Đặc tả** | [architecture.md](./docs/architecture.md) · [BRD.md](./docs/BRD.md) · [erd.md](./docs/erd.md) · [clarification.md](./docs/clarification.md) | Kiến trúc Micro-Kernel/Hexagonal, đặc tả nghiệp vụ, lược đồ CSDL & RLS |
-| **API, AI & Digital Twin** | [api-swagger.yaml](./docs/api-swagger.yaml) · [dsl-spec.md](./docs/dsl-spec.md) · [ngsi-ld-model.md](./docs/ngsi-ld-model.md) · [entity-catalog.md](./docs/entity-catalog.md) | Hợp đồng OpenAPI, DX-DSL cho AI Orchestrator & mô hình thực thể ETSI NGSI-LD |
-| **Phát triển Plugin & HPDI** | [plugin-manifest-spec.md](./docs/plugin-manifest-spec.md) · [plugin-developer-guide.md](./docs/plugin-developer-guide.md) · [maturity-model.md](./docs/maturity-model.md) | Đặc tả `manifest.yaml`, hướng dẫn viết plugin và mô hình đánh giá độ chín số H-P-D-I |
-| **Triển khai & Demo** | [deployment.md](./docs/deployment.md) · [deployment-playbook.md](./docs/deployment-playbook.md) · [demo-guide.md](./docs/demo-guide.md) | Kịch bản triển khai theo quy mô tổ chức (DX-Lite / Prod TLS) và 8 kịch bản Demo |
-| **An toàn & Vận hành** | [runbook-layer3.md](./docs/runbook-layer3.md) · [security-review-layer3.md](./docs/security-review-layer3.md) · [secret-rotation.md](./docs/secret-rotation.md) | Diễn tập xử lý sự cố Outbox/DLQ, đánh giá an toàn Layer 3 & xoay vòng khóa bí mật |
-| **Tuân thủ Nguồn mở** | [LICENSE_NOTICE.md](./docs/LICENSE_NOTICE.md) · [POF_COMPLIANCE.md](./docs/POF_COMPLIANCE.md) · [IEEE_PAPER_DRAFT.md](./docs/IEEE_PAPER_DRAFT.md) | Ma trận giấy phép OSI, giải trình nguồn mở & bài báo nghiên cứu kiến trúc |
+- **Quản trị Sự đồng ý Đa cấp độ (*Granular Data Consent*):** Ghi nhận, tra cứu và thu hồi sự đồng ý xử lý dữ liệu theo 4 cấp độ phân loại bảo mật (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`).
+- **Quyền của Chủ thể Dữ liệu (*DSAR — Data Subject Access & Erasure*):** Hỗ trợ tiếp nhận, phê duyệt và thực thi yêu cầu trích xuất hoặc ẩn danh hóa dữ liệu cá nhân kèm biên bản đối chiếu.
+- **Cổng Chặn Dữ liệu Nhạy cảm (*NGSI-LD PII Gatekeeper*):** Tự động ngăn chặn 39 trường thông tin định danh/tài chính nhạy cảm (`cccd`, `salary`, `bank_account`, `password_hash`, `medical_history`...) không cho phép xuất bản sang tầng Bản sao số.
+- **Chống Giả mạo Nhật ký & Chủ quyền Kết xuất (*Immutable SHA-256 Snapshots*):** Mọi bản xuất dữ liệu tổ chức (`JSON`/`CSV`/`ZIP`) và chứng từ kiểm toán đều được tính toán và lưu vết mã băm mật mã **`SHA-256`**, đảm bảo khả năng hậu kiểm toàn vẹn dữ liệu bất kỳ lúc nào.
 
 ---
 
-## 10. Quy chuẩn Đóng góp, Đội ngũ Phát triển & Bản quyền
+## <a id="sec-11"></a>11. Hệ thống Tài liệu Kỹ thuật Chuyên sâu (`/docs`)
 
-### Quy chuẩn Đóng góp
-Dự án hoan nghênh mọi đóng góp từ cộng đồng nguồn mở:
-1. Tham khảo quy trình chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md) và [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
-2. Tuân thủ chuẩn **Conventional Commits** (ví dụ: `feat(sla): ...`, `fix(plugins): ...`, `docs(readme): ...`).
-3. Mọi tệp mã nguồn mới đều gắn tiêu đề bản quyền SPDX:
+Kho tài liệu kỹ thuật gồm **21 chuyên đề** trong thư mục [`/docs`](./docs) bao phủ trọn vẹn vòng đời phân tích, kiến trúc, phát triển, bảo mật và vận hành:
+
+| Nhóm Chuyên đề | Tài liệu Tham chiếu | Nội dung Trọng tâm |
+| :--- | :--- | :--- |
+| **1. Kiến trúc & Nghiệp vụ** | [architecture.md](./docs/architecture.md) · [BRD.md](./docs/BRD.md) · [erd.md](./docs/erd.md) · [ui_ux_design.md](./docs/ui_ux_design.md) · [clarification.md](./docs/clarification.md) | Kiến trúc Hexagonal Micro-Kernel, đặc tả yêu cầu nghiệp vụ, sơ đồ quan hệ thực thể CSDL, ngôn ngữ thiết kế UI/UX & quyết định kỹ thuật |
+| **2. API, AI DSL & Bản sao số** | [api-swagger.yaml](./docs/api-swagger.yaml) · [dsl-spec.md](./docs/dsl-spec.md) · [ngsi-ld-model.md](./docs/ngsi-ld-model.md) · [entity-catalog.md](./docs/entity-catalog.md) | Đặc tả OpenAPI 3.0, tập lệnh ngôn ngữ chuyên biệt `DX-DSL` cho AI Orchestrator & từ điển thực thể chuẩn quốc tế ETSI NGSI-LD |
+| **3. Phát triển Plugin & HPDI** | [plugin-manifest-spec.md](./docs/plugin-manifest-spec.md) · [plugin-developer-guide.md](./docs/plugin-developer-guide.md) · [maturity-model.md](./docs/maturity-model.md) | Chuẩn hợp đồng `manifest.yaml`, hướng dẫn xây dựng Plugin từ con số 0 và phương pháp luận đo lường trưởng thành số `H-P-D-I` |
+| **4. Triển khai & Kịch bản Demo** | [BUILDING.md](./BUILDING.md) · [deployment.md](./docs/deployment.md) · [deployment-playbook.md](./docs/deployment-playbook.md) · [demo-guide.md](./docs/demo-guide.md) | Biên dịch Bare-Metal/Docker, cẩm nang triển khai Production theo quy mô tổ chức & kịch bản trình diễn thực tế 8 tình huống |
+| **5. An ninh & Vận hành SRE** | [runbook-layer3.md](./docs/runbook-layer3.md) · [security-review-layer3.md](./docs/security-review-layer3.md) · [secret-rotation.md](./docs/secret-rotation.md) | Quy trình trực chiến xử lý sự cố Outbox/DLQ, hồ sơ rà soát an ninh tầng Bản sao số & quy trình xoay vòng khóa mật mã |
+| **6. Pháp lý Nguồn mở & Học thuật** | [LICENSE_NOTICE.md](./docs/LICENSE_NOTICE.md) · [POF_COMPLIANCE.md](./docs/POF_COMPLIANCE.md) · [IEEE_PAPER_DRAFT.md](./docs/IEEE_PAPER_DRAFT.md) | Giải trình mục đích giấy phép `AGPLv3`, hồ sơ đối chiếu tiêu chí nguồn mở OLP PMNM & bản thảo bài báo khoa học kiến trúc hệ thống |
+
+---
+
+## <a id="sec-12"></a>12. Quy chuẩn Đóng góp, Đội ngũ Phát triển (`ICTU.Proteus`) & Bản quyền
+
+### 12.1. Quy chuẩn Đóng góp Cộng đồng
+Dự án luôn rộng mở đón nhận các đóng góp tính năng, phân hệ Plugin mới, bản vá bảo mật và cải tiến tài liệu từ cộng đồng phần mềm tự do nguồn mở:
+
+1. Đọc kỹ hướng dẫn quy trình làm việc tại [**CONTRIBUTING.md**](./CONTRIBUTING.md) và quy tắc ứng xử tại [**CODE_OF_CONDUCT.md**](./CODE_OF_CONDUCT.md).
+2. Tuân thủ định dạng thông điệp **Conventional Commits** (`feat(core): ...`, `fix(plugins): ...`, `docs(readme): ...`, `test(layer3): ...`).
+3. Mọi tệp mã nguồn đóng góp mới bắt buộc đính kèm tiêu đề định danh bản quyền chuẩn **SPDX**:
    ```python
    # Copyright (c) 2026 CuongKenn & ICTU Team
    # SPDX-License-Identifier: AGPL-3.0-or-later
    ```
-4. Cập nhật [CHANGELOG.md](./CHANGELOG.md) với các thay đổi đáng chú ý và đảm bảo CI (`pytest`, `Vitest`, `verify_plugin_contracts.py`) đạt **100% PASS**.
+4. Cập nhật [**CHANGELOG.md**](./CHANGELOG.md) và đảm bảo toàn bộ bộ kiểm thử (`pytest`, `Vitest`, `verify_plugin_contracts.py`, `license-scan`) đạt **100% PASS** trước khi mở Pull Request.
 
-### Đội ngũ Phát triển (`ICTU.Proteus`)
-* **Đơn vị:** Khoa Công nghệ Thông tin — **Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU) – Đại học Thái Nguyên**
-* **Các thành viên phát triển chính trên kho mã nguồn:**
-  * **Hoàng Mạnh Cường** ([`@CuongKenn`](https://github.com/CuongKenn)) — Kiến trúc lõi Micro-Kernel, Backend, Điều phối triển khai & Plugin Ecosystem
-  * **Lưu Thế Hà** ([`@haluu07`](https://github.com/haluu07)) — Digital Twin Layer 3 (FIWARE Orion-LD / Hasura / Outbox), Poka-Yoke & Kiểm thử hệ thống
-  * **Nguyễn Thành Trung** ([`@ThanhTrunggDEV`](https://github.com/ThanhTrunggDEV)) — Frontend Launchpad, MFE Gateway & Trải nghiệm người dùng
+### 12.2. Đội ngũ Phát triển (`ICTU.Proteus`)
+Sản phẩm được nghiên cứu và phát triển bởi đội tuyển **ICTU.Proteus** — **Khoa Công nghệ Thông tin, Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU) – Đại học Thái Nguyên**:
 
-### Bản quyền & Giấy phép
-* **Proteus OS** được phát hành chính thức dưới giấy phép mã nguồn mở **GNU Affero General Public License Version 3 (`AGPL-3.0-or-later`)**, được **Open Source Initiative (OSI)** công nhận.
-* Toàn văn giấy phép xem tại [`LICENSE`](./LICENSE); giải trình mục đích sử dụng và ma trận tương thích giấy phép xem tại [`docs/LICENSE_NOTICE.md`](./docs/LICENSE_NOTICE.md).
+| Thành viên | Tài khoản GitHub | Phụ trách Kiến trúc & Phân hệ Trọng tâm |
+| :--- | :---: | :--- |
+| **Hoàng Mạnh Cường** | [`@CuongKenn`](https://github.com/CuongKenn) | Kiến trúc trưởng Vi nhân (Micro-Kernel), Core Backend, AI Orchestrator, Hạ tầng Triển khai & Hệ sinh thái 10 Plugins |
+| **Lưu Thế Hà** | [`@haluu07`](https://github.com/haluu07) | Bản sao số Thời gian thực Layer 3 (`FIWARE Orion-LD` / `Hasura` / `Transactional Outbox`), Rào chắn Poka-Yoke & Kiểm thử Hệ thống |
+| **Nguyễn Thành Trung** | [`@ThanhTrunggDEV`](https://github.com/ThanhTrunggDEV) | Giao diện Điều hành Launchpad (`Next.js 14` BFF), Micro-Frontend Gateway (`mfe-gateway`) & Trải nghiệm Người dùng |
+
+### 12.3. Bản quyền & Giấy phép Phát hành
+- **Proteus OS (`ICTU-Proteus-OS`)** được cấp phép và phát hành chính thức dưới giấy phép phần mềm tự do nguồn mở **GNU Affero General Public License Version 3 (`AGPL-3.0-or-later`)**, được **Open Source Initiative (OSI)** và **Free Software Foundation (FSF)** công nhận.
+- Toàn văn điều khoản pháp lý xem tại tệp [**LICENSE**](./LICENSE); ma trận tương thích giấy phép và giải trình ranh giới dịch vụ xem tại [**docs/LICENSE_NOTICE.md**](./docs/LICENSE_NOTICE.md).
+
+---
+
+<div align="center">
+  <sub><strong>Proteus OS (ICTU.Proteus)</strong> · Xây dựng với tinh thần Phần mềm Tự do Nguồn mở vì Chủ quyền Số của Tổ chức Việt Nam 🇻🇳</sub>
+</div>
