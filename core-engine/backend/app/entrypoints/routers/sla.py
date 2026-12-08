@@ -74,6 +74,8 @@ async def trigger_sla_scan(
     scan_result = await watchdog.scan_tenant(ctx.tenant_id)
     await db.commit()
     compliance = await watchdog.get_compliance_summary(ctx.tenant_id)
+    if compliance.get("last_scanned_at") is None:
+        compliance["last_scanned_at"] = scan_result.get("scanned_at")
     return {
         "scan": scan_result,
         "compliance": compliance,
