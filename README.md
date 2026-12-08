@@ -15,7 +15,7 @@
   <br>
 
   [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blueviolet.svg?style=flat-square&logo=gnu)](./LICENSE)
-  [![Release: v1.3.1](https://img.shields.io/badge/Release-v1.3.1-0ea5e9.svg?style=flat-square&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/releases/tag/v1.3.1)
+  [![Release: v1.3.2](https://img.shields.io/badge/Release-v1.3.2-0ea5e9.svg?style=flat-square&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/releases/tag/v1.3.2)
   [![Live Demo](https://img.shields.io/badge/Live_Demo-nttspace.online-10b981.svg?style=flat-square&logo=googlechrome&logoColor=white)](https://nttspace.online)
   [![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
   [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?style=flat-square&logo=fastapi&logoColor=white)](./core-engine/backend)
@@ -78,7 +78,7 @@ Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường học và b�
 | **3. AI Nội bộ & Kiểm soát HITL** | **Ollama 0.9 / vLLM** (on-premise) + **Qdrant RAG Grounding** (bắt buộc trích dẫn nguồn Outline Wiki) + **Human-in-the-Loop** duyệt qua Chat/Notification. | Không rò rỉ dữ liệu ra đám mây; AI không thể tự ý thực thi thao tác ghi/nhạy cảm (`write`/`critical`) nếu chưa có người có thẩm quyền phê duyệt. |
 | **4. Bản sao số & Chủ quyền Dữ liệu** | **FIWARE Orion-LD** (ETSI NGSI-LD) + **PostgreSQL 16 PostGIS FORCE RLS** + **Transactional Outbox** + **Hasura GraphQL WebSocket** + **NĐ 13/2023**. | Bản sao số **100% dữ liệu thật** theo tenant; tuân thủ **Nghị định 13/2023/NĐ-CP** (Consent, DSAR, 4 mức mật) và kết xuất dữ liệu chủ quyền **JSON/CSV + SHA-256**. |
 
-### Điểm nhấn Kỹ thuật Mới nhất (`v1.3.1`)
+### Điểm nhấn Kỹ thuật Mới nhất (`v1.3.2`)
 * **Poka-Yoke + Z3 Formal Guard & Generic SLA Watchdog:** Kiểm chứng quy tắc phê duyệt bằng **Z3 SMT Solver**; rào chắn liên bảng `no_open_children` (cấm đóng dự án khi còn công việc chưa `DONE`); cảnh báo sớm SLA (`80%`) và vi phạm SLA (`100%`) cho 9/9 phân hệ về cả **Mattermost** lẫn **Notification Center (In-App HITL)**.
 * **Public Intake Form (`/intake/[tenantSlug]`):** Cổng tiếp nhận yêu cầu hỗ trợ công khai cho khách ngoài không cần đăng nhập, bảo vệ rate-limit bằng `SlowAPI` và tự động đối khớp hồ sơ CRM.
 * **Chấm điểm Trưởng thành Số HPDI (`maturity-assessment`):** Bộ 20 câu hỏi chuẩn hóa trên 4 trục H-P-D-I, tính điểm tổng hợp và trực quan hóa biểu đồ radar.
