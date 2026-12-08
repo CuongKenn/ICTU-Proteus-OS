@@ -269,6 +269,16 @@ class SLAWatchdogUseCase:
         # 2. Mattermost ChatOps Alert (best-effort)
         if self.mattermost_adapter is not None:
             ch_id = settings.MATTERMOST_SYSTEM_CHANNEL_ID or "system-alerts"
+            try:
+                t_res = await self.session.execute(
+                    text("SELECT notify_channel_id FROM tenants WHERE id = :tid"),
+                    {"tid": tenant_id},
+                )
+                row = t_res.first()
+                if row and isinstance(row[0], str) and row[0].strip():
+                    ch_id = row[0].strip()
+            except Exception:
+                pass
             icon = "🚨" if is_breach else "⚠️"
             mm_text = (
                 f"{icon} **[{title}]**\n"

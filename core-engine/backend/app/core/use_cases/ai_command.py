@@ -77,6 +77,7 @@ class AICommandUseCase:
         notification_repo=None,
         redis_client=None,
         session=None,
+        tenant_repo=None,
     ):
         self.plugin_repo = plugin_repo
         self.ai_command_repo = ai_command_repo
@@ -93,7 +94,81 @@ class AICommandUseCase:
         self.notification_repo = notification_repo
         self.redis_client = redis_client
         self.session = session
+        self.tenant_repo = tenant_repo
         self._last_approval_error: str | None = None
+
+    async def _resolve_mattermost_channel_id(self, tenant_id: Any) -> str:
+        """Ưu tiên kênh `Cảnh báo hệ thống` riêng của tenant (`tenants.notify_channel_id`)."""
+        fallback = str(getattr(settings, "MATTERMOST_SYSTEM_CHANNEL_ID", "") or "")
+        if not tenant_id:
+            return fallback
+        repo = self.tenant_repo
+        if repo is None:
+            db_session = self.session or getattr(self.ai_command_repo, "_session", None)
+            if db_session is not None and type(db_session).__module__.startswith(
+                "sqlalchemy"
+            ):
+                try:
+                    from app.adapters.repositories.tenant_repo import (
+                        SQLAlchemyTenantRepository,
+                    )
+
+                    repo = SQLAlchemyTenantRepository(session=db_session)
+                except Exception:
+                    repo = None
+        if repo is not None:
+            try:
+                parsed_tid = (
+                    tenant_id
+                    if isinstance(tenant_id, uuid.UUID)
+                    else uuid.UUID(str(tenant_id))
+                )
+                tenant = await repo.get_by_id(parsed_tid)
+                notify_ch = (
+                    getattr(tenant, "notify_channel_id", None) if tenant else None
+                )
+                if isinstance(notify_ch, str) and notify_ch.strip():
+                    return notify_ch.strip()
+            except Exception as err:
+                logger.warning(
+                    "Tra kênh Mattermost của tenant thất bại (fallback global): %s",
+                    err,
+                )
+        return fallback
+
+    async def _update_mattermost_approval_post(
+        self,
+        cmd: dict,
+        status_label: str,
+        actor_label: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        """Đồng bộ 2 chiều: cập nhật thẻ Mattermost cũ & xóa nút bấm sau khi duyệt/từ chối trên Web."""
+        post_id = cmd.get("mattermost_message_id")
+        if not post_id or self.mattermost_adapter is None:
+            return
+        update_fn = getattr(self.mattermost_adapter, "update_message", None)
+        if not callable(update_fn):
+            return
+        action = cmd.get("action") or "ai.command"
+        lines = [
+            f"{status_label}: `{action}`",
+            f"- **ID lệnh:** `{cmd.get('id', '')}`",
+        ]
+        if actor_label:
+            lines.append(f"- **Người xử lý:** {actor_label}")
+        if reason:
+            lines.append(f"- **Lý do:** {reason}")
+        try:
+            maybe_coro = update_fn(str(post_id), "\n".join(lines), props={})
+            if inspect.isawaitable(maybe_coro):
+                await maybe_coro
+        except Exception as err:
+            logger.warning(
+                "Cập nhật thẻ Mattermost (%s) thất bại (best-effort): %s",
+                post_id,
+                err,
+            )
 
     async def _publish_notification_event(
         self, tenant_id: Any, payload: dict[str, Any]
@@ -1114,16 +1189,27 @@ class AICommandUseCase:
 
         # Gửi thông báo phê duyệt qua Mattermost (best-effort)
         action_code = f"`{body.action}`"
+        proposer_label = (
+            f"{ctx.full_name} ({ctx.email})"
+            if getattr(ctx, "full_name", None) and getattr(ctx, "email", None)
+            else str(
+                getattr(ctx, "full_name", None)
+                or getattr(ctx, "email", None)
+                or ctx.user_id
+            )
+        )
         msg_text = (
             f"**[AI Command Approval Required]**\n"
             f"- **Action:** {action_code}\n"
             f"- **Mô tả:** {body.approval_message or 'Không có mô tả'}\n"
-            f"- **User:** {ctx.user_id}\n"
+            f"- **Người đề xuất:** {proposer_label}\n"
+            f"- **Kiểm chứng Z3:** SAT\n"
             f"- **Deadline:** {deadline_minutes} phút\n"
         )
         try:
+            target_channel_id = await self._resolve_mattermost_channel_id(ctx.tenant_id)
             message_id = await self.mattermost_adapter.send_interactive_message(
-                channel_id=settings.MATTERMOST_SYSTEM_CHANNEL_ID,
+                channel_id=target_channel_id,
                 text=msg_text,
                 action_id=str(body.command_id),
             )
@@ -1578,11 +1664,16 @@ class AICommandUseCase:
         result_obj: Any,
     ) -> None:
         """Đồng bộ thông báo AI_APPROVAL sang APPROVED và báo ngược cho người gửi."""
-        if self.notification_repo is None:
-            return
         actor_name = getattr(approver, "full_name", None) or getattr(
             approver, "email", None
         )
+        await self._update_mattermost_approval_post(
+            cmd,
+            "✅ Đã phê duyệt & Thực thi",
+            actor_label=str(actor_name or getattr(approver, "id", "")),
+        )
+        if self.notification_repo is None:
+            return
         res_msg = (
             str(result_obj.get("message") or "")
             if isinstance(result_obj, dict) and result_obj.get("message")
@@ -1700,6 +1791,7 @@ class AICommandUseCase:
                         exp_err,
                     )
             await self.ai_command_repo.commit()
+            await self._update_mattermost_approval_post(cmd, "⏰ Đã quá hạn phê duyệt")
             await self._notify_requester_outcome(
                 cmd, tenant_id, outcome_status="EXPIRED"
             )
@@ -1771,6 +1863,15 @@ class AICommandUseCase:
                         sync_err,
                     )
             await self.ai_command_repo.commit()
+            actor_name = getattr(approver, "full_name", None) or getattr(
+                approver, "email", None
+            )
+            await self._update_mattermost_approval_post(
+                cmd,
+                "❌ Đã từ chối",
+                actor_label=str(actor_name or approver.id),
+                reason=clean_reason,
+            )
             await self._notify_requester_outcome(
                 cmd,
                 tenant_id,
