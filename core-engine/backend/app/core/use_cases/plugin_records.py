@@ -40,7 +40,12 @@ from app.core.domain.exceptions import (
     InsufficientPermissionsError,
     PluginNotFoundError,
 )
-from app.core.domain.permissions import has_admin_role, has_wildcard_permission
+from app.core.domain.permissions import (
+    filter_plugin_permissions,
+    has_admin_role,
+    has_wildcard_permission,
+    plugin_permission_prefixes,
+)
 from app.core.domain.ports import AbstractManifestParserPort
 
 logger = logging.getLogger(__name__)
@@ -157,18 +162,22 @@ class PluginRecordsUseCase:
         if has_wildcard_permission(perms):
             return
 
-        prefix = plugin_code.split("-")[0]
-        prefix_colon = f"{prefix}:"
-        user_plugin_perms = [p for p in perms if p.startswith(prefix_colon)]
+        prefixes = plugin_permission_prefixes(plugin_code) or (
+            plugin_code.split("-")[0],
+        )
+        prefix = prefixes[0]
+        user_plugin_perms = filter_plugin_permissions(perms, plugin_code)
         if not user_plugin_perms:
             raise InsufficientPermissionsError(
                 f"Cần quyền nhóm '{prefix}:*' để truy cập dữ liệu plugin."
             )
 
         # Trích xuất full_resource từ tên bảng (VD: hr_leave_requests -> leave_requests)
-        full_resource = (
-            table[len(prefix) + 1 :] if table.startswith(f"{prefix}_") else table
-        )
+        full_resource = table
+        for pfx in prefixes:
+            if table.startswith(f"{pfx}_"):
+                full_resource = table[len(pfx) + 1 :]
+                break
         base_resources = {full_resource, table}
         if "_" in full_resource:
             parts = [seg for seg in full_resource.split("_") if seg]
@@ -184,65 +193,70 @@ class PluginRecordsUseCase:
             candidates.update(_expand_resource_variants(base))
 
         # Wildcard cấp plugin
-        plugin_wildcards = {
-            f"{prefix}:*",
-            f"{prefix}:*:*",
-            f"{prefix}:*:manage",
-            f"{prefix}:*:{action}",
-        }
-        if action == "read":
+        plugin_wildcards: set[str] = set()
+        for pfx in prefixes:
             plugin_wildcards.update(
                 {
-                    f"{prefix}:*:read",
-                    f"{prefix}:*:read_all",
-                    f"{prefix}:*:write",
-                    f"{prefix}:*:approve",
+                    f"{pfx}:*",
+                    f"{pfx}:*:*",
+                    f"{pfx}:*:manage",
+                    f"{pfx}:*:{action}",
                 }
             )
-        elif action in ("write", "create", "update"):
-            plugin_wildcards.update({f"{prefix}:*:write", f"{prefix}:*:approve"})
-        elif action == "delete":
-            plugin_wildcards.update({f"{prefix}:*:delete", f"{prefix}:*:write"})
+            if action == "read":
+                plugin_wildcards.update(
+                    {
+                        f"{pfx}:*:read",
+                        f"{pfx}:*:read_all",
+                        f"{pfx}:*:write",
+                        f"{pfx}:*:approve",
+                    }
+                )
+            elif action in ("write", "create", "update"):
+                plugin_wildcards.update({f"{pfx}:*:write", f"{pfx}:*:approve"})
+            elif action == "delete":
+                plugin_wildcards.update({f"{pfx}:*:delete", f"{pfx}:*:write"})
 
         if any(p in user_plugin_perms for p in plugin_wildcards):
             return
 
-        for r in candidates:
-            if action == "read":
-                if any(
-                    p in user_plugin_perms
-                    for p in (
-                        f"{prefix}:{r}:read",
-                        f"{prefix}:{r}:read_all",
-                        f"{prefix}:{r}:write",
-                        f"{prefix}:{r}:approve",
-                        f"{prefix}:{r}:manage",
-                        f"{prefix}:{r}:*",
-                    )
-                ):
-                    return
-            elif action in ("write", "create", "update"):
-                allowed_write = {
-                    f"{prefix}:{r}:write",
-                    f"{prefix}:{r}:approve",
-                    f"{prefix}:{r}:manage",
-                    f"{prefix}:{r}:*",
-                }
-                if action in ("create", "update"):
-                    allowed_write.add(f"{prefix}:{r}:{action}")
-                if any(p in user_plugin_perms for p in allowed_write):
-                    return
-            elif action == "delete":
-                if any(
-                    p in user_plugin_perms
-                    for p in (
-                        f"{prefix}:{r}:delete",
-                        f"{prefix}:{r}:write",
-                        f"{prefix}:{r}:manage",
-                        f"{prefix}:{r}:*",
-                    )
-                ):
-                    return
+        for pfx in prefixes:
+            for r in candidates:
+                if action == "read":
+                    if any(
+                        p in user_plugin_perms
+                        for p in (
+                            f"{pfx}:{r}:read",
+                            f"{pfx}:{r}:read_all",
+                            f"{pfx}:{r}:write",
+                            f"{pfx}:{r}:approve",
+                            f"{pfx}:{r}:manage",
+                            f"{pfx}:{r}:*",
+                        )
+                    ):
+                        return
+                elif action in ("write", "create", "update"):
+                    allowed_write = {
+                        f"{pfx}:{r}:write",
+                        f"{pfx}:{r}:approve",
+                        f"{pfx}:{r}:manage",
+                        f"{pfx}:{r}:*",
+                    }
+                    if action in ("create", "update"):
+                        allowed_write.add(f"{pfx}:{r}:{action}")
+                    if any(p in user_plugin_perms for p in allowed_write):
+                        return
+                elif action == "delete":
+                    if any(
+                        p in user_plugin_perms
+                        for p in (
+                            f"{pfx}:{r}:delete",
+                            f"{pfx}:{r}:write",
+                            f"{pfx}:{r}:manage",
+                            f"{pfx}:{r}:*",
+                        )
+                    ):
+                        return
 
         raise InsufficientPermissionsError(
             f"Cần quyền '{prefix}:{full_resource}:{action}' "
@@ -258,7 +272,7 @@ class PluginRecordsUseCase:
         )
         if has_wildcard_permission(perms):
             return
-        if not any(p.startswith(prefix) for p in perms):
+        if not filter_plugin_permissions(perms, plugin_code):
             raise InsufficientPermissionsError(
                 f"Cần quyền nhóm '{prefix}*' để truy cập dữ liệu plugin."
             )

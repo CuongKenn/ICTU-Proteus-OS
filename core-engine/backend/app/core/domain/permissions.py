@@ -22,3 +22,48 @@ def has_admin_role(roles: list[str] | tuple[str, ...]) -> bool:
 def has_wildcard_permission(permissions: list[str]) -> bool:
     """True nếu danh sách permission đã flatten chứa wildcard."""
     return any(p in _WILDCARDS for p in permissions)
+
+
+def plugin_permission_prefixes(
+    plugin_code: str, action_prefix: str | None = None
+) -> tuple[str, ...]:
+    """Sinh các prefix hợp lệ của plugin (hỗ trợ cả single-word và multi-word slug)."""
+    stem = (plugin_code or "").removesuffix("-module")
+    parts = [p for p in stem.split("-") if p]
+    raw_candidates: list[str] = []
+    if action_prefix:
+        raw_candidates.append(action_prefix)
+        raw_candidates.append(action_prefix.replace("-", "_"))
+    if parts:
+        raw_candidates.append(parts[0])
+    if len(parts) >= 2:
+        raw_candidates.append("_".join(parts[:2]))
+        raw_candidates.append("-".join(parts[:2]))
+    if stem:
+        raw_candidates.append(stem.replace("-", "_"))
+        raw_candidates.append(stem)
+
+    unique: list[str] = []
+    for item in raw_candidates:
+        cleaned = item.strip()
+        if cleaned and cleaned not in unique:
+            unique.append(cleaned)
+    return tuple(unique)
+
+
+def filter_plugin_permissions(
+    permissions: list[str],
+    plugin_code: str,
+    action_prefix: str | None = None,
+) -> list[str]:
+    """Lọc các permission thuộc về plugin (khớp `<pfx>:*` hoặc `<pfx>.*`)."""
+    prefixes = plugin_permission_prefixes(plugin_code, action_prefix=action_prefix)
+    matched: list[str] = []
+    for perm in permissions:
+        perm_str = str(perm)
+        if any(
+            perm_str.startswith(f"{pfx}:") or perm_str.startswith(f"{pfx}.")
+            for pfx in prefixes
+        ):
+            matched.append(perm_str)
+    return matched

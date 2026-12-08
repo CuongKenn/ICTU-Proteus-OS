@@ -262,6 +262,7 @@ class DSLValidator:
             )
 
         from app.core.domain.permissions import (
+            filter_plugin_permissions,
             has_admin_role,
             has_wildcard_permission,
         )
@@ -271,11 +272,9 @@ class DSLValidator:
         if not has_admin_role(self.roles):
             perms_str = await self._get_user_permissions()
             if not has_wildcard_permission(perms_str):
-                user_plugin_perms = [
-                    p
-                    for p in perms_str
-                    if p.startswith(f"{prefix}:") or p.startswith(f"{prefix}.")
-                ]
+                user_plugin_perms = filter_plugin_permissions(
+                    perms_str, db_plugin_code, action_prefix=prefix
+                )
                 if not user_plugin_perms:
                     raise DSLPermissionDeniedError(
                         f"User {self.user_id} lacks permission '{prefix}:*'."

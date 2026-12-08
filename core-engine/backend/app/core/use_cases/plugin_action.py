@@ -33,7 +33,11 @@ from app.core.domain.exceptions import (
     InsufficientPermissionsError,
     PluginNotFoundError,
 )
-from app.core.domain.permissions import has_admin_role, has_wildcard_permission
+from app.core.domain.permissions import (
+    filter_plugin_permissions,
+    has_admin_role,
+    has_wildcard_permission,
+)
 from app.core.domain.ports import AbstractManifestParserPort
 from app.infrastructure.config import settings
 
@@ -147,13 +151,7 @@ class PluginActionUseCase:
             return
 
         prefix = plugin_code.split("-")[0]
-        prefix_colon = f"{prefix}:"
-        prefix_dot = f"{prefix}."
-        user_plugin_perms = [
-            p
-            for p in perms
-            if str(p).startswith(prefix_colon) or str(p).startswith(prefix_dot)
-        ]
+        user_plugin_perms = filter_plugin_permissions(perms, plugin_code)
         if not user_plugin_perms:
             raise InsufficientPermissionsError(
                 f"Cần quyền thuộc nhóm '{prefix}:*' để gọi action '{action}'."
