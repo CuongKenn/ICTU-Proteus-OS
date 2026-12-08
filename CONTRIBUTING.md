@@ -109,7 +109,7 @@ docs(erd): add AI_COMMAND table schema
 ## 5. Kiểm thử (Testing)
 
 - **Backend:** Viết Unit Test bằng `pytest`. Test coverage tối thiểu **70%** cho các Use Case trong Innovation Layer.
-- **Frontend:** Viết component test bằng `Jest` + `React Testing Library` cho các hooks quan trọng (`useAuth`, `usePluginStore`).
+- **Frontend:** Viết component/unit test bằng **Vitest + React Testing Library** cho các hooks/components quan trọng (`useAuth`, `LoginForm`, `useDigitalTwinLive`) và E2E bằng **Playwright**.
 - **Chạy test trước khi tạo PR:**
 
 ```bash

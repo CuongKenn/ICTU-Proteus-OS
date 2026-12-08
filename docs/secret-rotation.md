@@ -122,7 +122,7 @@ Khi một commit cũ vô tình đưa file `.env` chứa secret vào lịch sử 
 ### Bước 1: Sao lưu Repository
 Tạo một bản sao mirror hoàn chỉnh trước khi can thiệp:
 ```bash
-git clone --mirror git@github.com:CuongKenn/ICTU_Proteus-os.git proteus-os-backup.git
+git clone --mirror git@github.com:CuongKenn/ICTU-Proteus-OS.git proteus-os-backup.git
 ```
 
 ### Bước 2: Sử dụng `git-filter-repo` để xóa triệt để file `.env`
@@ -134,7 +134,7 @@ pip install git-filter-repo
 Thực hiện purge file `deploy/.env` khỏi toàn bộ lịch sử commit:
 ```bash
 # Clone một bản làm việc mới dành riêng cho thao tác filter
-git clone git@github.com:CuongKenn/ICTU_Proteus-os.git proteus-filter
+git clone git@github.com:CuongKenn/ICTU-Proteus-OS.git proteus-filter
 cd proteus-filter
 
 # Xóa bỏ file deploy/.env trong mọi commit trong quá khứ
@@ -151,7 +151,7 @@ git log --all --full-history -- "deploy/.env"
 ### Bước 4: Đồng bộ lên Remote (Maintenance Window)
 Chỉ thực hiện trong khung giờ bảo trì sau khi các thành viên đã push hết branch cá nhân:
 ```bash
-git remote add origin git@github.com:CuongKenn/ICTU_Proteus-os.git
+git remote add origin git@github.com:CuongKenn/ICTU-Proteus-OS.git
 git push origin --force --all
 git push origin --force --tags
 ```
@@ -160,5 +160,5 @@ git push origin --force --tags
 Các lập trình viên cần re-clone lại repository hoặc rebase nhánh của mình:
 ```bash
 # Khuyến nghị: Clone mới
-git clone git@github.com:CuongKenn/ICTU_Proteus-os.git
+git clone git@github.com:CuongKenn/ICTU-Proteus-OS.git
 ```
