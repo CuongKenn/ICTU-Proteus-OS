@@ -1891,6 +1891,257 @@ def build_workflows_preview_list(
     return previews
 
 
+def build_process_and_sla_from_ui_schema(
+    code_name: str,
+    ui_schema: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Tự động sinh đặc tả Poka-Yoke (`process`) và `sla` từ `ui_schema` của AI Studio."""
+    prefix = _prefix_from_code(code_name)
+    manager_role = f"{prefix}_manager"
+    tabs = [t for t in (ui_schema.get("tabs") or []) if isinstance(t, dict)]
+
+    pending_bucket = {"PENDING", "PENDING_APPROVAL", "DRAFT", "NEW", "QUEUED"}
+    done_bucket = {
+        "COMPLETED",
+        "APPROVED",
+        "DONE",
+        "RESOLVED",
+        "CLOSED",
+        "PAID",
+        "RETURNED",
+    }
+    archive_bucket = {
+        "ARCHIVED",
+        "REJECTED",
+        "CANCELLED",
+        "CANCELED",
+        "INACTIVE",
+        "EXPIRED",
+        "SUSPENDED",
+    }
+
+    entities_by_table: dict[str, dict[str, Any]] = {}
+    pending_tables: list[str] = []
+
+    for tab_idx, tab in enumerate(tabs):
+        raw_tbl = str(tab.get("table") or "").strip()
+        tbl = ensure_table_prefix(raw_tbl, code_name, f"tbl_{tab_idx + 1}")
+        if tbl in entities_by_table:
+            continue
+
+        status_field = _safe_sql_ident(
+            str(tab.get("status_field") or "status"), "status"
+        )
+        raw_statuses = tab.get("statuses") or _DEFAULT_STATUSES
+        states: list[str] = []
+        status_labels: dict[str, str] = {}
+        for st in raw_statuses:
+            if not isinstance(st, dict):
+                continue
+            val = str(st.get("value") or "").strip()
+            if not val or val in status_labels:
+                continue
+            states.append(val)
+            status_labels[val] = str(st.get("label") or val).strip() or val
+        if not states:
+            states = [s["value"] for s in _DEFAULT_STATUSES]
+            status_labels = {s["value"]: s["label"] for s in _DEFAULT_STATUSES}
+
+        initial_state = "PENDING" if "PENDING" in states else states[0]
+
+        required_fields: list[str] = []
+        col_labels: dict[str, str] = {}
+        all_col_keys: list[str] = []
+        for col in tab.get("columns") or []:
+            if not isinstance(col, dict):
+                continue
+            key = _safe_sql_ident(str(col.get("key") or ""), "field_col")
+            if not key or key == status_field:
+                continue
+            all_col_keys.append(key)
+            col_labels[key] = str(col.get("label") or key).strip() or key
+            if bool(col.get("required")) and key not in required_fields:
+                required_fields.append(key)
+
+        if not required_fields and "name" in all_col_keys:
+            required_fields = ["name"]
+
+        req_label_text = ", ".join(col_labels.get(k, k) for k in required_fields)
+
+        pending_states = [s for s in states if s.upper() in pending_bucket]
+        done_states = [s for s in states if s.upper() in done_bucket]
+        archive_states = [s for s in states if s.upper() in archive_bucket]
+        active_states = [
+            s
+            for s in states
+            if s not in pending_states
+            and s not in done_states
+            and s not in archive_states
+        ]
+
+        if pending_states:
+            pending_tables.append(tbl)
+
+        transitions_map: dict[tuple[str, str], dict[str, Any]] = {}
+
+        def _add_transition(
+            from_st: str,
+            to_st: str,
+            *,
+            enforce_required: bool = True,
+            allowed_roles: list[str] | None = None,
+        ) -> None:
+            if not from_st or not to_st or from_st == to_st:
+                return
+            key = (from_st, to_st)
+            if key in transitions_map:
+                return
+            req_list = list(required_fields) if enforce_required else []
+            roles_list = list(allowed_roles or [])
+            to_label = status_labels.get(to_st, to_st)
+            if req_list:
+                err_msg = (
+                    f"Vui lòng điền đầy đủ thông tin bắt buộc ({req_label_text}) "
+                    f"trước khi chuyển sang trạng thái '{to_label}'."
+                )
+            elif roles_list:
+                err_msg = (
+                    f"Chỉ quản trị viên phân hệ ({', '.join(roles_list)}) mới được phép "
+                    f"chuyển sang trạng thái '{to_label}'."
+                )
+            else:
+                err_msg = None
+
+            tr: dict[str, Any] = {
+                "from": from_st,
+                "to": to_st,
+            }
+            if req_list:
+                tr["required_fields"] = req_list
+            if req_list or roles_list:
+                guard: dict[str, Any] = {}
+                if req_list:
+                    guard["required_fields"] = req_list
+                if roles_list:
+                    guard["allowed_roles"] = roles_list
+                if err_msg:
+                    guard["error_message"] = err_msg
+                tr["guard"] = guard
+            transitions_map[key] = tr
+
+        for p_st in pending_states:
+            for a_st in active_states:
+                _add_transition(p_st, a_st, enforce_required=True)
+            for d_st in done_states:
+                _add_transition(
+                    p_st,
+                    d_st,
+                    enforce_required=True,
+                    allowed_roles=[manager_role],
+                )
+            for ar_st in archive_states:
+                _add_transition(
+                    p_st,
+                    ar_st,
+                    enforce_required=False,
+                    allowed_roles=[manager_role],
+                )
+
+        for a_st in active_states:
+            for d_st in done_states:
+                _add_transition(a_st, d_st, enforce_required=True)
+            for p_st in pending_states:
+                _add_transition(a_st, p_st, enforce_required=False)
+            for ar_st in archive_states:
+                _add_transition(
+                    a_st,
+                    ar_st,
+                    enforce_required=True,
+                    allowed_roles=[manager_role],
+                )
+
+        for d_st in done_states:
+            for ar_st in archive_states:
+                _add_transition(
+                    d_st,
+                    ar_st,
+                    enforce_required=False,
+                    allowed_roles=[manager_role],
+                )
+
+        reopen_target = (
+            active_states[0]
+            if active_states
+            else (pending_states[0] if pending_states else states[0])
+        )
+        for ar_st in archive_states:
+            _add_transition(
+                ar_st,
+                reopen_target,
+                enforce_required=True,
+                allowed_roles=[manager_role],
+            )
+        if not archive_states:
+            for d_st in done_states:
+                _add_transition(
+                    d_st,
+                    reopen_target,
+                    enforce_required=True,
+                    allowed_roles=[manager_role],
+                )
+
+        if not transitions_map and len(states) >= 2:
+            for i in range(len(states) - 1):
+                _add_transition(states[i], states[i + 1], enforce_required=True)
+            _add_transition(
+                states[-1],
+                states[0],
+                enforce_required=True,
+                allowed_roles=[manager_role],
+            )
+
+        entities_by_table[tbl] = {
+            "table": tbl,
+            "status_field": status_field,
+            "initial_state": initial_state,
+            "states": states,
+            "transitions": list(transitions_map.values()),
+        }
+
+    entities = list(entities_by_table.values())
+    process_dict: dict[str, Any] = {"entities": entities}
+
+    sla_rules: list[dict[str, Any]] = []
+    if entities:
+        primary_tbl = entities[0]["table"]
+        sla_rules.append(
+            {
+                "table": primary_tbl,
+                "response_hours": 4,
+                "resolve_hours": 24,
+                "escalate_to_role": manager_role,
+                "warning_threshold_pct": 80,
+            }
+        )
+        secondary_pending = next((t for t in pending_tables if t != primary_tbl), None)
+        if secondary_pending:
+            sla_rules.append(
+                {
+                    "table": secondary_pending,
+                    "response_hours": 4,
+                    "resolve_hours": 24,
+                    "escalate_to_role": manager_role,
+                    "warning_threshold_pct": 80,
+                }
+            )
+
+    sla_dict: dict[str, Any] = {
+        "business_hours_only": True,
+        "rules": sla_rules,
+    }
+    return process_dict, sla_dict
+
+
 def build_manifest_and_sql_from_ui_schema(
     code_name: str,
     display_name: str,
@@ -1926,6 +2177,7 @@ def build_manifest_and_sql_from_ui_schema(
     workflow_entries, _ = build_workflows_from_ui_schema(
         code_name, display_name, ui_schema
     )
+    process_cfg, sla_cfg = build_process_and_sla_from_ui_schema(code_name, ui_schema)
 
     manifest_dict: dict[str, Any] = {
         "name": code_name,
@@ -1986,6 +2238,8 @@ def build_manifest_and_sql_from_ui_schema(
                 }
             ]
         },
+        "process": process_cfg,
+        "sla": sla_cfg,
     }
     manifest_yaml = yaml.safe_dump(manifest_dict, allow_unicode=True, sort_keys=False)
 

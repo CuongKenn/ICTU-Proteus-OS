@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import uuid
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
@@ -480,6 +482,19 @@ class PluginRecordsUseCase:
             )
         if not params:
             raise DSLInvalidParametersError("Không có cột nào hợp lệ để ghi.")
+        self._validate_studio_required_fields(plugin_code, table, params)
+        await self._validate_universal_record_invariants(
+            ctx, plugin_code, table, params, is_create=True
+        )
+        if plugin_code == "hr-module" and table == "hr_leave_requests":
+            await self._validate_hr_leave_balance(
+                ctx,
+                employee_id=params.get("employee_id"),
+                duration_days=params.get("duration_days"),
+                start_date=params.get("start_date"),
+                end_date=params.get("end_date"),
+                status_val=params.get("status"),
+            )
         col_sql = ", ".join(params)
         val_sql = ", ".join(f":{c}" for c in params)
         qt = self._qt(self._schema(ctx), table)
@@ -489,6 +504,461 @@ class PluginRecordsUseCase:
         )
         row = res.mappings().first()
         return _jsonable(dict(row)) if row else {}
+
+    def _load_ui_schema_dict(self, plugin_code: str) -> dict[str, Any] | None:
+        if self.manifest_parser is None or not hasattr(
+            self.manifest_parser, "resolve_plugin_dir"
+        ):
+            return None
+        try:
+            pdir = self.manifest_parser.resolve_plugin_dir(plugin_code)
+        except Exception:
+            return None
+        if not isinstance(pdir, str | os.PathLike):
+            return None
+        ui_file = Path(pdir) / "ui_schema.json"
+        if not ui_file.is_file():
+            return None
+        try:
+            data = json.loads(ui_file.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
+    def _validate_studio_required_fields(
+        self, plugin_code: str, table: str, params: dict[str, Any]
+    ) -> None:
+        """Kiểm tra trường `required: true` trong `ui_schema.json` khi tạo bản ghi mới."""
+        ui_schema = self._load_ui_schema_dict(plugin_code)
+        if not ui_schema:
+            return
+        tab = next(
+            (
+                t
+                for t in (ui_schema.get("tabs") or [])
+                if isinstance(t, dict) and t.get("table") == table
+            ),
+            None,
+        )
+        if tab is None:
+            return
+        status_field = str(tab.get("status_field") or "status")
+        missing: list[str] = []
+        for col in tab.get("columns") or []:
+            if not isinstance(col, dict) or not col.get("required"):
+                continue
+            key = str(col.get("key") or "").strip()
+            if not key or key == status_field or key in SERVER_OWNED_COLUMNS:
+                continue
+            val = params.get(key)
+            if val is None or (isinstance(val, str) and not val.strip()):
+                missing.append(str(col.get("label") or key))
+        if missing:
+            raise DSLInvalidParametersError(
+                f"Thiếu thông tin bắt buộc khi tạo bản ghi trong '{table}': "
+                f"{', '.join(missing)}."
+            )
+
+    async def _validate_universal_record_invariants(
+        self,
+        ctx: TenantContext,
+        plugin_code: str,
+        table: str,
+        payload: dict[str, Any],
+        *,
+        existing_row: dict[str, Any] | None = None,
+        is_create: bool = False,
+    ) -> None:
+        """Rào chắn Poka-Yoke phổ quát cho mọi plugin (số âm, %, ngày tháng, sức chứa/tồn kho)."""
+        if str(payload.get("status") or "").strip().upper() in {
+            "REJECTED",
+            "CANCELLED",
+        }:
+            return
+
+        strictly_pos = {
+            "duration_days",
+            "days",
+            "hours",
+            "worked_hours",
+            "attendees",
+            "participant_count",
+            "passengers",
+            "requested_qty",
+            "borrow_qty",
+            "order_qty",
+            "issue_qty",
+            "copies_requested",
+            "seats_requested",
+        }
+        non_neg = {
+            "amount",
+            "total_amount",
+            "estimated_amount",
+            "estimated_cost",
+            "cost",
+            "total_cost",
+            "price",
+            "unit_price",
+            "purchase_price",
+            "budget",
+            "allocated_amount",
+            "spent_amount",
+            "value",
+            "estimated_value",
+            "salary",
+            "base_salary",
+            "allowance",
+            "stock",
+            "stock_qty",
+            "available_qty",
+            "copies",
+            "capacity",
+            "max_capacity",
+            "seats",
+            "available_seats",
+            "annual_leave_balance",
+            "book_value_remaining",
+            "quantity",
+            "qty",
+            "score",
+        }
+
+        for k, raw in payload.items():
+            if raw is None or isinstance(raw, bool):
+                continue
+            if k.endswith(("_pct", "_percent")) or k in {
+                "progress",
+                "completion_rate",
+                "discount_percent",
+            }:
+                try:
+                    num = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if num < 0 or num > 100:
+                    raise DSLInvalidParametersError(
+                        f"Giá trị phần trăm '{k}' ({raw}) phải nằm trong khoảng 0 đến 100."
+                    )
+            elif k in strictly_pos:
+                try:
+                    num = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if num <= 0:
+                    raise DSLInvalidParametersError(
+                        f"Trường '{k}' ({raw}) phải lớn hơn 0."
+                    )
+            elif k in non_neg:
+                try:
+                    num = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if num < 0:
+                    raise DSLInvalidParametersError(
+                        f"Trường '{k}' ({raw}) không được nhỏ hơn 0."
+                    )
+
+        merged = {**(existing_row or {}), **payload}
+        for s_key, e_key in (
+            ("start_date", "end_date"),
+            ("from_date", "to_date"),
+            ("issue_date", "due_date"),
+            ("borrow_date", "due_date"),
+            ("check_in_date", "check_out_date"),
+        ):
+            if s_key not in payload and e_key not in payload:
+                continue
+            s_raw = merged.get(s_key)
+            e_raw = merged.get(e_key)
+            if s_raw is None or e_raw is None:
+                continue
+            try:
+                s_d = (
+                    s_raw
+                    if isinstance(s_raw, date) and not isinstance(s_raw, datetime)
+                    else date.fromisoformat(str(s_raw)[:10])
+                )
+                e_d = (
+                    e_raw
+                    if isinstance(e_raw, date) and not isinstance(e_raw, datetime)
+                    else date.fromisoformat(str(e_raw)[:10])
+                )
+            except (TypeError, ValueError):
+                continue
+            if e_d < s_d:
+                raise DSLInvalidParametersError(
+                    f"Ngày kết thúc '{e_key}' ({e_d}) không được nhỏ hơn ngày bắt đầu '{s_key}' ({s_d})."
+                )
+
+        if (
+            "start_time" in merged
+            and "end_time" in merged
+            and ("start_time" in payload or "end_time" in payload)
+        ):
+            st_r = merged.get("start_time")
+            et_r = merged.get("end_time")
+            if (
+                isinstance(st_r, datetime)
+                and isinstance(et_r, datetime)
+                and et_r <= st_r
+            ):
+                raise DSLInvalidParametersError(
+                    "Thời gian kết thúc (end_time) phải lớn hơn thời gian bắt đầu (start_time)."
+                )
+
+        schema = self._schema(ctx)
+
+        # Kiểm tra chéo bảng cho Meeting
+        if plugin_code == "meeting-module" and table == "meeting_bookings":
+            att_raw = merged.get("attendees") or merged.get("participant_count")
+            room_id = merged.get("room_id")
+            if room_id is not None and att_raw is not None:
+                try:
+                    att_num = float(att_raw)
+                    qt_room = self._qt(schema, "meeting_rooms")
+                    r_res = await self.session.execute(
+                        text(
+                            f"SELECT name, capacity FROM {qt_room} "  # nosec B608
+                            f"WHERE id = :rid LIMIT 1"
+                        ),
+                        {"rid": room_id},
+                    )
+                    r_row = r_res.mappings().first()
+                    if (
+                        r_row
+                        and isinstance(r_row.get("capacity"), int | float | Decimal)
+                        and not isinstance(r_row.get("capacity"), bool)
+                    ):
+                        cap_val = float(r_row["capacity"])
+                        if att_num > cap_val:
+                            raise DSLInvalidParametersError(
+                                f"Số người tham gia ({att_num:g}) vượt quá sức chứa của phòng "
+                                f"'{r_row.get('name') or room_id}' ({cap_val:g} chỗ)."
+                            )
+                except DSLInvalidParametersError:
+                    raise
+                except Exception:
+                    pass
+
+        # Kiểm tra chéo bảng ngân sách cho Finance
+        if plugin_code == "finance-module" and table == "finance_expense_requests":
+            amt_raw = merged.get("amount")
+            cat_raw = merged.get("category")
+            if amt_raw is not None and cat_raw:
+                try:
+                    amt_num = float(amt_raw)
+                    qt_bud = self._qt(schema, "finance_budgets")
+                    b_res = await self.session.execute(
+                        text(
+                            f"SELECT category, allocated_amount, spent_amount "  # nosec B608
+                            f"FROM {qt_bud} WHERE LOWER(category) = LOWER(:cat) LIMIT 1"
+                        ),
+                        {"cat": str(cat_raw).strip()},
+                    )
+                    b_row = b_res.mappings().first()
+                    if b_row:
+                        alloc = b_row.get("allocated_amount")
+                        spent = b_row.get("spent_amount") or 0
+                        if (
+                            isinstance(alloc, int | float | Decimal)
+                            and not isinstance(alloc, bool)
+                            and isinstance(spent, int | float | Decimal)
+                            and not isinstance(spent, bool)
+                        ):
+                            rem = max(0.0, float(alloc) - float(spent))
+                            if amt_num > rem:
+                                raise DSLInvalidParametersError(
+                                    f"Khoản chi ({amt_num:g}) vượt quá ngân sách còn lại của "
+                                    f"danh mục '{b_row['category']}' ({rem:g})."
+                                )
+                except DSLInvalidParametersError:
+                    raise
+                except Exception:
+                    pass
+
+        # Kiểm tra chéo tab cho Studio Plugin (VD: phiếu mượn/đặt hàng/đăng ký không vượt quá tồn kho/sức chứa tab danh mục)
+        if not is_create and not (
+            {
+                "quantity",
+                "qty",
+                "requested_qty",
+                "borrow_qty",
+                "order_qty",
+                "copies_requested",
+                "attendees",
+                "seats_requested",
+                "enrolled_count",
+            }
+            & set(payload)
+        ):
+            return
+
+        ui_schema = self._load_ui_schema_dict(plugin_code)
+        if not ui_schema:
+            return
+        tabs = [t for t in (ui_schema.get("tabs") or []) if isinstance(t, dict)]
+        if len(tabs) < 2:
+            return
+        primary_tbl = str(tabs[0].get("table") or "")
+        if table == primary_tbl:
+            return
+
+        req_val: float | None = None
+        for r_key in (
+            "requested_qty",
+            "borrow_qty",
+            "order_qty",
+            "issue_qty",
+            "copies_requested",
+            "seats_requested",
+            "enrolled_count",
+            "attendees",
+            "participant_count",
+            "quantity",
+            "qty",
+        ):
+            raw_r = merged.get(r_key)
+            if isinstance(raw_r, int | float | Decimal) and not isinstance(raw_r, bool):
+                req_val = float(raw_r)
+                break
+        if req_val is None:
+            return
+
+        id_candidates = [
+            "book_title",
+            "item_name",
+            "course_name",
+            "room_name",
+            "vehicle_name",
+            "product_name",
+            "name",
+            "title",
+            "code",
+            "isbn",
+            "sku",
+        ]
+        hint_val = next(
+            (str(merged[k]).strip() for k in id_candidates if merged.get(k)),
+            None,
+        )
+        if not hint_val:
+            return
+
+        cap_col_names = (
+            "available_qty",
+            "stock_qty",
+            "stock",
+            "remaining_qty",
+            "available_copies",
+            "copies",
+            "max_quantity",
+            "capacity",
+            "max_capacity",
+            "seats",
+            "available_seats",
+        )
+        for sib_tab in tabs:
+            sib_tbl = str(sib_tab.get("table") or "").strip()
+            if not sib_tbl or sib_tbl == table or not _TABLE_PATTERN.match(sib_tbl):
+                continue
+            sib_cols = [
+                str(c.get("key") or "")
+                for c in (sib_tab.get("columns") or [])
+                if isinstance(c, dict) and c.get("key")
+            ]
+            sib_id_col = next((c for c in id_candidates if c in sib_cols), None)
+            sib_cap_col = next((c for c in cap_col_names if c in sib_cols), None)
+            if (
+                not sib_id_col
+                or not sib_cap_col
+                or not _TABLE_PATTERN.match(sib_cap_col)
+            ):
+                continue
+            try:
+                qt_sib = self._qt(schema, sib_tbl)
+                sib_res = await self.session.execute(
+                    text(
+                        f'SELECT "{sib_id_col}" AS item_label, "{sib_cap_col}" AS cap_val '  # nosec B608
+                        f'FROM {qt_sib} WHERE LOWER("{sib_id_col}") = LOWER(:lbl) LIMIT 1'
+                    ),
+                    {"lbl": hint_val},
+                )
+                sib_row = sib_res.mappings().first()
+            except Exception:
+                continue
+            if sib_row:
+                raw_cap = sib_row.get("cap_val")
+                if isinstance(raw_cap, int | float | Decimal) and not isinstance(
+                    raw_cap, bool
+                ):
+                    avail = float(raw_cap)
+                    if req_val > avail:
+                        raise DSLInvalidParametersError(
+                            f"Số lượng yêu cầu ({req_val:g}) vượt quá tồn kho / sức chứa "
+                            f"hiện có của '{sib_row.get('item_label') or hint_val}' ({avail:g})."
+                        )
+                    break
+
+    async def _validate_hr_leave_balance(
+        self,
+        ctx: TenantContext,
+        *,
+        employee_id: Any,
+        duration_days: Any,
+        start_date: Any = None,
+        end_date: Any = None,
+        status_val: Any = None,
+    ) -> None:
+        """Kiểm tra số ngày nghỉ phép không vượt quá phép năm còn lại (HR Core UI guard)."""
+        if str(status_val or "").strip().upper() in {"REJECTED", "CANCELLED"}:
+            return
+
+        days_val: float | None = None
+        if duration_days is not None and not isinstance(duration_days, bool):
+            try:
+                days_val = float(duration_days)
+            except (TypeError, ValueError):
+                days_val = None
+        elif isinstance(start_date, date) and isinstance(end_date, date):
+            days_val = float((end_date - start_date).days + 1)
+
+        if days_val is None:
+            return
+        if days_val <= 0:
+            raise DSLInvalidParametersError("Số ngày nghỉ phép phải lớn hơn 0.")
+        if employee_id is None:
+            return
+
+        schema = self._schema(ctx)
+        qt_emp = self._qt(schema, "hr_employees")
+        try:
+            emp_res = await self.session.execute(
+                text(
+                    f"SELECT full_name, employee_code, "  # nosec B608
+                    f"COALESCE(annual_leave_balance, 0) AS annual_leave_balance "
+                    f"FROM {qt_emp} WHERE id = :eid LIMIT 1"
+                ),
+                {"eid": employee_id},
+            )
+            emp_row = emp_res.mappings().first()
+        except Exception:
+            return
+
+        if not emp_row:
+            return
+        raw_bal = emp_row.get("annual_leave_balance")
+        if not isinstance(raw_bal, int | float | Decimal) or isinstance(raw_bal, bool):
+            return
+        bal_val = float(raw_bal)
+        if days_val > bal_val:
+            emp_name = str(
+                emp_row.get("full_name") or emp_row.get("employee_code") or "Nhân sự"
+            )
+            raise DSLInvalidParametersError(
+                f"Không đủ ngày phép năm: {emp_name} chỉ còn {bal_val:g} ngày phép "
+                f"nhưng đơn yêu cầu {days_val:g} ngày."
+            )
 
     async def _evaluate_open_children(
         self,
@@ -549,6 +1019,7 @@ class PluginRecordsUseCase:
             _find_process_entity,
             _is_missing_or_empty,
             _match_transition,
+            with_effective_process,
         )
 
         await self._resolve_table(plugin_code, table)
@@ -574,7 +1045,11 @@ class PluginRecordsUseCase:
             )
         record_dict = dict(existing_row)
 
-        manifest = self.manifest_parser.parse(plugin_code)
+        manifest = with_effective_process(
+            self.manifest_parser.parse(plugin_code),
+            manifest_parser=self.manifest_parser,
+            plugin_code=plugin_code,
+        )
         entity = _find_process_entity(manifest, table=table)
         if entity is None:
             return {
@@ -737,13 +1212,21 @@ class PluginRecordsUseCase:
         rid_param = self._coerce("uuid", "id", record_id)
 
         # Poka-Yoke guard (#902): kiểm tra chuyển trạng thái và trường bắt buộc
-        from app.core.use_cases.poka_yoke import enforce_transition_guard
+        from app.core.use_cases.poka_yoke import (
+            enforce_transition_guard,
+            with_effective_process,
+        )
 
         try:
-            manifest = self.manifest_parser.parse(plugin_code)
+            manifest = with_effective_process(
+                self.manifest_parser.parse(plugin_code),
+                manifest_parser=self.manifest_parser,
+                plugin_code=plugin_code,
+            )
         except Exception:
             manifest = None
 
+        cached_existing_row: dict[str, Any] | None = None
         process_cfg = getattr(manifest, "process", None) if manifest else None
         if process_cfg is not None:
             proc_ent = next(
@@ -760,10 +1243,11 @@ class PluginRecordsUseCase:
                     raise PluginNotFoundError(
                         f"Bản ghi '{record_id}' không tồn tại trong '{table}'."
                     )
+                cached_existing_row = dict(existing_row)
                 matched_transition = enforce_transition_guard(
                     manifest,
                     table=table,
-                    current_record=dict(existing_row),
+                    current_record=cached_existing_row,
                     update_payload={**body, **coerced},
                     user_roles=ctx.roles,
                 )
@@ -795,6 +1279,37 @@ class PluginRecordsUseCase:
                                 f"trong '{child['table']}' ngoài trạng thái "
                                 f"{', '.join(child['closed_states'])})."
                             )
+
+        if plugin_code == "hr-module" and table == "hr_leave_requests":
+            check_fields = {"duration_days", "start_date", "end_date"}
+            target_status = str(coerced.get("status") or "").strip().upper()
+            if (check_fields & set(coerced)) or target_status == "APPROVED":
+                if cached_existing_row is None:
+                    existing_res = await self.session.execute(
+                        text(f"SELECT * FROM {qt} WHERE id = :rid"),
+                        {"rid": rid_param},
+                    )
+                    row_map = existing_res.mappings().first()
+                    if row_map is not None:
+                        cached_existing_row = dict(row_map)
+                merged_leave = {**(cached_existing_row or {}), **coerced}
+                await self._validate_hr_leave_balance(
+                    ctx,
+                    employee_id=merged_leave.get("employee_id"),
+                    duration_days=merged_leave.get("duration_days"),
+                    start_date=merged_leave.get("start_date"),
+                    end_date=merged_leave.get("end_date"),
+                    status_val=merged_leave.get("status"),
+                )
+
+        await self._validate_universal_record_invariants(
+            ctx,
+            plugin_code,
+            table,
+            coerced,
+            existing_row=cached_existing_row,
+            is_create=False,
+        )
 
         set_sql = ", ".join(f"{c} = :{c}" for c in allowed)
         params: dict[str, Any] = {c: coerced[c] for c in allowed}

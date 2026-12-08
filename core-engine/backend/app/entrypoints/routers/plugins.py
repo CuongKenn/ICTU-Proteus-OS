@@ -1102,7 +1102,9 @@ async def get_plugin_process_spec(
     code: str,
     ctx: TenantContext = Depends(get_current_tenant_context),
 ) -> dict[str, Any]:
-    """Trả khối `process` và `sla` từ manifest để Frontend render form Poka-Yoke động."""
+    """Trả khối `process` và `sla` từ manifest (hoặc tự suy diễn từ `ui_schema.json`) để Frontend render form Poka-Yoke động."""
+    from app.core.use_cases.poka_yoke import resolve_effective_process_and_sla
+
     _ = ctx
     parser = LocalManifestParser()
     try:
@@ -1112,13 +1114,18 @@ async def get_plugin_process_spec(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
         ) from e
+    effective_process, effective_sla = resolve_effective_process_and_sla(
+        manifest,
+        manifest_parser=parser,
+        plugin_code=code,
+    )
     return {
         "plugin": manifest.name or code,
         "version": manifest.version,
         "process": (
-            manifest.process.model_dump(by_alias=True) if manifest.process else None
+            effective_process.model_dump(by_alias=True) if effective_process else None
         ),
-        "sla": manifest.sla.model_dump() if manifest.sla else None,
+        "sla": effective_sla.model_dump() if effective_sla else None,
     }
 
 

@@ -959,6 +959,121 @@ def _extract_field_updates(
     return updates
 
 
+def _validate_studio_write_values(
+    values: dict[str, Any],
+    *,
+    merged_dates: dict[str, Any] | None = None,
+) -> None:
+    """Rào chắn Poka-Yoke giá trị miền khi AI Studio ghi/cập nhật bản ghi."""
+    strictly_pos = {
+        "duration_days",
+        "days",
+        "hours",
+        "worked_hours",
+        "attendees",
+        "participant_count",
+        "passengers",
+        "requested_qty",
+        "borrow_qty",
+        "order_qty",
+        "issue_qty",
+        "copies_requested",
+        "seats_requested",
+    }
+    non_neg = {
+        "amount",
+        "total_amount",
+        "estimated_amount",
+        "estimated_cost",
+        "cost",
+        "total_cost",
+        "price",
+        "unit_price",
+        "purchase_price",
+        "budget",
+        "allocated_amount",
+        "spent_amount",
+        "value",
+        "estimated_value",
+        "salary",
+        "base_salary",
+        "allowance",
+        "stock",
+        "stock_qty",
+        "available_qty",
+        "copies",
+        "capacity",
+        "max_capacity",
+        "seats",
+        "available_seats",
+        "quantity",
+        "qty",
+        "score",
+    }
+    for k, raw in values.items():
+        if raw is None or isinstance(raw, bool):
+            continue
+        if k.endswith(("_pct", "_percent")) or k in {
+            "progress",
+            "completion_rate",
+            "discount_percent",
+        }:
+            try:
+                num = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if num < 0 or num > 100:
+                raise ValueError(
+                    f"Giá trị phần trăm '{k}' ({raw}) phải nằm trong khoảng 0 đến 100."
+                )
+        elif k in strictly_pos:
+            try:
+                num = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if num <= 0:
+                raise ValueError(f"Trường '{k}' ({raw}) phải lớn hơn 0.")
+        elif k in non_neg:
+            try:
+                num = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if num < 0:
+                raise ValueError(f"Trường '{k}' ({raw}) không được âm.")
+
+    date_src = merged_dates if merged_dates is not None else values
+    for s_key, e_key in (
+        ("start_date", "end_date"),
+        ("from_date", "to_date"),
+        ("issue_date", "due_date"),
+        ("borrow_date", "due_date"),
+        ("check_in_date", "check_out_date"),
+    ):
+        if s_key not in values and e_key not in values:
+            continue
+        s_raw = date_src.get(s_key)
+        e_raw = date_src.get(e_key)
+        if s_raw is None or e_raw is None:
+            continue
+        try:
+            s_d = (
+                s_raw
+                if isinstance(s_raw, date) and not isinstance(s_raw, datetime)
+                else date.fromisoformat(str(s_raw)[:10])
+            )
+            e_d = (
+                e_raw
+                if isinstance(e_raw, date) and not isinstance(e_raw, datetime)
+                else date.fromisoformat(str(e_raw)[:10])
+            )
+        except (TypeError, ValueError):
+            continue
+        if e_d < s_d:
+            raise ValueError(
+                f"Ngày kết thúc '{e_key}' ({e_d}) không được nhỏ hơn ngày bắt đầu '{s_key}' ({s_d})."
+            )
+
+
 async def _execute_record_update(
     session: AsyncSession,
     *,
@@ -1016,6 +1131,11 @@ async def _execute_record_update(
                 "Vui lòng nêu rõ tên trường và giá trị mới."
             ),
         }
+
+    _validate_studio_write_values(
+        updates,
+        merged_dates={**matched_row, **updates},
+    )
 
     set_clauses: list[str] = []
     bind_params: dict[str, Any] = {"rec_id": matched_row["id"]}
@@ -1121,6 +1241,10 @@ async def _execute_record_create(
 
         col_keys.append(key)
         bind_params[f"p_{idx}"] = coerced
+
+    _validate_studio_write_values(
+        dict(zip(col_keys, [bind_params[f"p_{i}"] for i in range(len(col_keys))]))
+    )
 
     cols_sql = ", ".join(col_keys)
     vals_sql = ", ".join(f":p_{idx}" for idx in range(len(col_keys)))

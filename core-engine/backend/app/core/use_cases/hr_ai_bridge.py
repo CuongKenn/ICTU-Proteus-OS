@@ -206,6 +206,93 @@ def _parse_leave_dates(params: dict[str, Any]) -> tuple[date, date, int]:
     return start_val, end_val, days
 
 
+def _is_unpaid_leave(params: dict[str, Any]) -> bool:
+    leave_type = _fold_text(str(params.get("leave_type") or ""))
+    if leave_type in {"unpaid", "khong luong", "khong_luong", "unpaid_leave"}:
+        return True
+    raw = _fold_text(f"{params.get('raw_input') or ''} {params.get('reason') or ''}")
+    return "nghi khong luong" in raw or "khong huong luong" in raw or "unpaid" in raw
+
+
+async def lookup_employee_leave_balance(
+    session: AsyncSession,
+    tenant_id: Any,
+    params: dict[str, Any],
+    *,
+    user_email: str | None = None,
+) -> dict[str, Any] | None:
+    """Tra cứu số ngày phép còn lại thực tế của nhân sự trong `tenant_<id>.hr_employees`."""
+    tenant_uuid = _to_uuid(tenant_id)
+    if tenant_uuid is None or not isinstance(params, dict):
+        return None
+    mode = _detect_leave_mode(params)
+    if mode == "REJECT" or _is_unpaid_leave(params):
+        return None
+
+    schema = _tenant_schema(tenant_uuid)
+    try:
+        await _set_tenant_rls(session, tenant_uuid)
+        employees = await _list_employees(session, schema, tenant_uuid)
+        emp = _match_employee(employees, params, approver_email=user_email)
+        if emp is None:
+            return None
+
+        raw_balance = emp.get("annual_leave_balance")
+        balance_float = float(raw_balance or 0)
+        balance: int | float = (
+            int(balance_float) if balance_float.is_integer() else balance_float
+        )
+
+        requested_days: int | None = None
+        if params.get("duration_days") is None and params.get("days") is None:
+            _, _, parsed_days = _parse_leave_dates(params)
+            requested_days = parsed_days
+            if mode == "APPROVE":
+                emp_uuid = _to_uuid(emp.get("id"))
+                req_id = _to_uuid(params.get("request_id"))
+                row = None
+                if req_id is not None:
+                    q = text(
+                        f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
+                        f"WHERE id = :rid AND tenant_id = :tid "
+                        f"AND status = 'PENDING_APPROVAL' LIMIT 1"
+                    )
+                    row = (
+                        (await session.execute(q, {"rid": req_id, "tid": tenant_uuid}))
+                        .mappings()
+                        .first()
+                    )
+                elif emp_uuid is not None:
+                    q = text(
+                        f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
+                        f"WHERE employee_id = :eid AND tenant_id = :tid "
+                        f"AND status = 'PENDING_APPROVAL' "
+                        f"ORDER BY created_at DESC LIMIT 1"
+                    )
+                    row = (
+                        (
+                            await session.execute(
+                                q, {"eid": emp_uuid, "tid": tenant_uuid}
+                            )
+                        )
+                        .mappings()
+                        .first()
+                    )
+                if row is not None and row.get("duration_days") is not None:
+                    requested_days = int(row["duration_days"])
+
+        return {
+            "employee_id": str(emp["id"]),
+            "employee_code": str(emp.get("employee_code") or ""),
+            "employee_name": str(emp.get("full_name") or ""),
+            "annual_leave_balance": balance,
+            "duration_days": requested_days,
+            "mode": mode,
+        }
+    except Exception:
+        return None
+
+
 def _detect_leave_mode(params: dict[str, Any]) -> str:
     op = str(params.get("operation") or "").strip().lower()
     if op in {"approve", "approved"}:
@@ -284,6 +371,8 @@ async def _handle_leave_request(
     emp_uuid = _to_uuid(emp["id"])
     emp_name = str(emp.get("full_name") or emp.get("employee_code") or "")
     emp_code = str(emp.get("employee_code") or "")
+    emp_balance = float(emp.get("annual_leave_balance") or 0)
+    unpaid_leave = _is_unpaid_leave(params)
     mode = _detect_leave_mode(params)
     note = (
         str(params.get("reason") or params.get("reviewer_note") or "").strip() or None
@@ -321,6 +410,11 @@ async def _handle_leave_request(
 
         if row is not None:
             actual_days = int(row.get("duration_days") or duration_days)
+            if mode == "APPROVE" and not unpaid_leave and actual_days > emp_balance:
+                raise ValueError(
+                    f"Không đủ ngày phép năm: {emp_name} ({emp_code}) chỉ còn "
+                    f"{emp_balance:g} ngày phép nhưng đơn yêu cầu {actual_days} ngày."
+                )
             upd_q = text(
                 f"UPDATE {schema}.hr_leave_requests "  # nosec B608
                 f"SET status = :st, approved_by = :aby, "
@@ -349,7 +443,7 @@ async def _handle_leave_request(
                 .mappings()
                 .one()
             )
-            if mode == "APPROVE" and actual_days > 0:
+            if mode == "APPROVE" and actual_days > 0 and not unpaid_leave:
                 await session.execute(
                     text(
                         f"UPDATE {schema}.hr_employees "  # nosec B608
@@ -376,6 +470,16 @@ async def _handle_leave_request(
                     f"{updated['duration_days']} ngày) {verdict}."
                 ),
             }
+
+    if (
+        mode in {"CREATE", "APPROVE"}
+        and not unpaid_leave
+        and duration_days > emp_balance
+    ):
+        raise ValueError(
+            f"Không đủ ngày phép năm: {emp_name} ({emp_code}) chỉ còn "
+            f"{emp_balance:g} ngày phép nhưng yêu cầu nghỉ {duration_days} ngày."
+        )
 
     final_status = (
         "APPROVED"
@@ -412,7 +516,7 @@ async def _handle_leave_request(
         .one()
     )
 
-    if final_status == "APPROVED" and duration_days > 0:
+    if final_status == "APPROVED" and duration_days > 0 and not unpaid_leave:
         await session.execute(
             text(
                 f"UPDATE {schema}.hr_employees "  # nosec B608

@@ -292,3 +292,255 @@ async def test_ai_chat_analytics_query_synthesizes_department_summary():
     assert "Phòng CNTT: 2" in reply
     assert extra.get("analytics_synthesized") is True
     llm_port.ainvoke.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_hr_bridge_rejects_leave_request_exceeding_annual_leave_balance():
+    tid = uuid.uuid4()
+    approver_id = uuid.uuid4()
+    emp_id = uuid.uuid4()
+
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(
+        side_effect=[
+            _scalar_result(),  # set_config RLS
+            _scalar_result(
+                rows=[
+                    {
+                        "id": emp_id,
+                        "employee_code": "NV004",
+                        "full_name": "Nguyễn Thành Trung",
+                        "email": "trung@company.local",
+                        "annual_leave_balance": 12,
+                        "department_id": uuid.uuid4(),
+                    }
+                ]
+            ),
+        ]
+    )
+    repo = MagicMock(_session=session)
+    approver = MagicMock(id=approver_id, email="admin@ictu.edu.vn")
+
+    with pytest.raises(ValueError, match="Không đủ ngày phép năm"):
+        await execute_hr_write_action(
+            repo,
+            "hr.wf_leave_request",
+            tid,
+            approver,
+            {
+                "operation": "create",
+                "employee_name": "Nguyễn Thành Trung",
+                "duration_days": 15,
+            },
+        )
+
+
+@pytest.mark.asyncio
+async def test_hr_bridge_allows_unpaid_leave_even_above_balance():
+    tid = uuid.uuid4()
+    emp_id = uuid.uuid4()
+    req_id = uuid.uuid4()
+
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(
+        side_effect=[
+            _scalar_result(),
+            _scalar_result(
+                rows=[
+                    {
+                        "id": emp_id,
+                        "employee_code": "NV004",
+                        "full_name": "Nguyễn Thành Trung",
+                        "email": "trung@company.local",
+                        "annual_leave_balance": 12,
+                        "department_id": uuid.uuid4(),
+                    }
+                ]
+            ),
+            _scalar_result(
+                one_row={
+                    "id": req_id,
+                    "status": "PENDING_APPROVAL",
+                    "start_date": date(2026, 12, 9),
+                    "end_date": date(2026, 12, 23),
+                    "duration_days": 15,
+                }
+            ),
+        ]
+    )
+    repo = MagicMock(_session=session)
+    handled, res = await execute_hr_write_action(
+        repo,
+        "hr.wf_leave_request",
+        tid,
+        MagicMock(id=uuid.uuid4(), email="admin@ictu.edu.vn"),
+        {
+            "operation": "create",
+            "employee_name": "Nguyễn Thành Trung",
+            "duration_days": 15,
+            "raw_input": "tạo đơn nghỉ không lương 15 ngày cho Nguyễn Thành Trung",
+        },
+    )
+    assert handled is True
+    assert res["status"] == "PENDING_APPROVAL"
+    assert res["duration_days"] == 15
+
+
+@pytest.mark.asyncio
+async def test_z3_ai_command_hydrates_leave_balance_and_blocks_exceeding_days(
+    monkeypatch,
+):
+    from app.adapters.external.local_manifest_parser import LocalManifestParser
+    from app.adapters.external.z3_adapter import Z3Adapter
+    from app.core.domain.entities import PluginStatus, TenantContext
+    from app.core.use_cases.ai_command import AICommandDTO, AICommandUseCase
+    from app.infrastructure.config import settings
+
+    monkeypatch.setattr(settings, "MATTERMOST_SYSTEM_CHANNEL_ID", "ch-sys")
+    tid = uuid.uuid4()
+    emp_id = uuid.uuid4()
+    manifest_parser = LocalManifestParser()
+
+    def _make_uc(balance: int):
+        session = MagicMock(spec=AsyncSession)
+        session.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(),  # set_config RLS
+                _scalar_result(
+                    rows=[
+                        {
+                            "id": emp_id,
+                            "employee_code": "NV004",
+                            "full_name": "Nguyễn Thành Trung",
+                            "email": "trung@company.local",
+                            "annual_leave_balance": balance,
+                            "department_id": uuid.uuid4(),
+                        }
+                    ]
+                ),
+            ]
+        )
+        plugin_repo = AsyncMock()
+        plugin_repo.get_tenant_plugin_status_by_code.return_value = PluginStatus.ACTIVE
+        dry_run_repo = AsyncMock()
+        dry_run_repo.execute_dry_run.return_value = {"affected_count": 1, "preview": []}
+        mattermost = AsyncMock()
+        mattermost.send_interactive_message.return_value = "mm-1"
+        return AICommandUseCase(
+            plugin_repo=plugin_repo,
+            ai_command_repo=AsyncMock(),
+            dsl_dry_run_repo=dry_run_repo,
+            role_repo=AsyncMock(),
+            mattermost_adapter=mattermost,
+            n8n_adapter=AsyncMock(),
+            manifest_parser=manifest_parser,
+            z3_adapter=Z3Adapter(),
+            session=session,
+        )
+
+    ctx = TenantContext(
+        tenant_id=tid,
+        user_id=uuid.uuid4(),
+        roles=["tenant_admin"],
+        email="hr@ictu.edu.vn",
+    )
+
+    # 1. Xin 15 ngày khi còn 12 ngày phép -> Z3 UNSAT chặn ngay trước HITL
+    uc_fail = _make_uc(balance=12)
+    status_fail, msg_fail, res_fail = await uc_fail.execute(
+        AICommandDTO(
+            command_id=uuid.uuid4(),
+            dsl_version="1.0",
+            action="hr.wf_leave_request",
+            effect="write",
+            parameters={
+                "operation": "create",
+                "duration_days": 15,
+                "employee_name": "Nguyễn Thành Trung",
+            },
+        ),
+        ctx,
+    )
+    assert status_fail == AICommandStatus.FAILED
+    assert "Nguyễn Thành Trung" in msg_fail
+    assert "12" in msg_fail
+    assert "15" in msg_fail
+    assert "UNSAT" in msg_fail
+    assert res_fail["z3_verification"]["status"] == "UNSAT"
+    assert res_fail["z3_verification"]["verified"] is False
+    uc_fail.mattermost_adapter.send_interactive_message.assert_not_called()
+
+    # 2. Xin 5 ngày khi còn 12 ngày phép -> Z3 SAT -> tạo PENDING_APPROVAL
+    uc_ok = _make_uc(balance=12)
+    status_ok, _, res_ok = await uc_ok.execute(
+        AICommandDTO(
+            command_id=uuid.uuid4(),
+            dsl_version="1.0",
+            action="hr.wf_leave_request",
+            effect="write",
+            parameters={
+                "operation": "create",
+                "duration_days": 5,
+                "employee_name": "Nguyễn Thành Trung",
+            },
+        ),
+        ctx,
+    )
+    assert status_ok == AICommandStatus.PENDING_APPROVAL
+    assert res_ok["z3_verification"]["status"] == "SAT"
+    assert res_ok["z3_verification"]["verified"] is True
+
+
+@pytest.mark.asyncio
+async def test_plugin_records_hr_leave_requests_blocks_exceeding_balance():
+    from types import SimpleNamespace
+
+    from app.core.domain.entities import PluginStatus, TenantContext
+    from app.core.domain.exceptions import DSLInvalidParametersError
+    from app.core.use_cases.plugin_records import PluginRecordsUseCase
+
+    ctx = TenantContext(
+        tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), roles=["hr_manager"]
+    )
+    parser = MagicMock()
+    parser.parse.return_value = SimpleNamespace(
+        database=SimpleNamespace(tables=["hr_leave_requests", "hr_employees"])
+    )
+    plugin_repo = AsyncMock()
+    plugin_repo.get_by_code_name.return_value = SimpleNamespace(id=uuid.uuid4())
+    plugin_repo.get_installation_status.return_value = PluginStatus.ACTIVE
+    role_repo = AsyncMock()
+    role_repo.get_user_permissions.return_value = ["hr:*:read", "hr:*:write"]
+
+    cols_res = MagicMock()
+    cols_res.all.return_value = [
+        ("id", "uuid"),
+        ("employee_id", "uuid"),
+        ("duration_days", "integer"),
+        ("status", "character varying"),
+    ]
+    emp_res = MagicMock()
+    emp_map = MagicMock()
+    emp_map.first.return_value = {
+        "full_name": "Nguyễn Thành Trung",
+        "employee_code": "NV004",
+        "annual_leave_balance": 12,
+    }
+    emp_res.mappings.return_value = emp_map
+
+    session = AsyncMock()
+    session.execute.side_effect = [cols_res, emp_res]
+
+    uc = PluginRecordsUseCase(
+        plugin_repo=plugin_repo,
+        manifest_parser=parser,
+        role_repo=role_repo,
+        session=session,
+    )
+    with pytest.raises(DSLInvalidParametersError, match="Không đủ ngày phép năm"):
+        await uc.create_record(
+            ctx,
+            "hr-module",
+            "hr_leave_requests",
+            {"employee_id": str(uuid.uuid4()), "duration_days": 15},
+        )

@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.external.z3_adapter import (
     CRITICAL_BUDGET_THRESHOLD,
@@ -41,6 +42,7 @@ from app.core.use_cases.dsl_validator import (
 )
 from app.core.use_cases.hr_ai_bridge import execute_hr_write_action
 from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
+from app.core.use_cases.z3_context_hydrator import hydrate_z3_parameters
 from app.infrastructure.config import settings
 
 
@@ -819,6 +821,34 @@ class AICommandUseCase:
 
         return None
 
+    async def _hydrate_z3_context(
+        self, body: AICommandDTO, ctx: TenantContext
+    ) -> dict[str, Any]:
+        """Nạp dữ liệu thực tế đa phân hệ (HR, Meeting, Finance, Studio) trước khi Z3 chứng minh."""
+        if not isinstance(body.parameters, dict):
+            return {}
+        db_session = self.session or getattr(self.ai_command_repo, "_session", None)
+        if not isinstance(db_session, AsyncSession):
+            return {}
+        try:
+            meta = await hydrate_z3_parameters(
+                db_session,
+                ctx.tenant_id,
+                body.action,
+                body.parameters,
+                user_email=getattr(ctx, "email", None),
+                manifest_parser=self.manifest_parser,
+            )
+            return meta if isinstance(meta, dict) else {}
+        except Exception as exc:
+            logger.warning(
+                "Không nạp được ngữ cảnh dữ liệu cho Z3",
+                action=body.action,
+                error=str(exc),
+                tenant_id=str(ctx.tenant_id),
+            )
+            return {}
+
     async def _reject_z3_unsat(
         self,
         body: AICommandDTO,
@@ -828,7 +858,85 @@ class AICommandUseCase:
     ) -> tuple[AICommandStatus, str, dict[str, Any]]:
         """Xử lý thống nhất khi Z3 SMT Solver chặn lệnh do UNSAT (#873)."""
         violated = z3_proof.get("violated_constraint") or "Model is UNSAT"
-        msg = f"Từ chối thực hiện: Vi phạm ràng buộc toán học Z3 (UNSAT) — {violated}"
+        counter_example = z3_proof.get("counter_example") or {}
+        base_msg = (
+            f"Từ chối thực hiện: Vi phạm ràng buộc toán học Z3 (UNSAT) — {violated}"
+        )
+        msg = base_msg
+        params = body.parameters if isinstance(body.parameters, dict) else {}
+
+        if isinstance(counter_example, dict):
+            if (
+                "days" in counter_example
+                and "remaining_leave_balance" in counter_example
+            ):
+                days_val = counter_example["days"]
+                rem_val = counter_example["remaining_leave_balance"]
+                emp_name = str(
+                    params.get("employee_name") or params.get("full_name") or ""
+                ).strip()
+                who = f"Nhân sự {emp_name}" if emp_name else "Nhân sự"
+                try:
+                    if float(days_val) > float(rem_val):
+                        msg = (
+                            f"{who} chỉ còn {rem_val} ngày phép năm, không thể tạo/duyệt "
+                            f"đơn nghỉ {days_val} ngày. ({base_msg})"
+                        )
+                    elif float(days_val) <= 0:
+                        msg = f"Số ngày nghỉ ({days_val}) phải lớn hơn 0. ({base_msg})"
+                except (TypeError, ValueError):
+                    pass
+            elif "attendees" in counter_example and "room_capacity" in counter_example:
+                att = counter_example["attendees"]
+                cap = counter_example["room_capacity"]
+                room = str(params.get("room_name") or "phòng họp").strip()
+                msg = (
+                    f"Số người tham gia ({att}) vượt quá sức chứa của {room} ({cap} chỗ). "
+                    f"({base_msg})"
+                )
+            elif "remaining_budget" in counter_example and len(counter_example) >= 2:
+                rem = counter_example["remaining_budget"]
+                amt = next(
+                    (v for k, v in counter_example.items() if k != "remaining_budget"),
+                    None,
+                )
+                if amt is not None:
+                    msg = (
+                        f"Số tiền yêu cầu ({amt}) vượt quá ngân sách còn lại ({rem}). "
+                        f"({base_msg})"
+                    )
+            elif "requested" in counter_example and "available" in counter_example:
+                req = counter_example["requested"]
+                avail = counter_example["available"]
+                label = str(
+                    params.get("book_title")
+                    or params.get("item_name")
+                    or params.get("course_name")
+                    or params.get("name")
+                    or "mục được chọn"
+                ).strip()
+                try:
+                    if float(req) <= 0:
+                        msg = f"Số lượng yêu cầu ({req}) phải lớn hơn 0. ({base_msg})"
+                    else:
+                        msg = (
+                            f"Số lượng yêu cầu ({req}) vượt quá khả năng đáp ứng hiện tại "
+                            f"của '{label}' (tối đa {avail}). ({base_msg})"
+                        )
+                except (TypeError, ValueError):
+                    pass
+            elif "start_time" in counter_example and "end_time" in counter_example:
+                msg = (
+                    f"Thời gian bắt đầu ({counter_example['start_time']}) phải nhỏ hơn "
+                    f"thời gian kết thúc ({counter_example['end_time']}). ({base_msg})"
+                )
+            elif (
+                "from_location" in counter_example and "to_location" in counter_example
+            ):
+                msg = (
+                    f"Vị trí nguồn và vị trí đích không được trùng nhau "
+                    f"('{counter_example['from_location']}'). ({base_msg})"
+                )
         logger.warning(
             "AI Command blocked by Z3 Formal Verification",
             action=body.action,
@@ -943,6 +1051,8 @@ class AICommandUseCase:
         """
         Thực thi lệnh. Trả về (status, message, result).
         """
+        await self._hydrate_z3_context(body, ctx)
+
         # 1. Validate DSL theo dsl-spec.md
         dsl_validator = DSLValidator(
             plugin_repo=self.plugin_repo,
