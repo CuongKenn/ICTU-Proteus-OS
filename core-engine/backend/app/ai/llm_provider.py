@@ -55,8 +55,8 @@ def _is_openai_reasoning_model(model_name: str) -> bool:
     normalized = (model_name or "").strip().lower()
     if normalized.startswith("openai/"):
         normalized = normalized[len("openai/") :]
-    return normalized in {"o1", "o3", "gpt-5"} or normalized.startswith(
-        ("o1-", "o3-", "o4-", "gpt-5-")
+    return normalized in {"o1", "o3"} or normalized.startswith(
+        ("o1-", "o3-", "o4-", "gpt-5")
     )
 
 
