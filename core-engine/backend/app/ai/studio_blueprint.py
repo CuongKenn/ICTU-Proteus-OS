@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import unicodedata
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +25,18 @@ from app.core.use_cases.manifest_validator import (
     PROHIBITED_NGSI_COLUMNS,
     ManifestValidator,
 )
+from app.core.use_cases.metabase_dashboard_builder import (
+    build_default_metabase_dashboard,
+)
+from app.core.use_cases.plugin_contract_verifier import (
+    assert_runtime_plugin_contracts,
+    dry_run_seed_sql_postgres,
+)
 from app.core.use_cases.plugin_install import (
     _split_seed_statements_safe,
     _validate_seed_statement,
 )
+from app.core.use_cases.universal_read_bridge import is_sensitive_column
 
 SAFE_PLUGIN_NAME_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SAFE_IDENT_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
@@ -216,6 +226,33 @@ def _sql_type_for_column(field_type: str, col_key: str) -> str:
     return "VARCHAR(255)"
 
 
+def _normalize_sql_date(value: Any) -> str | None:
+    """Chuẩn hóa ngày mẫu về YYYY-MM-DD; trả None nếu không hợp lệ để tránh lỗi SQL."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    iso_m = re.match(r"^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$", raw)
+    if iso_m:
+        candidate = iso_m.group(1)
+        try:
+            datetime.strptime(candidate, "%Y-%m-%d")
+            return candidate
+        except ValueError:
+            return None
+    dmy_m = re.match(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$", raw)
+    if dmy_m:
+        day, month, year = (
+            int(dmy_m.group(1)),
+            int(dmy_m.group(2)),
+            int(dmy_m.group(3)),
+        )
+        try:
+            return datetime(year, month, day).strftime("%Y-%m-%d")
+        except ValueError:
+            return None
+    return None
+
+
 def _sql_literal(value: Any, field_type: str) -> str:
     if value is None or value == "":
         if field_type == "number":
@@ -227,6 +264,9 @@ def _sql_literal(value: Any, field_type: str) -> str:
             return str(int(num)) if num.is_integer() else str(num)
         except (TypeError, ValueError):
             return "0"
+    if field_type == "date":
+        iso = _normalize_sql_date(value)
+        return f"'{iso}'" if iso else "NULL"
     escaped = str(value).replace("'", "''")
     return f"'{escaped}'"
 
@@ -1326,20 +1366,32 @@ def _build_read_workflow(
     tab: dict[str, Any],
     tab_slug: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    from app.core.use_cases.universal_read_bridge import is_sensitive_column
+
     table = tab["table"]
     label = tab["label"]
-    cols = [c["key"] for c in tab.get("columns", [])]
+    cols = [
+        c["key"]
+        for c in tab.get("columns", [])
+        if c.get("key") and not is_sensitive_column(str(c["key"]))
+    ]
     select_cols = ", ".join(["id", *cols, "created_at"])
+    has_deleted_at = bool(tab.get("soft_delete")) or any(
+        str(c.get("key") or "") == "deleted_at" for c in tab.get("columns", [])
+    )
+    where_sql = " WHERE deleted_at IS NULL" if has_deleted_at else ""
     hook_path = f"{code_name}-{tab_slug.replace('_', '-')}-read"
     wf_id = f"wf_{prefix}_{tab_slug}_read"
     rel_file = f"workflows/{tab_slug}_read.json"
 
     col_labels = ", ".join(
-        f"{c['key']}: '{c['label']}'" for c in tab.get("columns", [])[:5]
+        f"{c['key']}: '{c['label']}'"
+        for c in tab.get("columns", [])
+        if c.get("key") and not is_sensitive_column(str(c["key"]))
     )
     js_code = (
         "const body = $('Webhook').first()?.json?.body || {};\n"
-        "const raw = String(body.parameters?.raw_input || body.raw_input || body.query || body.keyword || '').trim().toLowerCase();\n"
+        "const raw = String(body.parameters?.keyword || body.parameters?.query || body.keyword || body.query || '').trim().toLowerCase();\n"
         "const rows = $input.all().map((item) => item.json).filter((r) => r && r.id);\n"
         "const filtered = raw ? rows.filter((r) => JSON.stringify(r).toLowerCase().includes(raw)) : rows;\n"
         f"const labels = {{{col_labels}}};\n"
@@ -1380,7 +1432,7 @@ def _build_read_workflow(
             {
                 "parameters": {
                     "operation": "executeQuery",
-                    "query": f"SELECT {select_cols} FROM {{{{TENANT_SCHEMA}}}}.{table} ORDER BY created_at DESC LIMIT 50;",
+                    "query": f"SELECT {select_cols} FROM {{{{TENANT_SCHEMA}}}}.{table}{where_sql} ORDER BY created_at DESC LIMIT 50;",
                     "options": {},
                 },
                 "name": "Query Records",
@@ -1433,7 +1485,48 @@ def _build_create_workflow(
     label = tab["label"]
     singular = tab.get("singular") or label
     cols = list(tab.get("columns", []))
-    default_status = (tab.get("statuses") or [{}])[0].get("value") or "ACTIVE"
+    statuses = [
+        str(s.get("value") or "").strip()
+        for s in (tab.get("statuses") or [])
+        if isinstance(s, dict) and s.get("value")
+    ]
+    default_status = statuses[0] if statuses else "ACTIVE"
+    _pending_st = {
+        "PENDING",
+        "PENDING_APPROVAL",
+        "WAITING",
+        "WAITING_APPROVAL",
+        "DRAFT",
+        "NEW",
+        "SUBMITTED",
+        "CHO_DUYET",
+        "CHUA_DUYET",
+        "NHAP",
+    }
+    approved_status = default_status
+    if default_status.upper() in _pending_st or default_status.upper().startswith(
+        ("PENDING", "DRAFT", "WAIT", "CHO_")
+    ):
+        approved_status = next(
+            (
+                v
+                for pref in (
+                    "APPROVED",
+                    "DA_DUYET",
+                    "ACTIVE",
+                    "DANG_HIEU_LUC",
+                    "CONFIRMED",
+                    "IN_PROGRESS",
+                    "OPEN",
+                )
+                for v in statuses
+                if v.upper() == pref
+            ),
+            next(
+                (v for v in statuses if v.upper() not in _pending_st),
+                "APPROVED",
+            ),
+        )
 
     insert_cols = [c["key"] for c in cols]
     placeholders: list[str] = []
@@ -1443,10 +1536,16 @@ def _build_create_workflow(
         ftype = col.get("type", "text")
         expr_base = f"$json.body.parameters?.{key} ?? $json.body.{key}"
         if ftype == "number":
-            placeholders.append(f"COALESCE(NULLIF(${idx}::text, '')::numeric, 0)")
+            placeholders.append(
+                f"CASE WHEN NULLIF(${idx}::text, '') ~ '^-?[0-9]+(\\.[0-9]+)?$' "
+                f"THEN (${idx}::text)::numeric ELSE 0 END"
+            )
             replacements.append(f"({expr_base} ?? '')")
         elif ftype == "date":
-            placeholders.append(f"NULLIF(${idx}::text, '')::date")
+            placeholders.append(
+                f"CASE WHEN NULLIF(${idx}::text, '') ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$' "
+                f"THEN (${idx}::text)::date ELSE NULL END"
+            )
             replacements.append(f"({expr_base} ?? '')")
         elif key == "name":
             placeholders.append(f"COALESCE(NULLIF(${idx}::text, ''), 'Bản ghi mới')")
@@ -1457,7 +1556,9 @@ def _build_create_workflow(
             placeholders.append(
                 f"COALESCE(NULLIF(${idx}::text, ''), '{default_status}')"
             )
-            replacements.append(f"(({expr_base}) || '{default_status}')")
+            replacements.append(
+                f"(({expr_base}) || ($json.body.hitl_approved ? '{approved_status}' : '{default_status}'))"
+            )
         else:
             placeholders.append(f"NULLIF(${idx}::text, '')")
             replacements.append(f"({expr_base} ?? '')")
@@ -1960,7 +2061,11 @@ def build_process_and_sla_from_ui_schema(
                 continue
             all_col_keys.append(key)
             col_labels[key] = str(col.get("label") or key).strip() or key
-            if bool(col.get("required")) and key not in required_fields:
+            if (
+                bool(col.get("required"))
+                and key not in required_fields
+                and not is_sensitive_column(key)
+            ):
                 required_fields.append(key)
 
         if not required_fields and "name" in all_col_keys:
@@ -2153,6 +2258,12 @@ def build_manifest_and_sql_from_ui_schema(
     reviewed: bool = False,
 ) -> tuple[str, str]:
     """Sinh manifest.yaml + db/seed_data.sql đồng bộ 100% với UI Schema."""
+    ui_schema = validate_and_normalize_ui_schema(
+        ui_schema,
+        code_name=code_name,
+        display_name=display_name,
+        description=description,
+    )
     prefix = _prefix_from_code(code_name)
     norm_category = category if category in VALID_PLUGIN_CATEGORIES else "Operations"
 
@@ -2203,6 +2314,13 @@ def build_manifest_and_sql_from_ui_schema(
             "default_config": {"require_hitl_approval": True},
         },
         "workflows": workflow_entries,
+        "dashboards": [
+            {
+                "file": "dashboards/overview.json",
+                "name": f"{display_name} — Tổng quan BI",
+                "description": f"Biểu đồ tổng quan phân hệ {display_name}",
+            }
+        ],
         "ui": {"external_url": f"${{PLUGINS_MFE_URL}}/{code_name}"},
         "roles": [
             {
@@ -2358,6 +2476,7 @@ async def publish_studio_plugin(
     reviewed: bool,
     plugin_repo: Any,
     parser: LocalManifestParser | None = None,
+    session: Any | None = None,
 ) -> dict[str, Any]:
     """Lưu plugin đã được Admin duyệt (#689) vào RUNTIME_PLUGINS_DIR & upsert DB."""
     if not reviewed:
@@ -2418,6 +2537,15 @@ async def publish_studio_plugin(
     if generated_wf_entries:
         raw_manifest["workflows"] = generated_wf_entries
 
+    if not raw_manifest.get("dashboards"):
+        raw_manifest["dashboards"] = [
+            {
+                "file": "dashboards/overview.json",
+                "name": f"{effective_display_name} — Tổng quan BI",
+                "description": f"Biểu đồ tổng quan phân hệ {effective_display_name}",
+            }
+        ]
+
     final_yaml = yaml.safe_dump(raw_manifest, allow_unicode=True, sort_keys=False)
     ManifestValidator().validate_yaml_string(final_yaml)
     manifest = PluginManifest(**yaml.safe_load(final_yaml))
@@ -2428,51 +2556,25 @@ async def publish_studio_plugin(
     if not target_dir.is_relative_to(runtime_base) or target_dir == runtime_base:
         raise ValueError("Đường dẫn plugin không hợp lệ.")
 
-    target_dir.mkdir(parents=True, exist_ok=True)
-    (target_dir / "db").mkdir(exist_ok=True)
-
-    (target_dir / "manifest.yaml").write_text(
-        final_yaml, encoding="utf-8", newline="\n"
-    )
-    (target_dir / "db" / "seed_data.sql").write_text(
-        seed_sql.rstrip() + "\n", encoding="utf-8", newline="\n"
-    )
-    (target_dir / "ui_schema.json").write_text(
-        json.dumps(norm_ui, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-
-    # Dọn các workflow JSON cũ không còn nằm trong manifest trước khi ghi bộ mới
-    workflows_dir = target_dir / "workflows"
-    if workflows_dir.exists() and generated_wf_files:
-        for old_file in workflows_dir.glob("*.json"):
-            if f"workflows/{old_file.name}" not in generated_wf_files:
-                old_file.unlink(missing_ok=True)
-
-    # Ghi toàn bộ n8n workflows đa node chuẩn (Webhook -> Postgres -> IF -> Mattermost -> Code)
+    all_wf_files: dict[str, dict[str, Any]] = dict(generated_wf_files)
     for wf in raw_manifest.get("workflows") or []:
         if not isinstance(wf, dict):
             continue
         wf_rel = str(wf.get("file") or "").strip()
         if not wf_rel or ".." in Path(wf_rel).parts or Path(wf_rel).is_absolute():
             continue
-        wf_file = (target_dir / wf_rel).resolve()
-        if not wf_file.is_relative_to(target_dir):
+        if wf_rel in all_wf_files:
             continue
-        wf_file.parent.mkdir(parents=True, exist_ok=True)
-        if wf_rel in generated_wf_files:
-            wf_file.write_text(
-                json.dumps(generated_wf_files[wf_rel], ensure_ascii=False, indent=2)
-                + "\n",
-                encoding="utf-8",
-                newline="\n",
+        existing_wf = (target_dir / wf_rel).resolve()
+        if existing_wf.is_relative_to(target_dir) and existing_wf.is_file():
+            all_wf_files[wf_rel] = json.loads(
+                existing_wf.read_text(encoding="utf-8-sig")
             )
-        elif not wf_file.exists():
+        else:
             hook_path = str(wf.get("webhook_path") or f"{code_name}-items-sync").strip(
                 "/"
             )
-            wf_payload = {
+            all_wf_files[wf_rel] = {
                 "_license": _LICENSE_HEADER,
                 "name": str(
                     wf.get("name")
@@ -2496,11 +2598,83 @@ async def publish_studio_plugin(
                 "active": False,
                 "settings": {"executionOrder": "v1"},
             }
+
+    actual_db_columns: dict[str, set[str]] | None = None
+    if session is not None:
+        actual_db_columns = await dry_run_seed_sql_postgres(session, seed_sql)
+
+    assert_runtime_plugin_contracts(
+        code_name=code_name,
+        raw_manifest=raw_manifest,
+        seed_sql=seed_sql,
+        ui_schema=norm_ui,
+        workflow_files=all_wf_files,
+        actual_db_columns=actual_db_columns,
+    )
+
+    staging_dir = (
+        runtime_base / f".staging_{code_name}_{uuid.uuid4().hex[:8]}"
+    ).resolve()
+    if not staging_dir.is_relative_to(runtime_base) or staging_dir == runtime_base:
+        raise ValueError("Đường dẫn staging plugin không hợp lệ.")
+
+    overview_dashboard = build_default_metabase_dashboard(
+        plugin_code=code_name,
+        display_name=effective_display_name,
+        tabs=norm_ui.get("tabs"),
+    )
+
+    try:
+        staging_dir.mkdir(parents=True, exist_ok=False)
+        (staging_dir / "db").mkdir(exist_ok=True)
+        (staging_dir / "manifest.yaml").write_text(
+            final_yaml, encoding="utf-8", newline="\n"
+        )
+        (staging_dir / "db" / "seed_data.sql").write_text(
+            seed_sql.rstrip() + "\n", encoding="utf-8", newline="\n"
+        )
+        (staging_dir / "ui_schema.json").write_text(
+            json.dumps(norm_ui, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        dashboards_dir = staging_dir / "dashboards"
+        dashboards_dir.mkdir(exist_ok=True)
+        (dashboards_dir / "overview.json").write_text(
+            json.dumps(overview_dashboard, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        for wf_rel, wf_payload in all_wf_files.items():
+            wf_file = (staging_dir / wf_rel).resolve()
+            if not wf_file.is_relative_to(staging_dir):
+                continue
+            wf_file.parent.mkdir(parents=True, exist_ok=True)
             wf_file.write_text(
                 json.dumps(wf_payload, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
                 newline="\n",
             )
+
+        if target_dir.exists():
+            backup_dir = (
+                runtime_base / f".backup_{code_name}_{uuid.uuid4().hex[:8]}"
+            ).resolve()
+            os.replace(target_dir, backup_dir)
+            try:
+                os.replace(staging_dir, target_dir)
+            except Exception:
+                if backup_dir.exists() and not target_dir.exists():
+                    os.replace(backup_dir, target_dir)
+                raise
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        else:
+            os.replace(staging_dir, target_dir)
+    except Exception:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
 
     raw_creds = [
         c.model_dump() if hasattr(c, "model_dump") else dict(c)

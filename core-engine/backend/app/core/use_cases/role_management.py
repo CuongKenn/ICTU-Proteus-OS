@@ -7,6 +7,22 @@ from app.adapters.repositories.role_repo import RoleRepository
 from app.core.domain.role_templates import get_template, list_templates
 from app.infrastructure.models import RoleModel, UserRoleModel
 
+RESERVED_SYSTEM_ROLE_NAMES: frozenset[str] = frozenset(
+    {
+        "superadmin",
+        "super_admin",
+        "proteus_admin",
+        "system_admin",
+        "realm-admin",
+        "admin",
+    }
+)
+
+
+def is_reserved_system_role_name(name: str | None) -> bool:
+    norm = str(name or "").strip().lower()
+    return norm in RESERVED_SYSTEM_ROLE_NAMES
+
 
 class RoleManagementUseCase:
     """
@@ -18,6 +34,10 @@ class RoleManagementUseCase:
         self.user_repo = user_repo
 
     async def create_role(self, tenant_id: uuid.UUID, role_data: dict) -> RoleModel:
+        if is_reserved_system_role_name(role_data.get("name")):
+            raise ValueError(
+                f"Không được phép tạo vai trò hệ thống dành riêng '{role_data.get('name')}'."
+            )
         role_data["tenant_id"] = tenant_id
         role = await self.role_repo.create_role(role_data)
         if hasattr(self.role_repo, "commit"):
@@ -32,6 +52,12 @@ class RoleManagementUseCase:
     async def update_role(
         self, role_id: uuid.UUID, tenant_id: uuid.UUID, update_data: dict
     ) -> RoleModel:
+        if "name" in update_data and is_reserved_system_role_name(
+            update_data.get("name")
+        ):
+            raise ValueError(
+                f"Không được phép đổi tên thành vai trò hệ thống '{update_data.get('name')}'."
+            )
         # Prevent updating tenant_id or id
         update_data.pop("id", None)
         update_data.pop("tenant_id", None)

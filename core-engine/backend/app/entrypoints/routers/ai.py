@@ -23,6 +23,7 @@ from fastapi import (
 from app.adapters.external.n8n_adapter import N8nAdapterError
 from app.adapters.external.qdrant_adapter import QdrantAdapter
 from app.core.domain.entities import AICommandStatus, TenantContext
+from app.core.domain.permissions import has_superadmin_role
 from app.core.use_cases.ai_chat import AIChatDTO, AIChatUseCase
 from app.core.use_cases.ai_command import AICommandDTO, AICommandUseCase
 from app.core.use_cases.conversation import ConversationUseCase
@@ -291,7 +292,7 @@ async def trigger_rag_ingestion(
         and req_collection_id != tenant_collection
         and not req_collection_id.startswith(local_para_prefix)
         and req_collection_id not in allowed_para_ids
-        and "superadmin" not in (ctx.roles or [])
+        and not has_superadmin_role(ctx.roles)
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -839,6 +840,23 @@ async def bootstrap_para_knowledge_spaces(
     tenant_name = str((body or {}).get("tenant_name") or "").strip()
     http_client = getattr(request.app.state, "http_client", None)
     source = OutlineAdapter(client=http_client)
+    if not tenant_name and getattr(source, "api_key", None):
+        try:
+            from app.adapters.repositories.tenant_repo import SQLAlchemyTenantRepository
+            from app.infrastructure.database import (
+                AsyncSessionLocal,
+                set_session_tenant,
+            )
+
+            async with AsyncSessionLocal() as db:
+                await set_session_tenant(db, "__system__")
+                tenant = await SQLAlchemyTenantRepository(session=db).get_by_id(
+                    ctx.tenant_id
+                )
+                if tenant and getattr(tenant, "name", None):
+                    tenant_name = str(tenant.name).strip()
+        except Exception as exc:
+            logger.debug("Could not resolve tenant_name for P.A.R.A bootstrap: %s", exc)
     spaces = await source.bootstrap_para_collections(
         tenant_id=str(ctx.tenant_id), tenant_name=tenant_name
     )
@@ -904,7 +922,7 @@ async def sync_knowledge(
         req_collection_id
         and req_collection_id != tenant_collection
         and not req_collection_id.startswith(local_para_prefix)
-        and "superadmin" not in (ctx.roles or [])
+        and not has_superadmin_role(ctx.roles)
     ):
         allowed_para_ids = {
             str(s.get("collection_id"))
@@ -996,7 +1014,7 @@ async def upload_knowledge(
         req_collection_id
         and req_collection_id != tenant_collection
         and not req_collection_id.startswith(local_para_prefix)
-        and "superadmin" not in (ctx.roles or [])
+        and not has_superadmin_role(ctx.roles)
     ):
         allowed_para_ids = {
             str(s.get("collection_id"))
@@ -1085,6 +1103,8 @@ async def upload_knowledge(
             if req_collection_id and req_collection_id.startswith(local_para_prefix)
             else f"{ctx.tenant_id}:para:{resolved_para_space}"
         )
+        doc_id = f"local:{local_coll}:{doc_title}"
+        para_url = f"para://{resolved_para_space}/{doc_id}"
         upserted_chunks = 0
         try:
             chunker = RAGIngestionUseCase(
@@ -1092,12 +1112,11 @@ async def upload_knowledge(
             )
             chunks = chunker._chunk_text(extracted)
             if chunks:
-                doc_id = f"local:{local_coll}:{doc_title}"
                 metadatas = [
                     {
                         "doc_title": doc_title,
                         "title": doc_title,
-                        "source_url": "",
+                        "source_url": para_url,
                         "document_id": doc_id,
                         "chunk_index": idx,
                         "para_space": resolved_para_space,
@@ -1121,7 +1140,7 @@ async def upload_knowledge(
             "mode": "local_para",
             "filename": file.filename or "tai-lieu",
             "title": doc_title,
-            "url": "",
+            "url": para_url,
             "chars": len(extracted),
             "upserted_chunks": upserted_chunks,
             "para_space": resolved_para_space,
@@ -1166,9 +1185,20 @@ async def stream_ai_chat(
     async def event_gen():
         async for payload in use_case.execute_stream(dto, ctx):
             event = payload.pop("event", "message")
+            if event == "ping":
+                yield ": keepalive\n\n"
+                continue
             yield f"event: {event}\ndata: {_json.dumps(payload, default=str)}\n\n"
 
-    return StreamingResponse(event_gen(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ─── AI Agent Templates (Gems) CRUD (#906) ───────────────────────────────────

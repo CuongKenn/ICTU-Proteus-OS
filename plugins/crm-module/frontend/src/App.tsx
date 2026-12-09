@@ -53,7 +53,7 @@ export function CrmModuleApp(props: { subPath: string; navigate: (sub: string) =
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'leads' && <LeadsPage />}
       {route === 'opportunities' && <OpportunitiesPage />}
       {route === 'customers' && <CustomersPage />}

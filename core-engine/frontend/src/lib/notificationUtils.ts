@@ -143,6 +143,25 @@ export function isOwnPendingRequest(
   );
 }
 
+export function isApprovalNotification(n: ServerNotification): boolean {
+  return (
+    n.category === "AI_APPROVAL" ||
+    n.category === "PLUGIN_APPROVAL" ||
+    n.action_type === "ai_command_approval" ||
+    n.action_type === "plugin_approval"
+  );
+}
+
+export function isExcludedFromBell(n: ServerNotification): boolean {
+  return (
+    isApprovalNotification(n) ||
+    n.category === "AI_RESULT" ||
+    n.category === "SLA_WARNING" ||
+    n.category === "SLA_BREACH" ||
+    n.action_type === "ai_command_result"
+  );
+}
+
 export function isCountableUnread(
   n: ServerNotification,
   userId?: string | null,
@@ -152,6 +171,15 @@ export function isCountableUnread(
   if (isNotificationExpired(n)) return false;
   if (isOwnPendingRequest(n, userId, userEmail)) return false;
   return true;
+}
+
+export function isBellUnread(
+  n: ServerNotification,
+  userId?: string | null,
+  userEmail?: string | null
+): boolean {
+  if (isExcludedFromBell(n)) return false;
+  return isCountableUnread(n, userId, userEmail);
 }
 
 export function extractPayloadEntries(

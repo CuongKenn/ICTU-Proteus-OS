@@ -55,6 +55,9 @@ _SEED_FORBIDDEN = re.compile(
 _PLUGIN_CODE_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _SEED_FILE_PATTERN = re.compile(r"^[a-zA-Z0-9_./-]+\.sql$")
 _SEED_STATEMENT_TIMEOUT = "10s"
+_INTERNAL_N8N_CRED_KEYS: frozenset[str] = frozenset(
+    {"postgres", "mattermostApi", "ollamaApi"}
+)
 
 
 def _strip_sql_comments(sql: str) -> str:
@@ -272,6 +275,7 @@ class PluginInstallUseCase:
         # ─ Install steps log (mược lướu theo từng execute() call)
         self._steps_log: list[dict[str, Any]] = []
         self._credential_ids: list[dict[str, str]] = []
+        self._smoke_test_targets: list[tuple[str, str, str]] = []
 
     def _resolve_plugin_root(self, plugin_code_name: str) -> Path:
         """Tìm thư mục plugin (hỗ trợ cả PLUGINS_DIR và RUNTIME_PLUGINS_DIR)."""
@@ -321,6 +325,7 @@ class PluginInstallUseCase:
         # Reset state
         self._steps_log = []
         self._credential_ids = []
+        self._smoke_test_targets = []
         # Asset thu thập DẦN trong từng step (kể cả khi step fail giữa chừng)
         # để rollback dọn được cả partial imports (trước đây chỉ lưu khi step
         # DONE nên workflow import dở bị mồ côi → trùng tên ở lần cài lại).
@@ -455,6 +460,18 @@ class PluginInstallUseCase:
             completed_steps.append("n8n")
             await self._persist_steps(context, plugin.id)
 
+            # BƯỚC 2.5: Smoke-test workflow đọc dữ liệu (read-only) sau activate
+            if (
+                self._smoke_test_targets
+                and getattr(settings, "PLUGIN_INSTALL_SMOKE_TEST_ENABLED", True)
+                and hasattr(self.n8n_adapter, "trigger_webhook")
+            ):
+                self._log_step("smoke_test", "RUNNING")
+                await self._step_2_5_smoke_test(context, plugin_code_name)
+                self._log_step("smoke_test", "DONE")
+                completed_steps.append("smoke_test")
+                await self._persist_steps(context, plugin.id)
+
             # BƯỚC 3: Metabase Import (thu thập dần như bước n8n)
             self._log_step("metabase", "RUNNING")
             await self._step_3_metabase(
@@ -549,22 +566,27 @@ class PluginInstallUseCase:
                 last_step = self._steps_log[-1]["step"]
                 self._log_step(last_step, "FAILED", str(e))
 
-            # ROLLBACK
+            # ROLLBACK: reset trước nếu session đang ở aborted transaction, rồi rollback + commit dọn DB (#1003)
+            try:
+                await self.session.rollback()
+                await self.session.execute(text("SET search_path TO public"))
+            except Exception as reset_err:
+                logger.warning("Không thể reset session trước rollback: %s", reset_err)
+
             if manifest is not None:
                 await self._rollback(
                     completed_steps, context, plugin_code_name, manifest, created_assets
                 )
 
-            # Reset session state trước khi update status:
-            # 1. Rollback nếu session đang ở trạng thái lỗi (aborted transaction)
-            # 2. Reset search_path về public (tránh bị kẹt ở tenant schema từ step 1)
             try:
-                await self.session.rollback()
-                await self.session.execute(text("SET search_path TO public"))
-            except Exception as reset_err:
-                logger.warning(
-                    "Không thể reset session trước error handler: %s", reset_err
-                )
+                await self.session.commit()
+            except Exception as rb_commit_err:
+                logger.warning("Không thể commit sau rollback: %s", rb_commit_err)
+                try:
+                    await self.session.rollback()
+                    await self.session.execute(text("SET search_path TO public"))
+                except Exception:
+                    pass
 
             # Update status to FAILED_DIRTY
             await self.plugin_repo.update_status(
@@ -934,6 +956,33 @@ class PluginInstallUseCase:
     ) -> list[str]:
         """Import workflows vào n8n kèm Dynamic Workflow Injection."""
         workflow_ids = []
+        self._smoke_test_targets = []
+
+        # Kiểm tra xung đột webhook path với các workflow đang active trên n8n
+        active_webhook_paths: set[str] = set()
+        if hasattr(self.n8n_adapter, "list_workflows"):
+            try:
+                existing_wfs = await self.n8n_adapter.list_workflows()
+                if isinstance(existing_wfs, list):
+                    for existing_wf in existing_wfs:
+                        if not isinstance(existing_wf, dict) or not existing_wf.get(
+                            "active"
+                        ):
+                            continue
+                        for existing_node in existing_wf.get("nodes") or []:
+                            if (
+                                isinstance(existing_node, dict)
+                                and existing_node.get("type")
+                                == "n8n-nodes-base.webhook"
+                            ):
+                                p = (
+                                    (existing_node.get("parameters") or {}).get("path")
+                                    or ""
+                                ).strip("/")
+                                if p:
+                                    active_webhook_paths.add(p)
+            except Exception as list_err:  # noqa: BLE001
+                logger.warning("Không liệt kê được workflows n8n hiện có: %s", list_err)
 
         # 1. Lấy Credential ID của ProteusDB_Real (Internal DB)
         proteus_db_cred_id = None
@@ -1056,6 +1105,8 @@ class PluginInstallUseCase:
                 wf_json["name"] = f"t_{tenant_short}_{wf_orig_name}"
 
                 # Dynamic Workflow Injection
+                has_external_cred = False
+                webhook_paths_in_wf: list[str] = []
                 for node in wf_json.get("nodes", []):
                     # Webhook nodes thiếu httpMethod mặc định về GET trong n8n
                     # trong khi backend trigger POST → 404. Ép POST nếu thiếu.
@@ -1070,6 +1121,10 @@ class PluginInstallUseCase:
                             ):
                                 params["path"] = (
                                     f"t_{tenant_short}_{raw_path.lstrip('/')}"
+                                )
+                            if params.get("path"):
+                                webhook_paths_in_wf.append(
+                                    str(params["path"]).strip("/")
                                 )
                     # Inject Tenant Schema
                     if "parameters" in node and "query" in node["parameters"]:
@@ -1153,6 +1208,8 @@ class PluginInstallUseCase:
                             ] = proteus_ollama_cred_name
                     if isinstance(node.get("credentials"), dict):
                         for cred_key, _cred_val in node["credentials"].items():
+                            if cred_key not in _INTERNAL_N8N_CRED_KEYS:
+                                has_external_cred = True
                             # Internal DB (Proteus)
                             if (
                                 node.get("type") == "n8n-nodes-base.postgres"
@@ -1172,24 +1229,119 @@ class PluginInstallUseCase:
                                 )
                                 node["credentials"][cred_key]["name"] = cred_name
 
+                for wh_path in webhook_paths_in_wf:
+                    if wh_path in active_webhook_paths:
+                        raise PluginInstallError(
+                            f"Webhook path '{wh_path}' đã tồn tại trên n8n "
+                            "(xung đột workflow active)."
+                        )
+
                 wid = await self.n8n_adapter.import_workflow(wf_json)
                 workflow_ids.append(wid)
                 if collected is not None:
                     collected.append(wid)
 
                 # Webhook/cron chỉ chạy khi workflow ACTIVE — bật ngay sau import.
-                # Best-effort: activation fail thì warn (không fail cả install),
-                # admin bật tay trong n8n UI (workflow.proteus.local) sau.
+                # Workflow nội bộ (không dùng external credential) bắt buộc activate thành công;
+                # workflow cần external credential có thể thiếu cấu hình ngoài → warn nếu strict bật.
+                activated = False
                 try:
                     await self.n8n_adapter.activate_workflow(wid)
+                    activated = True
                 except Exception as act_err:  # noqa: BLE001
+                    if not has_external_cred and getattr(
+                        settings, "PLUGIN_INSTALL_STRICT_WORKFLOW_ACTIVATE", True
+                    ):
+                        raise PluginInstallError(
+                            f"Không thể kích hoạt workflow '{wf.file}' (id={wid}) trên n8n: {act_err}"
+                        ) from act_err
                     logger.warning(
                         "Không activate được workflow %s (%s): %s",
                         wid,
                         wf.file,
                         act_err,
                     )
+
+                if activated:
+                    active_webhook_paths.update(webhook_paths_in_wf)
+                    wf_eff_id = getattr(wf, "id", None) or Path(wf.file).stem
+                    if (
+                        not has_external_cred
+                        and getattr(wf, "trigger", None) == "webhook"
+                        and str(wf_eff_id).endswith("_read")
+                        and webhook_paths_in_wf
+                    ):
+                        wh_url = (
+                            f"{settings.N8N_URL.rstrip('/')}/webhook/"
+                            f"{webhook_paths_in_wf[0].lstrip('/')}"
+                        )
+                        self._smoke_test_targets.append((wid, wf.file, wh_url))
         return workflow_ids
+
+    async def _step_2_5_smoke_test(
+        self,
+        context: TenantContext,
+        plugin_code_name: str,
+    ) -> None:
+        """Chạy kiểm thử nhẹ workflow đọc (*_read) ngay sau khi kích hoạt trên n8n."""
+        max_attempts = 3
+        for wid, wf_file, wh_url in self._smoke_test_targets:
+            last_exc: Exception | None = None
+            for attempt in range(max_attempts):
+                try:
+                    res = await self.n8n_adapter.trigger_webhook(
+                        wh_url,
+                        {
+                            "tenant_id": str(context.tenant_id),
+                            "plugin": plugin_code_name,
+                            "smoke_test": True,
+                            "parameters": {},
+                        },
+                        timeout=15.0,
+                    )
+                    if isinstance(res, dict) and (
+                        res.get("ok") is False or res.get("error")
+                    ):
+                        detail = res.get("error") or res.get("message") or "ok=false"
+                        raise PluginInstallError(
+                            f"Smoke-test workflow '{wf_file}' trả về lỗi: {detail}"
+                        )
+                    last_exc = None
+                    break
+                except PluginInstallError:
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+                    err_text = str(exc).lower()
+                    is_transient_404 = "404" in err_text or "not registered" in err_text
+                    if is_transient_404 and attempt < max_attempts - 1:
+                        logger.warning(
+                            "Smoke-test webhook '%s' chưa sẵn sàng (404), thử lại (%d/%d)...",
+                            wf_file,
+                            attempt + 1,
+                            max_attempts,
+                        )
+                        await asyncio.sleep(1.0)
+                        continue
+                    break
+
+            if last_exc is not None:
+                diag_text = ""
+                if hasattr(self.n8n_adapter, "get_latest_failed_execution"):
+                    try:
+                        diag = await self.n8n_adapter.get_latest_failed_execution(wid)
+                        if isinstance(diag, dict) and (
+                            diag.get("node") or diag.get("message")
+                        ):
+                            diag_text = (
+                                f" (node='{diag.get('node')}', "
+                                f"lỗi='{diag.get('message')}')"
+                            )
+                    except Exception:  # noqa: BLE001
+                        pass
+                raise PluginInstallError(
+                    f"Smoke-test workflow '{wf_file}' thất bại: {last_exc}{diag_text}"
+                ) from last_exc
 
     async def _step_3_metabase(
         self,
@@ -1198,9 +1350,15 @@ class PluginInstallUseCase:
         manifest: PluginManifest,
         collected: list[str] | None = None,
     ) -> list[str]:
-        """Import dashboards vào Metabase."""
-        dashboard_ids = []
-        tenant_schema = f"tenant_{str(context.tenant_id).replace('-', '_')}"
+        """Import dashboards vào Metabase (hỗ trợ cả fallback auto-dashboard từ ui_schema.json)."""
+        from app.core.use_cases.metabase_dashboard_builder import (
+            build_default_metabase_dashboard,
+            import_dashboard_with_tenant,
+        )
+
+        dashboard_ids: list[str] = []
+        tenant_id_str = str(context.tenant_id)
+        tenant_schema = f"tenant_{tenant_id_str.replace('-', '_')}"
         plugin_root = self._resolve_plugin_root(plugin_code_name)
         for db in manifest.dashboards:
             db_rel = db.file or ""
@@ -1221,15 +1379,51 @@ class PluginInstallUseCase:
                         content_str = f.read()
                         content_str = content_str.replace(
                             "{{TENANT_SCHEMA}}", tenant_schema
-                        ).replace("{{TENANT_ID}}", str(context.tenant_id))
+                        ).replace("{{TENANT_ID}}", tenant_id_str)
                         db_json = json.loads(content_str)
                     except Exception:
                         with open(db_path, encoding="utf-8-sig") as f2:
                             db_json = json.load(f2)
-                did = await self.metabase_adapter.import_dashboard(db_json)
-                dashboard_ids.append(did)
-                if collected is not None:
-                    collected.append(str(did))
+                did = await import_dashboard_with_tenant(
+                    self.metabase_adapter, db_json, tenant_id=tenant_id_str
+                )
+                if did:
+                    dashboard_ids.append(did)
+                    if collected is not None:
+                        collected.append(did)
+                else:
+                    logger.warning(
+                        "Bỏ qua lưu dashboard ID không hợp lệ cho %s (%s)",
+                        plugin_code_name,
+                        db_rel,
+                    )
+
+        if not manifest.dashboards and plugin_root.exists():
+            ui_file = plugin_root / "ui_schema.json"
+            if ui_file.is_file():
+                try:
+                    ui_data = json.loads(ui_file.read_text(encoding="utf-8-sig"))
+                    auto_json = build_default_metabase_dashboard(
+                        plugin_code=plugin_code_name,
+                        display_name=getattr(
+                            manifest, "display_name", plugin_code_name
+                        ),
+                        tenant_schema=tenant_schema,
+                        tabs=ui_data.get("tabs"),
+                    )
+                    did = await import_dashboard_with_tenant(
+                        self.metabase_adapter, auto_json, tenant_id=tenant_id_str
+                    )
+                    if did:
+                        dashboard_ids.append(did)
+                        if collected is not None:
+                            collected.append(did)
+                except Exception as exc:
+                    logger.warning(
+                        "Không thể tự động tạo dashboard BI từ ui_schema cho %s: %s",
+                        plugin_code_name,
+                        exc,
+                    )
         return dashboard_ids
 
     async def _step_5_keycloak(
@@ -1456,10 +1650,16 @@ class PluginInstallUseCase:
         manifest: PluginManifest,
         created_assets: dict[str, list[str]],
     ) -> None:
-        """Thực hiện compensating transactions."""
+        """Thực hiện compensating transactions (kể cả asset tạo dở trước khi fail)."""
         logger.info("Bắt đầu rollback cài đặt plugin %s...", plugin_code_name)
 
-        for step in reversed(completed_steps):
+        rollback_steps = list(completed_steps)
+        if created_assets.get("metabase") and "metabase" not in rollback_steps:
+            rollback_steps.append("metabase")
+        if created_assets.get("n8n") and "n8n" not in rollback_steps:
+            rollback_steps.append("n8n")
+
+        for step in reversed(rollback_steps):
             try:
                 if step == "events":
                     pass

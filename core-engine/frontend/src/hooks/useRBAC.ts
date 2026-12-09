@@ -6,16 +6,28 @@ import { useAuthStore } from '@/store/authStore';
 import api from '@/lib/api';
 import { logger } from '@/lib/logger';
 
-const ADMIN_ROLES = new Set([
+const SUPERADMIN_ROLE_LIST = [
+  'superadmin',
+  'super_admin',
+  'general_manager',
+  'director',
+  'principal',
+  'giam_doc',
+  'ban_giam_doc',
+  'ceo',
+] as const;
+
+const SUPERADMIN_ROLES = new Set<string>(SUPERADMIN_ROLE_LIST);
+
+const ADMIN_ROLES = new Set<string>([
   'admin',
   'tenant_admin',
   'system_admin',
-  'Admin',
-  'Tenant_Admin',
-  'System_Admin',
-  'TENANT_ADMIN',
-  'SYSTEM_ADMIN',
+  ...SUPERADMIN_ROLE_LIST,
 ]);
+
+const normalizeRole = (role: string): string =>
+  String(role || '').trim().toLowerCase().replace(/-/g, '_');
 
 export interface PluginAccessTarget {
   code_name?: string;
@@ -55,10 +67,8 @@ export const useRBAC = () => {
       return;
     }
 
-    // Nếu người dùng có role admin/tenant_admin/system_admin thì luôn có toàn quyền
-    const hasAdminRole = user.roles.some((r) =>
-      ADMIN_ROLES.has(r) || ADMIN_ROLES.has(r.toLowerCase())
-    );
+    // Nếu người dùng có role admin/tenant_admin/system_admin/Ban Giám đốc thì luôn có toàn quyền
+    const hasAdminRole = user.roles.some((r) => ADMIN_ROLES.has(normalizeRole(r)));
     if (hasAdminRole) {
       setPermissions(['*']); // Wildcard permission cho Admin
       setIsLoading(false);
@@ -178,8 +188,12 @@ export const useRBAC = () => {
     [permissions]
   );
 
+  const isSuperAdmin = Boolean(
+    user?.roles?.some((r) => SUPERADMIN_ROLES.has(normalizeRole(r)))
+  );
+
   const isAdmin = Boolean(
-    user?.roles?.some((r) => ADMIN_ROLES.has(r) || ADMIN_ROLES.has(r.toLowerCase())) ||
+    user?.roles?.some((r) => ADMIN_ROLES.has(normalizeRole(r))) ||
       permissions.includes('*') ||
       permissions.includes('*:*') ||
       permissions.includes('*.*')
@@ -213,14 +227,20 @@ export const useRBAC = () => {
     [isAdmin, hasPermission, canAccessPlugin]
   );
 
+  const canUsePluginStudio = Boolean(isAdmin || hasPermission('plugins.studio'));
+  const canDeleteStudioPlugin = isSuperAdmin;
+
   return {
     roles: user?.roles || [],
     permissions,
     isAdmin,
+    isSuperAdmin,
     hasRole,
     hasPermission,
     canAccessPlugin,
     canManagePlugin,
+    canUsePluginStudio,
+    canDeleteStudioPlugin,
     isLoading,
   };
 };

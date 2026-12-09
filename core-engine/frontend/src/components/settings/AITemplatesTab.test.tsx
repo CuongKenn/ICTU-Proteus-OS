@@ -56,6 +56,7 @@ describe("AITemplatesTab", () => {
 
     render(<AITemplatesTab />);
 
+    expect(api.get).toHaveBeenCalledWith("/v1/ai/templates");
     expect(await screen.findByText("Trợ lý CSKH & Support")).toBeTruthy();
     expect(screen.getByText("Trợ lý Pháp chế")).toBeTruthy();
 
@@ -104,7 +105,7 @@ describe("AITemplatesTab", () => {
 
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith(
-        "/ai/templates",
+        "/v1/ai/templates",
         expect.objectContaining({
           slug: "ban-hang",
           name: "Trợ lý Bán hàng",
@@ -116,7 +117,7 @@ describe("AITemplatesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Xóa Trợ lý Bán hàng" }));
     await waitFor(() => {
       expect(api.delete).toHaveBeenCalledWith(
-        "/ai/templates/33333333-3333-3333-3333-333333333333"
+        "/v1/ai/templates/33333333-3333-3333-3333-333333333333"
       );
     });
   });

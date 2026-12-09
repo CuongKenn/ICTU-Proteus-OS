@@ -42,9 +42,10 @@ async def test_metabase_adapter_import_dashboard_failure(adapter):
 @pytest.mark.asyncio
 async def test_metabase_adapter_delete_dashboard_success(adapter):
     with patch("httpx.AsyncClient.request", new_callable=AsyncMock) as mock_req:
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_req.return_value = mock_response
+        get_resp = MagicMock(status_code=200)
+        get_resp.json.return_value = {"id": 123, "dashcards": []}
+        del_resp = MagicMock(status_code=200)
+        mock_req.side_effect = [get_resp, del_resp]
 
         result = await adapter.delete_dashboard("123")
         assert result is None

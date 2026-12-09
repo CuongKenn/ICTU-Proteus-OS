@@ -328,17 +328,68 @@ async def mattermost_interactive_callback(
                     "APPROVE_AI_COMMAND",
                     outcome,
                 )
+            backend_url = (
+                settings.MATTERMOST_WEBHOOK_SECRET
+                and settings.BACKEND_URL.rstrip("/")
+                or settings.BACKEND_URL.rstrip("/")
+            )
+            webhook_url = f"{backend_url}/api/v1/webhooks/mattermost/callback"
+            round2_ctx: dict[str, str] = {"action_id": str(action_id)}
+            if settings.MATTERMOST_WEBHOOK_SECRET:
+                _ts2 = str(int(time.time()))
+                _sig2 = hmac.new(
+                    settings.MATTERMOST_WEBHOOK_SECRET.encode("utf-8"),
+                    f"{action_id}.{_ts2}".encode("utf-8"),
+                    hashlib.sha256,
+                ).hexdigest()
+                round2_ctx["_sig"] = _sig2
+                round2_ctx["_ts"] = _ts2
+            round1_msg = (
+                f"⏳ Lệnh đã được duyệt lượt 1 bởi <@{user_id}>, "
+                "đang chờ người duyệt thứ 2 xác nhận (lượt 2)."
+            )
             return {
                 "ephemeral_text": (
                     f"✅ Bạn đã duyệt lượt 1 cho {action_id}. "
                     "Lệnh critical cần thêm 1 người duyệt khác."
                 ),
                 "update": {
-                    "message": (
-                        f"⏳ Lệnh đã được duyệt lượt 1 bởi <@{user_id}>, "
-                        "đang chờ lượt duyệt thứ 2."
-                    ),
-                    "props": {},
+                    "message": round1_msg,
+                    "props": {
+                        "attachments": [
+                            {
+                                "pretext": "Yêu cầu phê duyệt lượt 2 (Critical Dual-Approval):",
+                                "text": round1_msg,
+                                "actions": [
+                                    {
+                                        "id": "approveButton",
+                                        "type": "button",
+                                        "name": "Phê duyệt (Lượt 2)",
+                                        "integration": {
+                                            "url": webhook_url,
+                                            "context": {
+                                                **round2_ctx,
+                                                "action": "approve",
+                                            },
+                                        },
+                                    },
+                                    {
+                                        "id": "rejectButton",
+                                        "type": "button",
+                                        "name": "Từ chối",
+                                        "style": "danger",
+                                        "integration": {
+                                            "url": webhook_url,
+                                            "context": {
+                                                **round2_ctx,
+                                                "action": "reject",
+                                            },
+                                        },
+                                    },
+                                ],
+                            }
+                        ]
+                    },
                 },
             }
         if outcome == "approved" and cmd:

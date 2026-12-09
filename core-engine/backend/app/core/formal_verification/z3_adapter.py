@@ -50,6 +50,8 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "quantity",
             "qty",
             "count",
+            "so_luong",
+            "so_luong_muon",
         ),
         (
             "available_qty",
@@ -62,6 +64,11 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "max_quantity",
             "remaining_quota",
             "quota_limit",
+            "so_luong_ton",
+            "ton_kho",
+            "han_muc",
+            "available_slots",
+            "max_enrollments",
         ),
     ),
     (
@@ -85,6 +92,8 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "max_seats",
             "seats",
             "available_seats",
+            "available_slots",
+            "max_enrollments",
         ),
     ),
     (
@@ -98,6 +107,8 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "total_cost",
             "contract_value",
             "spend_amount",
+            "gia_tri",
+            "gia_tri_hop_dong",
         ),
         (
             "remaining_budget",
@@ -105,6 +116,9 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "budget_limit",
             "max_budget",
             "credit_limit",
+            "budget_remaining",
+            "ngan_sach_con_lai",
+            "han_muc_ngan_sach",
         ),
     ),
 )
@@ -118,6 +132,8 @@ _POSITIVE_NUMERIC_KEYS: tuple[str, ...] = (
     "seats_requested",
     "quantity",
     "qty",
+    "so_luong",
+    "so_luong_muon",
     "duration_days",
     "days",
     "hours",
@@ -140,6 +156,11 @@ _NON_NEGATIVE_NUMERIC_KEYS: tuple[str, ...] = (
     "budget",
     "allocated_amount",
     "spent_amount",
+    "contract_value",
+    "gia_tri",
+    "gia_tri_hop_dong",
+    "ngan_sach_con_lai",
+    "budget_remaining",
     "value",
     "estimated_value",
     "salary",
@@ -148,11 +169,16 @@ _NON_NEGATIVE_NUMERIC_KEYS: tuple[str, ...] = (
     "stock",
     "stock_qty",
     "available_qty",
+    "so_luong_ton",
+    "ton_kho",
+    "han_muc",
     "copies",
     "capacity",
     "max_capacity",
     "seats",
     "available_seats",
+    "available_slots",
+    "max_enrollments",
     "annual_leave_balance",
     "remaining_days",
     "remaining_budget",
@@ -167,6 +193,13 @@ _DATE_ORDER_PAIRS: tuple[tuple[str, str], ...] = (
     ("issue_date", "due_date"),
     ("borrow_date", "due_date"),
     ("check_in_date", "check_out_date"),
+    ("effective_date", "expiry_date"),
+    ("effective_date", "end_date"),
+    ("valid_from", "valid_to"),
+    ("signed_date", "expiry_date"),
+    ("planned_start_date", "planned_end_date"),
+    ("ngay_bat_dau", "ngay_ket_thuc"),
+    ("ngay_hieu_luc", "ngay_het_han"),
 )
 
 
@@ -521,7 +554,12 @@ class Z3FormalVerifier:
             amount_key = next(
                 (
                     k
-                    for k in ("amount", "total_amount", "estimated_amount")
+                    for k in (
+                        "amount",
+                        "total_amount",
+                        "estimated_amount",
+                        "estimated_cost",
+                    )
                     if params.get(k) is not None
                 ),
                 None,
@@ -643,13 +681,19 @@ class Z3FormalVerifier:
                 )
 
         # 6. Bất biến Phổ quát cho MỌI Plugin (Official & AI Studio hiện có / mới sinh)
+        # Flatten `updates` dict (vd: <prefix>.wf_record_update) để không lách kiểm tra Z3
+        raw_updates = params.get("updates")
+        check_params = (
+            {**params, **raw_updates} if isinstance(raw_updates, dict) else params
+        )
+
         # 6a. Ràng buộc ngưỡng tối đa: 0 < requested <= available (tồn kho, sức chứa, ngân sách, phép)
         for group_name, req_candidates, cap_candidates in _CAP_GROUPS:
             req_key = next(
-                (k for k in req_candidates if params.get(k) is not None), None
+                (k for k in req_candidates if check_params.get(k) is not None), None
             )
             cap_key = next(
-                (k for k in cap_candidates if params.get(k) is not None), None
+                (k for k in cap_candidates if check_params.get(k) is not None), None
             )
             if (
                 req_key is not None
@@ -657,8 +701,8 @@ class Z3FormalVerifier:
                 and req_key != cap_key
                 and (req_key, cap_key) not in checked_pairs
             ):
-                req_raw = params[req_key]
-                cap_raw = params[cap_key]
+                req_raw = check_params[req_key]
+                cap_raw = check_params[cap_key]
                 req_val = self._to_float(req_key, req_raw)
                 cap_val = self._to_float(cap_key, cap_raw)
                 req_disp = self._display_num(req_raw, req_val)
@@ -683,9 +727,9 @@ class Z3FormalVerifier:
 
         # 6b. Tham số số học dương (> 0) cho số lượng / thời lượng yêu cầu
         for pos_key in _POSITIVE_NUMERIC_KEYS:
-            if pos_key in asserted_fields or params.get(pos_key) is None:
+            if pos_key in asserted_fields or check_params.get(pos_key) is None:
                 continue
-            pos_raw = params[pos_key]
+            pos_raw = check_params[pos_key]
             pos_val = self._to_float(pos_key, pos_raw)
             pos_disp = self._display_num(pos_raw, pos_val)
             pos_var = Real(f"u_pos_{pos_key}")
@@ -700,9 +744,9 @@ class Z3FormalVerifier:
 
         # 6c. Tham số số học không âm (>= 0) cho tiền tệ / tồn kho / hạn mức
         for nn_key in _NON_NEGATIVE_NUMERIC_KEYS:
-            if nn_key in asserted_fields or params.get(nn_key) is None:
+            if nn_key in asserted_fields or check_params.get(nn_key) is None:
                 continue
-            nn_raw = params[nn_key]
+            nn_raw = check_params[nn_key]
             nn_val = self._to_float(nn_key, nn_raw)
             nn_disp = self._display_num(nn_raw, nn_val)
             nn_var = Real(f"u_nn_{nn_key}")
@@ -716,7 +760,7 @@ class Z3FormalVerifier:
             )
 
         # 6d. Phần trăm / tiến độ hợp lệ trong [0, 100]
-        for p_key, p_raw in params.items():
+        for p_key, p_raw in check_params.items():
             if p_raw is None or p_key in asserted_fields or p_key == "tax_rate":
                 continue
             if p_key.endswith(("_pct", "_percent")) or p_key in {
@@ -736,10 +780,37 @@ class Z3FormalVerifier:
                     {p_key: p_disp},
                 )
 
-        # 6e. Thứ tự ngày hợp lệ (start_date <= end_date, borrow_date <= due_date...)
-        for s_key, e_key in _DATE_ORDER_PAIRS:
-            s_raw = params.get(s_key)
-            e_raw = params.get(e_key)
+        # 6e. Thứ tự ngày hợp lệ (start_date <= end_date, effective_date <= expiry_date...)
+        dynamic_pairs = list(_DATE_ORDER_PAIRS)
+        param_keys_str = [str(k) for k in check_params.keys()]
+        for k in param_keys_str:
+            if k.endswith("_start_date"):
+                pair_end = k[: -len("_start_date")] + "_end_date"
+                if pair_end in check_params and (k, pair_end) not in dynamic_pairs:
+                    dynamic_pairs.append((k, pair_end))
+            elif k.endswith("_from"):
+                pair_to = k[: -len("_from")] + "_to"
+                if pair_to in check_params and (k, pair_to) not in dynamic_pairs:
+                    v1 = check_params.get(k)
+                    v2 = check_params.get(pair_to)
+                    if (
+                        isinstance(v1, date | datetime)
+                        or (
+                            isinstance(v1, str)
+                            and bool(re.match(r"^\d{4}-\d{2}-\d{2}", v1.strip()))
+                        )
+                    ) and (
+                        isinstance(v2, date | datetime)
+                        or (
+                            isinstance(v2, str)
+                            and bool(re.match(r"^\d{4}-\d{2}-\d{2}", v2.strip()))
+                        )
+                    ):
+                        dynamic_pairs.append((k, pair_to))
+
+        for s_key, e_key in dynamic_pairs:
+            s_raw = check_params.get(s_key)
+            e_raw = check_params.get(e_key)
             if (
                 s_raw is not None
                 and e_raw is not None
@@ -761,12 +832,12 @@ class Z3FormalVerifier:
 
         # 6f. Thứ tự giờ cho mọi plugin (khi chưa check ở meeting.*)
         if (
-            params.get("start_time") is not None
-            and params.get("end_time") is not None
+            check_params.get("start_time") is not None
+            and check_params.get("end_time") is not None
             and ("start_time", "end_time") not in checked_pairs
         ):
-            st_raw = params["start_time"]
-            et_raw = params["end_time"]
+            st_raw = check_params["start_time"]
+            et_raw = check_params["end_time"]
             st_sec = self._parse_time_value("start_time", st_raw)
             et_sec = self._parse_time_value("end_time", et_raw)
             st_var = Real("u_start_time")
@@ -783,12 +854,12 @@ class Z3FormalVerifier:
 
         # 6g. Điều chuyển khác vị trí cho mọi plugin
         if (
-            params.get("from_location") is not None
-            and params.get("to_location") is not None
+            check_params.get("from_location") is not None
+            and check_params.get("to_location") is not None
             and ("from_location", "to_location") not in checked_pairs
         ):
-            fl_val = params["from_location"]
-            tl_val = params["to_location"]
+            fl_val = check_params["from_location"]
+            tl_val = check_params["to_location"]
             if isinstance(fl_val, dict | list) or isinstance(tl_val, dict | list):
                 raise DSLInvalidParametersError(
                     "Tham số 'from_location'/'to_location' phải là chuỗi."
@@ -831,6 +902,11 @@ class Z3FormalVerifier:
                     break
         else:
             violated_constraint = "Z3 Solver returned unknown state"
+
+        if isinstance(counter_example, dict):
+            from app.core.use_cases.universal_read_bridge import sanitize_record
+
+            counter_example = sanitize_record(counter_example)
 
         proof = {
             "status": "UNSAT",

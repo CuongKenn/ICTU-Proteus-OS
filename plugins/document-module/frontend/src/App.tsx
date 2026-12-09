@@ -52,7 +52,7 @@ export function DocumentModuleApp(props: { subPath: string; navigate: (sub: stri
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'incoming' && <IncomingPage />}
       {route === 'outgoing' && <OutgoingPage />}
       {route === 'approvals' && <ApprovalsPage />}

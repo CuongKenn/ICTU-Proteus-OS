@@ -13,10 +13,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.adapters.external.n8n_adapter import N8nAdapterError
 from app.adapters.repositories.base import AbstractAuditLogRepository
 from app.adapters.repositories.notification_repo import (
+    APPROVAL_CATEGORIES,
+    BELL_EXCLUDED_CATEGORIES,
     SQLAlchemyNotificationRepository,
     is_notification_visible_to_user,
 )
@@ -246,10 +249,27 @@ async def mark_notification_read(
     summary="Đánh dấu toàn bộ thông báo của người dùng đã đọc",
 )
 async def mark_all_notifications_read(
+    exclude_approvals: bool = Query(default=False),
+    bell_only: bool = Query(default=False),
     ctx: TenantContext = Depends(get_current_tenant_context),
     repo: SQLAlchemyNotificationRepository = Depends(get_notification_repo_write),
 ) -> dict[str, Any]:
-    count = await repo.mark_all_read(ctx.tenant_id, ctx.user_id, ctx.roles)
+    if bell_only:
+        count = await repo.mark_all_read(
+            ctx.tenant_id,
+            ctx.user_id,
+            ctx.roles,
+            exclude_categories=BELL_EXCLUDED_CATEGORIES,
+        )
+    elif exclude_approvals:
+        count = await repo.mark_all_read(
+            ctx.tenant_id,
+            ctx.user_id,
+            ctx.roles,
+            exclude_categories=APPROVAL_CATEGORIES,
+        )
+    else:
+        count = await repo.mark_all_read(ctx.tenant_id, ctx.user_id, ctx.roles)
     await repo.commit()
     return {"marked_count": count}
 
@@ -315,7 +335,12 @@ async def act_on_notification(
                 approver_email=ctx.email,
                 reject_reason=body.reason,
             )
-        except (N8nAdapterError, ValueError) as exc:
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Không thể thực thi yêu cầu phê duyệt: {exc}",
+            ) from exc
+        except (N8nAdapterError, RuntimeError, SQLAlchemyError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"Phê duyệt đã ghi nhận nhưng thực thi workflow thất bại: {exc}",
@@ -345,7 +370,35 @@ async def act_on_notification(
                             expired_mark = True
                     except ValueError:
                         pass
-                if expired_mark:
+                if not expired_mark:
+                    try:
+                        cmd_row = (
+                            await ai_command_use_case.ai_command_repo.get_command_by_id(
+                                cmd_id
+                            )
+                        )
+                    except Exception:
+                        cmd_row = None
+                    cmd_status = str((cmd_row or {}).get("status") or "").upper()
+                    status_map = {
+                        "COMPLETED": "APPROVED",
+                        "APPROVED": "APPROVED",
+                        "REJECTED": "REJECTED",
+                        "TIMEOUT": "EXPIRED",
+                        "FAILED": "FAILED",
+                    }
+                    if cmd_status in status_map:
+                        synced_upd = await repo.update_action_status(
+                            ctx.tenant_id,
+                            notification_id,
+                            status_map[cmd_status],
+                            ctx.user_id,
+                        )
+                        await repo.commit()
+                        await _publish_notification_best_effort(
+                            request, ctx.tenant_id, synced_upd
+                        )
+                elif expired_mark:
                     exp_upd = await repo.update_action_status(
                         ctx.tenant_id, notification_id, "EXPIRED", ctx.user_id
                     )

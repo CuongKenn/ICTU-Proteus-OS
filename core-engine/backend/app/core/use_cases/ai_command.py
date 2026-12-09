@@ -32,7 +32,9 @@ from app.core.domain.entities import AICommandStatus, TenantContext
 from app.core.domain.exceptions import (
     DSLInvalidParametersError as DomainDSLInvalidParametersError,
 )
+from app.core.domain.exceptions import InsufficientPermissionsError
 from app.core.domain.ports import AbstractChatOpsPort, AbstractWorkflowEnginePort
+from app.core.use_cases.action_catalog import split_plugin_action
 from app.core.use_cases.dsl_dry_run import DSLDryRunEngine
 from app.core.use_cases.dsl_validator import (
     DSLPermissionDeniedError,
@@ -41,7 +43,12 @@ from app.core.use_cases.dsl_validator import (
     DSLValidator,
 )
 from app.core.use_cases.hr_ai_bridge import execute_hr_write_action
+from app.core.use_cases.poka_yoke import (
+    enforce_transition_guard,
+    with_effective_process,
+)
 from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
+from app.core.use_cases.universal_read_bridge import sanitize_record
 from app.core.use_cases.z3_context_hydrator import hydrate_z3_parameters
 from app.infrastructure.config import settings
 
@@ -290,7 +297,15 @@ class AICommandUseCase:
         if body.action == "core.chat.reply":
             # Trả thẳng text (string, không bọc dict) để mọi UI — kể cả bản
             # cũ còn cache — đều render sạch, không dump JSON.
-            reply = ((body.parameters or {}).get("reply") or "").strip()
+            params = body.parameters or {}
+            reply = ""
+            for key in ("reply", "message", "text", "response", "answer", "content"):
+                val = params.get(key)
+                if isinstance(val, str) and val.strip():
+                    reply = val.strip()
+                    break
+            if not reply and isinstance(body.approval_message, str):
+                reply = body.approval_message.strip()
             return True, reply or "Xin chào! Tôi có thể giúp gì cho bạn?"
         if body.action == "core.plugins.list":
             plugins, total = await self.plugin_repo.list_installed(
@@ -382,6 +397,31 @@ class AICommandUseCase:
             return True, await self._query_digital_twin_context(
                 ctx=ctx, params=body.parameters or {}
             )
+
+        from app.core.use_cases.action_catalog import (
+            VIRTUAL_RECORD_READ_ACTION,
+            split_plugin_action,
+        )
+        from app.core.use_cases.universal_read_bridge import (
+            execute_universal_record_read,
+        )
+
+        split = split_plugin_action(body.action, manifest_parser=self.manifest_parser)
+        if split is not None and split[1] == VIRTUAL_RECORD_READ_ACTION:
+            db_session = (
+                self.session
+                or getattr(self.plugin_repo, "_session", None)
+                or getattr(self.ai_command_repo, "_session", None)
+            )
+            res = await execute_universal_record_read(
+                db_session,
+                self.manifest_parser,
+                self.role_repo,
+                ctx,
+                body.action,
+                body.parameters or {},
+            )
+            return True, res
 
         return False, None
 
@@ -723,7 +763,7 @@ class AICommandUseCase:
             return False
         if not isinstance(params, dict):
             return False
-        for key in ("amount", "total_amount", "estimated_amount"):
+        for key in ("amount", "total_amount", "estimated_amount", "estimated_cost"):
             raw = params.get(key)
             if raw is not None and not isinstance(raw, bool):
                 try:
@@ -822,24 +862,30 @@ class AICommandUseCase:
         return None
 
     async def _hydrate_z3_context(
-        self, body: AICommandDTO, ctx: TenantContext
+        self,
+        body: AICommandDTO,
+        ctx: TenantContext,
+        meta_out: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Nạp dữ liệu thực tế đa phân hệ (HR, Meeting, Finance, Studio) trước khi Z3 chứng minh."""
+        """Nạp dữ liệu thực tế đa phân hệ (HR, Meeting, Finance, Studio) trên bản sao để không ghi bẩn body.parameters."""
         if not isinstance(body.parameters, dict):
             return {}
+        hydrated_params = dict(body.parameters)
         db_session = self.session or getattr(self.ai_command_repo, "_session", None)
         if not isinstance(db_session, AsyncSession):
-            return {}
+            return hydrated_params
         try:
             meta = await hydrate_z3_parameters(
                 db_session,
                 ctx.tenant_id,
                 body.action,
-                body.parameters,
+                hydrated_params,
                 user_email=getattr(ctx, "email", None),
                 manifest_parser=self.manifest_parser,
             )
-            return meta if isinstance(meta, dict) else {}
+            if isinstance(meta, dict) and meta_out is not None:
+                meta_out.update(meta)
+            return hydrated_params
         except Exception as exc:
             logger.warning(
                 "Không nạp được ngữ cảnh dữ liệu cho Z3",
@@ -847,7 +893,82 @@ class AICommandUseCase:
                 error=str(exc),
                 tenant_id=str(ctx.tenant_id),
             )
-            return {}
+            if meta_out is not None:
+                meta_out["_z3_hydration_error"] = "hydration_exception"
+                meta_out["_z3_missing_context"] = True
+                meta_out["message"] = (
+                    "Không thể nạp dữ liệu thực tế từ cơ sở dữ liệu để kiểm chứng Z3."
+                )
+            return dict(body.parameters)
+
+    def _enforce_poka_yoke_guard(
+        self,
+        action: str,
+        hydrated_params: dict[str, Any],
+        hydration_meta: dict[str, Any],
+        ctx: TenantContext,
+    ) -> dict[str, Any] | None:
+        """Kiểm tra Poka-Yoke state machine & required fields từ manifest.process trước khi vào hàng đợi HITL."""
+        if self.manifest_parser is None or not (
+            hasattr(self.manifest_parser, "parse")
+            or hasattr(self.manifest_parser, "get_manifest")
+        ):
+            return None
+        split = split_plugin_action(action, manifest_parser=self.manifest_parser)
+        plugin_code = hydration_meta.get("plugin_code") or (split[0] if split else None)
+        if not plugin_code:
+            return None
+        try:
+            manifest = (
+                self.manifest_parser.parse(plugin_code)
+                if hasattr(self.manifest_parser, "parse")
+                else self.manifest_parser.get_manifest(plugin_code)
+            )
+            if manifest is None:
+                return None
+            effective_manifest = with_effective_process(
+                manifest,
+                manifest_parser=self.manifest_parser,
+                plugin_code=plugin_code,
+            )
+        except Exception as exc:
+            logger.debug("Không nạp được manifest cho Poka-Yoke", error=str(exc))
+            return None
+
+        raw_updates = (
+            hydrated_params.get("updates")
+            if isinstance(hydrated_params.get("updates"), dict)
+            else {}
+        )
+        merged_payload = {**hydrated_params, **raw_updates}
+        target_table = hydration_meta.get("target_table") or merged_payload.get("table")
+        existing_record = hydration_meta.get("existing_record")
+        try:
+            enforce_transition_guard(
+                effective_manifest,
+                table=str(target_table) if target_table else None,
+                current_record=(
+                    existing_record if isinstance(existing_record, dict) else None
+                ),
+                update_payload=merged_payload,
+                user_roles=list(getattr(ctx, "roles", []) or []),
+                action=action,
+            )
+        except (
+            DomainDSLInvalidParametersError,
+            InsufficientPermissionsError,
+        ) as py_err:
+            err_msg = str(py_err)
+            return {
+                "status": "UNSAT",
+                "verified": False,
+                "solve_time_ms": 0.0,
+                "invariants_checked": ["poka_yoke_state_machine"],
+                "violated_constraint": err_msg,
+                "counter_example": {"poka_yoke_violation": err_msg},
+                "escalated_to_critical": False,
+            }
+        return None
 
     async def _reject_z3_unsat(
         self,
@@ -855,18 +976,42 @@ class AICommandUseCase:
         ctx: TenantContext,
         now: datetime,
         z3_proof: dict[str, Any],
+        hydrated_params: dict[str, Any] | None = None,
     ) -> tuple[AICommandStatus, str, dict[str, Any]]:
-        """Xử lý thống nhất khi Z3 SMT Solver chặn lệnh do UNSAT (#873)."""
-        violated = z3_proof.get("violated_constraint") or "Model is UNSAT"
-        counter_example = z3_proof.get("counter_example") or {}
+        """Xử lý thống nhất khi Z3 SMT Solver hoặc Poka-Yoke chặn lệnh (UNSAT) (#873)."""
+        clean_proof = (
+            sanitize_record(z3_proof) if isinstance(z3_proof, dict) else z3_proof
+        )
+        violated = (
+            clean_proof.get("violated_constraint")
+            if isinstance(clean_proof, dict)
+            else None
+        ) or "Model is UNSAT"
+        counter_example = (
+            clean_proof.get("counter_example") or {}
+            if isinstance(clean_proof, dict)
+            else {}
+        )
         base_msg = (
             f"Từ chối thực hiện: Vi phạm ràng buộc toán học Z3 (UNSAT) — {violated}"
         )
         msg = base_msg
-        params = body.parameters if isinstance(body.parameters, dict) else {}
+        params = sanitize_record(
+            hydrated_params
+            if isinstance(hydrated_params, dict) and hydrated_params
+            else (body.parameters if isinstance(body.parameters, dict) else {})
+        )
 
         if isinstance(counter_example, dict):
-            if (
+            if "missing_context" in counter_example:
+                msg = (
+                    f"Từ chối thực hiện (Fail-Closed): {violated}"
+                    if not str(violated).startswith("Không")
+                    else str(violated)
+                )
+            elif "poka_yoke_violation" in counter_example:
+                msg = f"Vi phạm quy trình Poka-Yoke: {violated}"
+            elif (
                 "days" in counter_example
                 and "remaining_leave_balance" in counter_example
             ):
@@ -937,6 +1082,19 @@ class AICommandUseCase:
                     f"Vị trí nguồn và vị trí đích không được trùng nhau "
                     f"('{counter_example['from_location']}'). ({base_msg})"
                 )
+            elif (
+                any(
+                    str(inv).startswith("date_order:")
+                    for inv in (clean_proof.get("invariants_checked") or [])
+                    if isinstance(clean_proof, dict)
+                )
+                and len(counter_example) == 2
+            ):
+                vals = list(counter_example.values())
+                msg = (
+                    f"Ngày bắt đầu/hiệu lực ({vals[0]}) không được lớn hơn "
+                    f"ngày kết thúc/hết hạn ({vals[1]}). ({base_msg})"
+                )
         logger.warning(
             "AI Command blocked by Z3 Formal Verification",
             action=body.action,
@@ -947,7 +1105,7 @@ class AICommandUseCase:
             "error": msg,
             "action": body.action,
             "effect": body.effect,
-            "z3_verification": z3_proof,
+            "z3_verification": clean_proof,
         }
         await self.ai_command_repo.create_command(
             self._build_command_row(
@@ -959,7 +1117,7 @@ class AICommandUseCase:
                 dry_run_result={
                     "action": body.action,
                     "effect": body.effect,
-                    "z3_verification": z3_proof,
+                    "z3_verification": clean_proof,
                 },
             )
         )
@@ -971,7 +1129,7 @@ class AICommandUseCase:
             payload={
                 "action": body.action,
                 "error": msg,
-                "z3_verification": z3_proof,
+                "z3_verification": clean_proof,
             },
             status="failed",
         )
@@ -1051,7 +1209,15 @@ class AICommandUseCase:
         """
         Thực thi lệnh. Trả về (status, message, result).
         """
-        await self._hydrate_z3_context(body, ctx)
+        hydration_meta: dict[str, Any] = {}
+        hydrated_params = await self._hydrate_z3_context(
+            body, ctx, meta_out=hydration_meta
+        )
+        z3_dsl_payload = (
+            {**asdict(body), "parameters": hydrated_params}
+            if isinstance(body.parameters, dict) and hydrated_params
+            else asdict(body)
+        )
 
         # 1. Validate DSL theo dsl-spec.md
         dsl_validator = DSLValidator(
@@ -1064,12 +1230,16 @@ class AICommandUseCase:
         )
 
         try:
-            await dsl_validator.validate(dsl_payload=asdict(body))
+            await dsl_validator.validate(dsl_payload=z3_dsl_payload)
         except DSLValidationError as e:
             z3_err_proof = getattr(e, "z3_proof", None)
             if isinstance(z3_err_proof, dict) and z3_err_proof.get("verified") is False:
                 return await self._reject_z3_unsat(
-                    body, ctx, datetime.now(UTC), z3_err_proof
+                    body,
+                    ctx,
+                    datetime.now(UTC),
+                    z3_err_proof,
+                    hydrated_params=hydrated_params,
                 )
 
             # Lưu lỗi vào log và trả về user-friendly message
@@ -1114,10 +1284,43 @@ class AICommandUseCase:
             effective_effect = "read"
         body.effect = effective_effect
 
+        # 2a. Fail-Closed Context Hydration & Poka-Yoke State Machine Guard (#1005)
+        if effective_effect in ("write", "critical"):
+            if hydration_meta.get("_z3_hydration_error"):
+                err_code = str(hydration_meta["_z3_hydration_error"])
+                err_msg = str(hydration_meta.get("message") or err_code)
+                return await self._reject_z3_unsat(
+                    body,
+                    ctx,
+                    now,
+                    {
+                        "status": "UNSAT",
+                        "verified": False,
+                        "solve_time_ms": 0.0,
+                        "invariants_checked": ["fail_closed_context_hydration"],
+                        "violated_constraint": err_msg,
+                        "counter_example": {"missing_context": err_code},
+                        "escalated_to_critical": False,
+                    },
+                    hydrated_params=hydrated_params,
+                )
+
+            poka_yoke_unsat = self._enforce_poka_yoke_guard(
+                body.action, hydrated_params, hydration_meta, ctx
+            )
+            if poka_yoke_unsat is not None:
+                return await self._reject_z3_unsat(
+                    body,
+                    ctx,
+                    now,
+                    poka_yoke_unsat,
+                    hydrated_params=hydrated_params,
+                )
+
         # 2b. Z3 SMT Poka-yoke verification & budget dual-approval escalation (#873)
         try:
             z3_proof = await self._verify_z3(
-                {**asdict(body), "effect": effective_effect},
+                {**z3_dsl_payload, "effect": effective_effect},
                 str(ctx.tenant_id),
             )
         except DomainDSLInvalidParametersError as e:
@@ -1145,7 +1348,9 @@ class AICommandUseCase:
             )
 
         if isinstance(z3_proof, dict) and z3_proof.get("verified") is False:
-            return await self._reject_z3_unsat(body, ctx, now, z3_proof)
+            return await self._reject_z3_unsat(
+                body, ctx, now, z3_proof, hydrated_params=hydrated_params
+            )
 
         if (
             isinstance(z3_proof, dict)
@@ -1157,8 +1362,12 @@ class AICommandUseCase:
             body.effect = "critical"
 
         if effective_effect == "read":
-            # Lệnh Read → core actions chạy local, còn lại qua n8n webhook.
+            # Lệnh Read → core actions & wf_record_read chạy local, còn lại qua n8n webhook.
             try:
+                from app.core.use_cases.universal_read_bridge import (
+                    sanitize_read_response,
+                )
+
                 handled, local_result = await self._execute_local_read(body, ctx)
                 if handled:
                     response = local_result
@@ -1166,7 +1375,13 @@ class AICommandUseCase:
                     webhook_url = self._resolve_action_url(
                         body.action, tenant_id=ctx.tenant_id
                     )
-                    params = body.parameters or {}
+                    # Không truyền raw_input tiếng Việt sang workflow n8n để tránh lọc thô sai/rỗng;
+                    # raw_input vẫn được giữ nguyên trong body.parameters cho DB & Audit Log.
+                    params = {
+                        k: v
+                        for k, v in (body.parameters or {}).items()
+                        if k != "raw_input"
+                    }
                     plugin_code = (
                         body.action.split(".")[0] if "." in body.action else ""
                     )
@@ -1182,6 +1397,8 @@ class AICommandUseCase:
                         webhook_url=webhook_url,
                         payload=envelope,
                     )
+
+                response = sanitize_read_response(response)
 
                 # Lưu DB ngay (schema mới: parameters/dry_run JSONB)
                 await self.ai_command_repo.create_command(
@@ -1209,12 +1426,14 @@ class AICommandUseCase:
                     payload={"action": body.action, "effect": body.effect},
                     status="success",
                 )
-                # Hỗ trợ hiển thị Markdown đẹp trên giao diện nếu Plugin trả về
-                result_data = (
-                    response.get("markdown")
-                    if isinstance(response, dict) and "markdown" in response
-                    else response
-                )
+                # Giữ nguyên dict nếu có mảng `data` để ai_chat lọc/thống kê ngữ nghĩa;
+                # chỉ rút gọn markdown khi không có `data`.
+                if isinstance(response, dict) and "data" in response:
+                    result_data = response
+                elif isinstance(response, dict) and "markdown" in response:
+                    result_data = response.get("markdown")
+                else:
+                    result_data = response
                 return (
                     AICommandStatus.COMPLETED,
                     "Lệnh đọc dữ liệu đã thực thi thành công.",
@@ -1250,6 +1469,61 @@ class AICommandUseCase:
                 )
                 return AICommandStatus.FAILED, f"Lỗi khi thực thi: {e}", None
 
+        # 2c. Pre-HITL Required Fields Gate (áp dụng chung cho mọi plugin thêm mới, hỗ trợ "bổ sung sau")
+        deferred_fields: list[tuple[str, str]] = []
+        if effective_effect in ("write", "critical"):
+            from app.core.use_cases.create_field_validator import (
+                validate_create_required_fields,
+            )
+
+            db_sess = self.session or getattr(self.ai_command_repo, "_session", None)
+            field_check = await validate_create_required_fields(
+                action=body.action,
+                params=body.parameters,
+                manifest_parser=self.manifest_parser,
+                session=db_sess if isinstance(db_sess, AsyncSession) else None,
+                tenant_id=ctx.tenant_id,
+            )
+            if not field_check.valid:
+                err_msg = (
+                    field_check.message
+                    or "Thiếu thông tin bắt buộc trước khi gửi duyệt."
+                )
+                exec_res = {
+                    "error": err_msg,
+                    "action": body.action,
+                    "missing_fields": [k for k, _ in field_check.missing_fields],
+                }
+                await self.ai_command_repo.create_command(
+                    self._build_command_row(
+                        body,
+                        ctx,
+                        AICommandStatus.FAILED.value,
+                        now=now,
+                        execution_result=exec_res,
+                    )
+                )
+                await self.ai_command_repo.commit()
+                await self._audit(
+                    ctx.tenant_id,
+                    "HUMAN",
+                    "ai.command.rejected",
+                    body.command_id,
+                    payload={
+                        "action": body.action,
+                        "reason": "missing_required_fields",
+                        "missing_fields": [k for k, _ in field_check.missing_fields],
+                    },
+                    status="failed",
+                )
+                return AICommandStatus.FAILED, err_msg, exec_res
+
+            deferred_fields = list(field_check.deferred_fields)
+            if deferred_fields:
+                updated_params = dict(body.parameters or {})
+                updated_params["_deferred_fields"] = [k for k, _ in deferred_fields]
+                body.parameters = updated_params
+
         # Write or Critical → Cần phê duyệt (Human-in-the-loop)
         deadline_minutes = 30 if body.effect == "write" else 15
         approval_deadline = now + timedelta(minutes=deadline_minutes)
@@ -1272,6 +1546,10 @@ class AICommandUseCase:
 
         dry_run_res["action"] = body.action
         dry_run_res["effect"] = body.effect
+        if deferred_fields:
+            dry_run_res["deferred_fields"] = [
+                {"key": k, "label": lbl} for k, lbl in deferred_fields
+            ]
         if isinstance(z3_proof, dict):
             dry_run_res["z3_verification"] = z3_proof
 
@@ -1321,6 +1599,9 @@ class AICommandUseCase:
                     or raw_preview
                     or f"Yêu cầu phê duyệt lệnh {body.action}"
                 )
+                if deferred_fields:
+                    deferred_labels = ", ".join(lbl for _, lbl in deferred_fields)
+                    summary_text = f"{summary_text} (⚠️ Bổ sung sau: {deferred_labels})"
                 issuer_name = (
                     getattr(ctx, "full_name", None)
                     or getattr(ctx, "email", None)
@@ -1531,10 +1812,25 @@ class AICommandUseCase:
                 db_plugin_code = resolve_plugin_code(
                     parts[0], manifest_parser=self.manifest_parser
                 )
-                if not filter_plugin_permissions(
+                matched_perms = filter_plugin_permissions(
                     perms, db_plugin_code, action_prefix=parts[0]
-                ):
+                )
+                if not matched_perms:
                     return False, f"thiếu quyền '{parts[0]}:*'"
+                has_write_or_approve = any(
+                    not (
+                        p.endswith(":read")
+                        or p.endswith(".read")
+                        or p.endswith(":view")
+                        or p.endswith(".view")
+                    )
+                    for p in matched_perms
+                )
+                if not has_write_or_approve:
+                    return (
+                        False,
+                        f"chỉ có quyền xem, không có quyền phê duyệt lệnh ghi trên '{parts[0]}'",
+                    )
             elif len(parts) >= 3:
                 db_plugin_code = resolve_plugin_code(
                     parts[0], manifest_parser=self.manifest_parser
@@ -1668,6 +1964,11 @@ class AICommandUseCase:
             if key_str in {"raw_input", "password", "token", "secret", "api_key"}:
                 continue
             if v is None or v == "":
+                continue
+            if key_str == "_deferred_fields" and isinstance(v, list):
+                cleaned = [str(x)[:100] for x in v[:12] if x]
+                if cleaned:
+                    out[key_str] = cleaned
                 continue
             if isinstance(v, (str, int, float, bool)):
                 out[key_str] = v[:300] if isinstance(v, str) else v
@@ -1926,6 +2227,92 @@ class AICommandUseCase:
             maybe_coro = update_status_fn(parsed_id, status)
             if inspect.isawaitable(maybe_coro):
                 await maybe_coro
+
+    async def _mark_post_approval_failed(
+        self,
+        cmd: dict,
+        cmd_id: uuid.UUID | str,
+        tenant_id: Any,
+        approver: Any,
+        err_msg: str,
+        *,
+        result_obj: Any = None,
+    ) -> None:
+        """Roll back session bẩn sau lỗi hậu-duyệt, lưu FAILED và đồng bộ UI/Mattermost."""
+        rollback_fn = getattr(self.ai_command_repo, "rollback", None)
+        if callable(rollback_fn):
+            try:
+                res = rollback_fn()
+                if inspect.isawaitable(res):
+                    await res
+            except Exception:
+                pass
+        try:
+            err_payload = (
+                result_obj
+                if isinstance(result_obj, dict)
+                else {"ok": False, "error": err_msg}
+            )
+            await self._complete_approved_command(
+                cmd_id, err_payload, status=AICommandStatus.FAILED
+            )
+            actor_name = getattr(approver, "full_name", None) or getattr(
+                approver, "email", None
+            )
+            if self.notification_repo is not None:
+                try:
+                    synced = await self.notification_repo.sync_ai_command_status(
+                        tenant_id=tenant_id,
+                        command_id=str(cmd_id),
+                        action_status="FAILED",
+                        acted_by=getattr(approver, "id", None),
+                        payload_patch={
+                            "acted_by_name": str(actor_name) if actor_name else None,
+                            "error": err_msg,
+                            "result_message": err_msg,
+                        },
+                    )
+                    for item in synced:
+                        await self._publish_notification_event(tenant_id, item)
+                except Exception as sync_err:
+                    logger.warning(
+                        "Đồng bộ notification FAILED thất bại (best-effort): %s",
+                        sync_err,
+                    )
+            await self.ai_command_repo.commit()
+        except Exception as persist_err:
+            logger.error(
+                "Persist FAILED thất bại",
+                command_id=str(cmd_id),
+                error=str(persist_err),
+            )
+            if callable(rollback_fn):
+                try:
+                    res = rollback_fn()
+                    if inspect.isawaitable(res):
+                        await res
+                except Exception:
+                    pass
+        try:
+            await self._update_mattermost_approval_post(
+                cmd,
+                "❌ Thực thi thất bại",
+                actor_label=str(
+                    getattr(approver, "full_name", None)
+                    or getattr(approver, "email", None)
+                    or getattr(approver, "id", "")
+                ),
+            )
+        except Exception:
+            pass
+        await self._audit(
+            tenant_id,
+            "SYSTEM",
+            "ai.command.failed",
+            cmd_id,
+            payload={"action": cmd.get("action"), "error": err_msg},
+            status="failed",
+        )
 
     async def process_approval(
         self,
@@ -2186,15 +2573,8 @@ class AICommandUseCase:
                     command_id=str(cmd_id),
                     error=str(core_err),
                 )
-                await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-                await self.ai_command_repo.commit()
-                await self._audit(
-                    tenant_id,
-                    "SYSTEM",
-                    "ai.command.failed",
-                    cmd_id,
-                    payload={"action": cmd.get("action"), "error": str(core_err)},
-                    status="failed",
+                await self._mark_post_approval_failed(
+                    cmd, cmd_id, tenant_id, approver, str(core_err)
                 )
                 raise
             if core_handled:
@@ -2225,6 +2605,7 @@ class AICommandUseCase:
                 tenant_id,
                 approver,
                 params,
+                hitl_approved=True,
             )
         except Exception as hr_err:
             logger.error(
@@ -2232,47 +2613,12 @@ class AICommandUseCase:
                 command_id=str(cmd_id),
                 error=str(hr_err),
             )
-            await self.ai_command_repo.rollback()
-            await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-            await self.ai_command_repo.commit()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.failed",
-                cmd_id,
-                payload={"action": cmd.get("action"), "error": str(hr_err)},
-                status="failed",
+            await self._mark_post_approval_failed(
+                cmd, cmd_id, tenant_id, approver, str(hr_err)
             )
             raise
 
         if hr_handled and hr_res is not None:
-            try:
-                webhook_url = self._resolve_action_url(
-                    cmd["action"], tenant_id=cmd.get("tenant_id")
-                )
-                envelope = {
-                    **params,
-                    **hr_res,
-                    "tenant_id": str(tenant_id),
-                    "user_id": str(
-                        cmd.get("issued_by_user_id")
-                        or cmd.get("requested_by")
-                        or cmd.get("user_id")
-                        or ""
-                    ),
-                    "plugin": "hr",
-                    "action": cmd["action"],
-                    "idempotency_key": str(cmd_id),
-                }
-                await self.n8n_adapter.trigger_webhook(
-                    webhook_url=webhook_url, payload=envelope
-                )
-            except Exception as wf_err:
-                logger.warning(
-                    "Best-effort n8n trigger sau HR DB write thất bại: %s",
-                    wf_err,
-                )
-
             await self._complete_approved_command(
                 cmd_id, hr_res, status=AICommandStatus.COMPLETED
             )
@@ -2289,6 +2635,35 @@ class AICommandUseCase:
                 result=self._wrap_execution_result(hr_res),
                 status="success",
             )
+            # Bỏ qua webhook n8n trùng lặp cho leave_request / attendance_checkin (tránh ghi đè PENDING_APPROVAL hoặc chèn CHECK_IN kép)
+            hr_action = str(cmd.get("action") or "").strip().lower()
+            if hr_action not in {"hr.wf_leave_request", "hr.wf_attendance_checkin"}:
+                try:
+                    webhook_url = self._resolve_action_url(
+                        cmd["action"], tenant_id=cmd.get("tenant_id")
+                    )
+                    envelope = {
+                        **params,
+                        **hr_res,
+                        "tenant_id": str(tenant_id),
+                        "user_id": str(
+                            cmd.get("issued_by_user_id")
+                            or cmd.get("requested_by")
+                            or cmd.get("user_id")
+                            or ""
+                        ),
+                        "plugin": "hr",
+                        "action": cmd["action"],
+                        "idempotency_key": str(cmd_id),
+                    }
+                    await self.n8n_adapter.trigger_webhook(
+                        webhook_url=webhook_url, payload=envelope
+                    )
+                except Exception as wf_err:
+                    logger.warning(
+                        "Best-effort n8n trigger sau HR DB write thất bại: %s",
+                        wf_err,
+                    )
             return "approved"
 
         # Đồng bộ Studio plugin trực tiếp vào PostgreSQL tenant_<id> khi HITL duyệt,
@@ -2300,6 +2675,7 @@ class AICommandUseCase:
                 cmd.get("action", ""),
                 tenant_id,
                 params,
+                hitl_approved=True,
             )
         except Exception as studio_err:
             logger.error(
@@ -2307,30 +2683,49 @@ class AICommandUseCase:
                 command_id=str(cmd_id),
                 error=str(studio_err),
             )
-            await self.ai_command_repo.rollback()
-            await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-            await self.ai_command_repo.commit()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.failed",
-                cmd_id,
-                payload={"action": cmd.get("action"), "error": str(studio_err)},
-                status="failed",
+            await self._mark_post_approval_failed(
+                cmd, cmd_id, tenant_id, approver, str(studio_err)
             )
             raise
 
         if studio_handled and studio_res is not None:
+            if studio_res.get("ok") is False:
+                err_msg = str(
+                    studio_res.get("error")
+                    or studio_res.get("message")
+                    or "Studio write action returned ok=False"
+                )
+                await self._mark_post_approval_failed(
+                    cmd,
+                    cmd_id,
+                    tenant_id,
+                    approver,
+                    err_msg,
+                    result_obj=studio_res,
+                )
+                raise ValueError(err_msg)
+
             from app.core.use_cases.action_catalog import VIRTUAL_RECORD_UPDATE_ACTION
 
             action_str = str(cmd.get("action") or "")
-            skip_n8n = (
-                action_str.endswith(f".{VIRTUAL_RECORD_UPDATE_ACTION}")
-                or studio_res.get("ok") is False
-                or (
-                    studio_res.get("operation") == "update"
-                    and action_str.endswith("_create")
-                )
+            skip_n8n = action_str.endswith(
+                f".{VIRTUAL_RECORD_UPDATE_ACTION}"
+            ) or studio_res.get("operation") in {"create", "update"}
+            await self._complete_approved_command(
+                cmd_id, studio_res, status=AICommandStatus.COMPLETED
+            )
+            await self._sync_approved_notification_and_notify_requester(
+                cmd, cmd_id, tenant_id, approver, studio_res
+            )
+            await self.ai_command_repo.commit()
+            await self._audit(
+                tenant_id,
+                "SYSTEM",
+                "ai.command.executed",
+                cmd_id,
+                payload={"action": cmd.get("action")},
+                result=self._wrap_execution_result(studio_res),
+                status="success",
             )
             if not skip_n8n:
                 try:
@@ -2359,23 +2754,6 @@ class AICommandUseCase:
                         "Best-effort n8n trigger sau Studio DB write thất bại: %s",
                         wf_err,
                     )
-
-            await self._complete_approved_command(
-                cmd_id, studio_res, status=AICommandStatus.COMPLETED
-            )
-            await self._sync_approved_notification_and_notify_requester(
-                cmd, cmd_id, tenant_id, approver, studio_res
-            )
-            await self.ai_command_repo.commit()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.executed",
-                cmd_id,
-                payload={"action": cmd.get("action")},
-                result=self._wrap_execution_result(studio_res),
-                status="success",
-            )
             return "approved"
 
         last_err = None
@@ -2400,6 +2778,8 @@ class AICommandUseCase:
                     "plugin": plugin_code,
                     "action": cmd["action"],
                     "idempotency_key": str(cmd_id),
+                    "hitl_approved": True,
+                    "approved_by": str(getattr(approver, "id", "") or ""),
                 }
                 n8n_response = await self.n8n_adapter.trigger_webhook(
                     webhook_url=webhook_url, payload=envelope
@@ -2422,24 +2802,8 @@ class AICommandUseCase:
                 command_id=str(cmd_id),
                 error=str(e),
             )
-            # Không báo approved giả: đánh FAILED để worker/retry xử lý.
-            try:
-                await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-                await self.ai_command_repo.commit()
-            except Exception as persist_err:
-                logger.error(
-                    "Persist FAILED sau lỗi n8n thất bại",
-                    command_id=str(cmd_id),
-                    error=str(persist_err),
-                )
-                await self.ai_command_repo.rollback()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.failed",
-                cmd_id,
-                payload={"action": cmd.get("action"), "error": str(e)},
-                status="failed",
+            await self._mark_post_approval_failed(
+                cmd, cmd_id, tenant_id, approver, str(e)
             )
             raise
 

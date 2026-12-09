@@ -295,12 +295,18 @@ class SQLAlchemyAICommandRepository(AbstractAICommandRepository):
 
         set_clause = ", ".join(updates)
         # Chống double-execution / approval race: chỉ chuyển khi còn PENDING
-        # và chưa hết deadline. Caller check rowcount == 0 → "invalid".
-        sql = (
-            f"UPDATE ai_commands SET {set_clause} WHERE id = :cmd_id "
-            "AND status = 'PENDING_APPROVAL' "
-            "AND (approval_deadline IS NULL OR approval_deadline > NOW())"
-        )
+        # và chưa hết deadline (ngoại trừ trường hợp chuyển trạng thái sang TIMEOUT).
+        if status == "TIMEOUT":
+            sql = (
+                f"UPDATE ai_commands SET {set_clause} WHERE id = :cmd_id "  # nosec B608
+                "AND status = 'PENDING_APPROVAL'"
+            )
+        else:
+            sql = (
+                f"UPDATE ai_commands SET {set_clause} WHERE id = :cmd_id "  # nosec B608
+                "AND status = 'PENDING_APPROVAL' "
+                "AND (approval_deadline IS NULL OR approval_deadline > NOW())"
+            )
 
         result = await self._session.execute(text(sql), params)
         return int(result.rowcount or 0)

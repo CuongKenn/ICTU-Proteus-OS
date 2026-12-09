@@ -160,13 +160,23 @@ class PluginSynthesizer:
         """
         from app.ai.studio_blueprint import (
             build_manifest_and_sql_from_ui_schema,
+            build_workflows_from_ui_schema,
             build_workflows_preview_list,
             choose_domain_blueprint,
             remap_seed_rows_for_ui_schema,
             sanitize_code_name,
             validate_and_normalize_ui_schema,
         )
+        from app.core.domain.exceptions import DSLInvalidParametersError
         from app.core.use_cases.manifest_validator import ManifestValidator
+        from app.core.use_cases.plugin_contract_verifier import (
+            assert_runtime_plugin_contracts,
+        )
+        from app.core.use_cases.plugin_install import (
+            PluginInstallError,
+            _split_seed_statements_safe,
+            _validate_seed_statement,
+        )
 
         fallback = choose_domain_blueprint(prompt)
 
@@ -190,6 +200,22 @@ class PluginSynthesizer:
                 reviewed=False,
             )
             ManifestValidator().validate_yaml_string(manifest_yaml)
+            raw_manifest = yaml.safe_load(manifest_yaml) or {}
+            statements = _split_seed_statements_safe(seed_sql)
+            if not statements:
+                raise ValueError("seed_sql rỗng sau khi tổng hợp.")
+            for stmt in statements:
+                _validate_seed_statement(stmt)
+            _, wf_files = build_workflows_from_ui_schema(
+                code_name, display_name, ui_schema
+            )
+            assert_runtime_plugin_contracts(
+                code_name=code_name,
+                raw_manifest=raw_manifest,
+                seed_sql=seed_sql,
+                ui_schema=ui_schema,
+                workflow_files=wf_files,
+            )
             workflows_preview = build_workflows_preview_list(
                 code_name, display_name, ui_schema
             )
@@ -274,65 +300,99 @@ class PluginSynthesizer:
         - Không dùng các tên cột nhạy cảm hoặc từ khóa SQL (`set`, `do`, `update`, `delete`, `lo_`).
         """
 
-        try:
-            response = await self.llm.ainvoke(
-                [
-                    {"role": "system", "content": studio_system_prompt},
-                    {"role": "user", "content": prompt},
-                ]
-            )
+        messages: list[dict[str, str]] = [
+            {"role": "system", "content": studio_system_prompt},
+            {"role": "user", "content": prompt},
+        ]
+        max_attempts = 3
+        for attempt in range(max_attempts):
+            try:
+                response = await self.llm.ainvoke(messages)
+            except Exception as exc:
+                logger.warning(
+                    "LLM synthesize_blueprint transport error, fallback to preset: %s",
+                    exc,
+                )
+                break
+
             content = str(response.content or "").strip()
-            content = re.sub(r"^```(?:json)?\s*", "", content)
-            content = re.sub(r"\s*```$", "", content).strip()
-            parsed = json.loads(content)
-            if not isinstance(parsed, dict):
-                raise ValueError("LLM response is not a JSON object")
+            cleaned = re.sub(r"^```(?:json)?\s*", "", content)
+            cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+            try:
+                parsed = json.loads(cleaned)
+                if not isinstance(parsed, dict):
+                    raise ValueError("LLM response is not a JSON object")
 
-            display_name = str(
-                parsed.get("display_name") or fallback["display_name"]
-            ).strip()
-            description = str(
-                parsed.get("description") or fallback["description"]
-            ).strip()
-            code_name = sanitize_code_name(
-                str(parsed.get("code_name") or display_name),
-                fallback_title=display_name,
-            )
-            category = str(parsed.get("category") or "Operations").strip()
-            raw_ui = parsed.get("ui_schema")
-            if not isinstance(raw_ui, dict) or not raw_ui.get("tabs"):
-                raise ValueError("LLM missing ui_schema.tabs")
+                display_name = str(
+                    parsed.get("display_name") or fallback["display_name"]
+                ).strip()
+                description = str(
+                    parsed.get("description") or fallback["description"]
+                ).strip()
+                code_name = sanitize_code_name(
+                    str(parsed.get("code_name") or display_name),
+                    fallback_title=display_name,
+                )
+                category = str(parsed.get("category") or "Operations").strip()
+                raw_ui = parsed.get("ui_schema")
+                if not isinstance(raw_ui, dict) or not raw_ui.get("tabs"):
+                    raise ValueError("LLM missing ui_schema.tabs")
 
-            norm_ui = validate_and_normalize_ui_schema(
-                raw_ui,
-                code_name=code_name,
-                display_name=display_name,
-                description=description,
-            )
-            raw_seed_rows = parsed.get("seed_rows")
-            seed_rows = remap_seed_rows_for_ui_schema(raw_seed_rows, raw_ui, norm_ui)
-            return _assemble(
-                code_name=code_name,
-                display_name=display_name,
-                description=description,
-                ui_schema=norm_ui,
-                category=category,
-                seed_rows=seed_rows,
-                source_mode="backend_ai",
-            )
-        except Exception as exc:
-            logger.warning(
-                "LLM synthesize_blueprint fallback to domain preset: %s", exc
-            )
-            return _assemble(
-                code_name=fallback["code_name"],
-                display_name=fallback["display_name"],
-                description=fallback["description"],
-                ui_schema=fallback["ui_schema"],
-                category=fallback["category"],
-                seed_rows=fallback.get("seed_rows"),
-                source_mode="deterministic_fallback",
-            )
+                norm_ui = validate_and_normalize_ui_schema(
+                    raw_ui,
+                    code_name=code_name,
+                    display_name=display_name,
+                    description=description,
+                )
+                raw_seed_rows = parsed.get("seed_rows")
+                seed_rows = remap_seed_rows_for_ui_schema(
+                    raw_seed_rows, raw_ui, norm_ui
+                )
+                return _assemble(
+                    code_name=code_name,
+                    display_name=display_name,
+                    description=description,
+                    ui_schema=norm_ui,
+                    category=category,
+                    seed_rows=seed_rows,
+                    source_mode="backend_ai",
+                )
+            except (
+                json.JSONDecodeError,
+                ValueError,
+                DSLInvalidParametersError,
+                PluginInstallError,
+            ) as exc:
+                logger.warning(
+                    "LLM synthesize_blueprint attempt %d/%d failed validation: %s",
+                    attempt + 1,
+                    max_attempts,
+                    exc,
+                )
+                if attempt < max_attempts - 1:
+                    messages.append({"role": "assistant", "content": content[:2000]})
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"JSON trước đó vi phạm kiểm định: {exc}. "
+                                "Hãy sửa lỗi và trả về ĐÚNG MỘT JSON hợp lệ (không markdown)."
+                            ),
+                        }
+                    )
+
+        logger.warning(
+            "LLM synthesize_blueprint exhausted retries, fallback to domain preset"
+        )
+        return _assemble(
+            code_name=fallback["code_name"],
+            display_name=fallback["display_name"],
+            description=fallback["description"],
+            ui_schema=fallback["ui_schema"],
+            category=fallback["category"],
+            seed_rows=fallback.get("seed_rows"),
+            source_mode="deterministic_fallback",
+        )
 
     def _validate_plugin_target(self, plugin_name: str) -> Path:
         if not SAFE_PLUGIN_NAME_PATTERN.match(plugin_name):

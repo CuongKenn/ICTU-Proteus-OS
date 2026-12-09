@@ -84,7 +84,7 @@ export function useMarketplace(onInstallSuccess?: () => void): UseMarketplaceRet
       setIsLoading(true);
       setError(null);
       try {
-        const response = await api.get<{ items: PluginInfo[]; total: number }>("/v1/plugins");
+        const response = await api.get<{ items: PluginInfo[]; total: number }>("/v1/plugins?limit=100");
 
         if (!cancelled) {
           setPlugins(response.data.items || []);

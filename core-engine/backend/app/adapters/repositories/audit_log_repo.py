@@ -27,6 +27,28 @@ class SQLAlchemyAuditLogRepository(AbstractAuditLogRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def _resolve_audit_user_id(
+        self, user_id: uuid.UUID | None
+    ) -> uuid.UUID | None:
+        if user_id is None or not type(self._session).__module__.startswith(
+            "sqlalchemy"
+        ):
+            return user_id
+        try:
+            uid_val = (
+                user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(str(user_id))
+            )
+            res = await self._session.execute(
+                text(
+                    "SELECT id FROM users WHERE id = :uid OR keycloak_id = :uid LIMIT 1"
+                ),
+                {"uid": uid_val},
+            )
+            row = res.first()
+            return row[0] if row else None
+        except Exception:
+            return None
+
     async def insert_log(
         self,
         tenant_id: uuid.UUID | None,
@@ -64,22 +86,42 @@ class SQLAlchemyAuditLogRepository(AbstractAuditLogRepository):
                 :status, :ip_address, :now
             )
         """)
-        await self._session.execute(
-            sql_audit,
-            {
-                "tenant_id": tenant_id,
-                "user_id": user_id,
-                "actor_type": actor_type,
-                "action": action,
-                "resource_type": resource_type,
-                "resource_id": resource_id,
-                "payload": _to_json_str(payload),
-                "result": _to_json_str(result),
-                "status": status or "success",
-                "ip_address": ip_address,
-                "now": now,
-            },
-        )
+        if type(self._session).__module__.startswith("sqlalchemy"):
+            async with self._session.begin_nested():
+                resolved_uid = await self._resolve_audit_user_id(user_id)
+                await self._session.execute(
+                    sql_audit,
+                    {
+                        "tenant_id": tenant_id,
+                        "user_id": resolved_uid,
+                        "actor_type": actor_type,
+                        "action": action,
+                        "resource_type": resource_type,
+                        "resource_id": resource_id,
+                        "payload": _to_json_str(payload),
+                        "result": _to_json_str(result),
+                        "status": status or "success",
+                        "ip_address": ip_address,
+                        "now": now,
+                    },
+                )
+        else:
+            await self._session.execute(
+                sql_audit,
+                {
+                    "tenant_id": tenant_id,
+                    "user_id": user_id,
+                    "actor_type": actor_type,
+                    "action": action,
+                    "resource_type": resource_type,
+                    "resource_id": resource_id,
+                    "payload": _to_json_str(payload),
+                    "result": _to_json_str(result),
+                    "status": status or "success",
+                    "ip_address": ip_address,
+                    "now": now,
+                },
+            )
 
     async def query_logs(
         self,

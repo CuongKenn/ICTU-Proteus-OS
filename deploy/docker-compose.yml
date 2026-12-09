@@ -524,8 +524,8 @@ services:
       target: backend
     container_name: proteus-backend
     restart: unless-stopped
-    mem_limit: 1g
-    cpus: 1.0
+    mem_limit: ${BACKEND_MEM_LIMIT:-4g}
+    cpus: ${BACKEND_CPUS:-2.0}
     read_only: true
     cap_drop:
       - ALL
@@ -536,6 +536,10 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      FASTEMBED_CACHE_PATH: /var/cache/fastembed
+      FASTEMBED_THREADS: ${FASTEMBED_THREADS:-2}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-2}
+      ORT_NUM_THREADS: ${ORT_NUM_THREADS:-2}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-proteus}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proteus}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       KEYCLOAK_URL: http://keycloak:8080
@@ -559,6 +563,9 @@ services:
       METABASE_SECRET_KEY: ${METABASE_SECRET_KEY}
       METABASE_SITE_URL: ${PUBLIC_SCHEME:-http}://analytics.${DOMAIN}${PUBLIC_URL_SUFFIX}
       METABASE_INTERNAL_URL: http://metabase:3000
+      METABASE_API_KEY: ${METABASE_API_KEY:-}
+      METABASE_ADMIN_USERNAME: ${METABASE_ADMIN_USERNAME:-}
+      METABASE_ADMIN_PASSWORD: ${METABASE_ADMIN_PASSWORD:-}
       MATTERMOST_URL: ${MATTERMOST_URL}
       MATTERMOST_BOT_TOKEN: ${MATTERMOST_BOT_TOKEN}
       MATTERMOST_WEBHOOK_SECRET: ${MATTERMOST_WEBHOOK_SECRET}
@@ -584,6 +591,8 @@ services:
     volumes:
       - ../plugins:/plugins:ro
       - runtime-plugins-data:/runtime-plugins
+      - exports-data:/app/data/exports
+      - fastembed-cache:/var/cache/fastembed
     depends_on:
       postgres:
         condition: service_healthy
@@ -826,3 +835,5 @@ volumes:
   vllm-data:
   mongo-data:
   runtime-plugins-data:
+  exports-data:
+  fastembed-cache:

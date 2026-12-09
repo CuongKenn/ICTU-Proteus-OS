@@ -43,7 +43,7 @@ class AbstractPluginRepository(ABC):
 
     @abstractmethod
     async def list_installed(
-        self, tenant_id: uuid.UUID
+        self, tenant_id: uuid.UUID, include_inactive: bool = False
     ) -> tuple[list[PluginEntity], int]:
         """Liệt kê Plugin đã cài đặt của một Tenant."""
         ...

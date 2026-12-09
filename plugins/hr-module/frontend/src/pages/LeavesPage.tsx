@@ -63,7 +63,7 @@ export function LeavesPage() {
     load();
   }, [load]);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -71,6 +71,7 @@ export function LeavesPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -152,13 +153,13 @@ export function LeavesPage() {
 
       {showCreate && (
         <LeaveForm
-          employees={employees.map((e) => ({ id: e.id, label: `${e.employee_code} — ${e.full_name} (còn ${e.annual_leave_balance} ngày)` }))}
+          employees={employees.map((e) => ({ id: e.id, fullName: e.full_name, label: `${e.employee_code} — ${e.full_name} (còn ${e.annual_leave_balance} ngày)` }))}
           onClose={() => setShowCreate(false)}
           onSubmit={(v) =>
             mutate(async () => {
               await store!.createLeaveRequest(v);
               setShowCreate(false);
-            })
+            }, true)
           }
         />
       )}
@@ -190,7 +191,7 @@ export function LeavesPage() {
                 vals,
               );
               setReviewing(null);
-            });
+            }, true);
           }}
         />
       )}
@@ -208,22 +209,33 @@ const link: React.CSSProperties = {
 };
 
 function LeaveForm(props: {
-  employees: Array<{ id: string; label: string }>;
+  employees: Array<{ id: string; fullName: string; label: string }>;
   onClose: () => void;
-  onSubmit: (v: { employee_id: string; start_date: string; end_date: string; duration_days: number }) => Promise<void>;
+  onSubmit: (v: { employee_id: string; employee_name?: string; start_date: string; end_date: string; duration_days: number }) => Promise<void>;
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const [employee_id, setEmp] = useState(props.employees[0]?.id ?? '');
   const [start_date, setStart] = useState(today);
   const [end_date, setEnd] = useState(today);
   const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
   const days = leaveDays(start_date, end_date);
 
   const submit = async () => {
     if (saving || !employee_id || days <= 0) return;
     setSaving(true);
+    setFormErr(null);
+    const empName = props.employees.find((e) => e.id === employee_id)?.fullName;
     try {
-      await props.onSubmit({ employee_id, start_date, end_date, duration_days: days });
+      await props.onSubmit({
+        employee_id,
+        ...(empName ? { employee_name: empName } : {}),
+        start_date,
+        end_date,
+        duration_days: days,
+      });
+    } catch (e) {
+      setFormErr(errText(e));
     } finally {
       setSaving(false);
     }
@@ -232,6 +244,7 @@ function LeaveForm(props: {
   return (
     <Modal title="Tạo đơn nghỉ phép" onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.6rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Select value={employee_id} onChange={(e) => setEmp(e.target.value)}>
           {props.employees.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
         </Select>

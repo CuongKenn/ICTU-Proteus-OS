@@ -1,6 +1,7 @@
 # Copyright (c) 2026 CuongKenn & ICTU Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import inspect
 import logging
 from typing import Any
 
@@ -244,12 +245,20 @@ class RAGIngestionUseCase:
             elif collection_id:
                 target_collections = [str(collection_id).strip()]
             else:
-                target_collections = [str(tenant_id).strip()]
                 from app.adapters.external.outline_adapter import OutlineAdapter
 
-                if isinstance(self.document_source_port, OutlineAdapter) and getattr(
-                    self.document_source_port, "api_key", None
-                ):
+                is_outline = isinstance(self.document_source_port, OutlineAdapter)
+                can_fetch_para = (
+                    is_outline
+                    and bool(getattr(self.document_source_port, "api_key", None))
+                ) or (
+                    not is_outline
+                    and inspect.iscoroutinefunction(
+                        getattr(self.document_source_port, "get_para_spaces", None)
+                    )
+                )
+                outline_para_ids: list[str] = []
+                if can_fetch_para:
                     try:
                         spaces = await self.document_source_port.get_para_spaces(
                             tenant_id=str(tenant_id)
@@ -257,8 +266,8 @@ class RAGIngestionUseCase:
                         for sp in spaces or []:
                             cid = str(sp.get("collection_id") or "").strip()
                             if cid and sp.get("mode") == "outline":
-                                if cid not in target_collections:
-                                    target_collections.append(cid)
+                                if cid not in outline_para_ids:
+                                    outline_para_ids.append(cid)
                                 if sp.get("key") in VALID_PARA_SPACES:
                                     para_map[cid] = str(sp["key"])
                     except Exception as sp_err:
@@ -267,17 +276,32 @@ class RAGIngestionUseCase:
                             tenant_id,
                             sp_err,
                         )
+                target_collections = (
+                    outline_para_ids if outline_para_ids else [str(tenant_id).strip()]
+                )
 
             # 1. Fetch documents từ Outline có filter collection (#734, #883)
             documents: list[dict[str, Any]] = []
             seen_doc_ids: set[str] = set()
+            fetch_errors: list[Exception] = []
             for cid in target_collections:
                 try:
-                    batch = await self.document_source_port.list_documents(
-                        collection_id=cid
+                    try:
+                        batch = await self.document_source_port.list_documents(
+                            collection_id=cid
+                        )
+                    except TypeError:
+                        batch = await self.document_source_port.list_documents()
+                except Exception as fetch_err:
+                    if len(target_collections) <= 1:
+                        raise
+                    logger.warning(
+                        "Bỏ qua collection '%s' khi RAG ingestion vì lỗi: %s",
+                        cid,
+                        fetch_err,
                     )
-                except TypeError:
-                    batch = await self.document_source_port.list_documents()
+                    fetch_errors.append(fetch_err)
+                    continue
 
                 for d in batch or []:
                     if str(d.get("collectionId")) != str(cid):
@@ -289,6 +313,9 @@ class RAGIngestionUseCase:
                             continue
                         seen_doc_ids.add(doc_key)
                     documents.append(d)
+
+            if target_collections and len(fetch_errors) == len(target_collections):
+                raise fetch_errors[-1]
 
             total_docs = len(documents)
             all_chunks: list[str] = []

@@ -164,6 +164,9 @@ class AbstractAnalyticsPort(ABC):
     async def import_dashboard(
         self,
         dashboard_json: dict[str, Any],
+        *,
+        tenant_id: str | None = None,
+        collection_id: int | None = None,
     ) -> str:
         """Import một Metabase dashboard. Trả về dashboard ID."""
         pass

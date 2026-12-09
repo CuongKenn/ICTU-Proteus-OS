@@ -401,6 +401,17 @@ async def test_notifications_action_returns_reason_on_403_and_502_on_n8n_error()
             assert res_403.status_code == 403
             assert "không được tự duyệt" in res_403.json()["detail"]
 
+            fake_ai_uc.process_approval.side_effect = ValueError(
+                "Email 'trung@company.local' đã được sử dụng bởi nhân viên khác."
+            )
+            res_400 = await client.post(
+                f"/api/v1/notifications/{notif_id}/action",
+                json={"decision": "approve"},
+            )
+            assert res_400.status_code == 400
+            assert "Không thể thực thi yêu cầu phê duyệt" in res_400.json()["detail"]
+            assert "trung@company.local" in res_400.json()["detail"]
+
             fake_ai_uc.process_approval.side_effect = N8nAdapterError(
                 "HTTP 404 webhook not registered"
             )

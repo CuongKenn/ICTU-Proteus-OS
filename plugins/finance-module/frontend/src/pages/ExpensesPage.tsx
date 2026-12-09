@@ -67,7 +67,7 @@ export function ExpensesPage() {
     load();
   }, [load]);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -75,6 +75,7 @@ export function ExpensesPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -163,7 +164,7 @@ export function ExpensesPage() {
             mutate(async () => {
               await store!.createExpense(v);
               setShowCreate(false);
-            })
+            }, true)
           }
         />
       )}
@@ -200,7 +201,7 @@ export function ExpensesPage() {
                 payload,
               );
               setReviewing(null);
-            });
+            }, true);
           }}
         />
       )}
@@ -219,27 +220,40 @@ function CreateForm(props: {
   const [amount, setAmount] = useState('0');
   const [category, setCategory] = useState('');
   const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const submit = async () => {
+    if (saving || !requester.trim() || !reason.trim()) return;
+    setSaving(true);
+    setFormErr(null);
+    try {
+      await props.onSubmit({
+        requester_id: requester.trim(),
+        requester_name: requester.trim(),
+        amount: Number(amount) || 0,
+        category: category.trim() || 'Khác',
+        reason: reason.trim(),
+      });
+    } catch (e) {
+      setFormErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <Modal title="Đề xuất chi" onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.6rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Input placeholder="Người đề xuất (VD Nguyễn Văn An)" value={requester} onChange={(e) => setRequester(e.target.value)} />
         <Input placeholder="Số tiền (VND)" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <Input placeholder="Danh mục (VD Công tác, Thiết bị...)" value={category} onChange={(e) => setCategory(e.target.value)} />
         <Input placeholder="Lý do chi" value={reason} onChange={(e) => setReason(e.target.value)} />
         <Btn
           primary
-          disabled={!requester.trim() || !reason.trim()}
-          onClick={() =>
-            props.onSubmit({
-              requester_id: requester.trim(),
-              requester_name: requester.trim(),
-              amount: Number(amount) || 0,
-              category: category.trim() || 'Khác',
-              reason: reason.trim(),
-            })
-          }
+          disabled={!requester.trim() || !reason.trim() || saving}
+          onClick={submit}
         >
-          Gửi đề xuất
+          {saving ? 'Đang gửi...' : 'Gửi đề xuất'}
         </Btn>
       </div>
     </Modal>

@@ -1,12 +1,14 @@
 // Copyright (c) 2026 CuongKenn & ICTU Team
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// IT Helpdesk Module — Tổng quan: KPI + SLA vi phạm + tickets mới + top tri thức.
+// IT Helpdesk Module — Tổng quan: KPI + Donut trạng thái Ticket + Bar mức độ ưu tiên + bảng mới nhất.
 import React, { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, LifeBuoy, Star } from 'lucide-react';
+import { DonutStatusChart, MetricKpiCard, TrendBarAreaChart } from '@shared/charts';
 import type { ItTicket, KnowledgeArticle } from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, SimpleBadge, TableWrap, td, th } from '../components/ui';
 
-export function Dashboard() {
+export function Dashboard(props?: { onNavigate?: (sub: string) => void }) {
   const { mode, store, reason, message } = useStore();
   const [tickets, setTickets] = useState<ItTicket[]>([]);
   const [knowledge, setKnowledge] = useState<KnowledgeArticle[]>([]);
@@ -41,10 +43,31 @@ export function Dashboard() {
   const open = tickets.filter((t) => !['RESOLVED', 'CLOSED'].includes(t.status));
   const breached = open.filter((t) => t.sla_deadline && new Date(t.sla_deadline).getTime() < Date.now());
   const done = tickets.filter((t) => ['RESOLVED', 'CLOSED'].includes(t.status));
+  const donePct = tickets.length > 0 ? Math.round((done.length / tickets.length) * 100) : 0;
   const rated = tickets.filter((t) => t.feedback_rating != null);
   const avgRating = rated.length
     ? (rated.reduce((s, t) => s + (t.feedback_rating ?? 0), 0) / rated.length).toFixed(1)
     : '—';
+
+  const statusCounts = tickets.reduce<Record<string, number>>((acc, t) => {
+    acc[t.status] = (acc[t.status] ?? 0) + 1;
+    return acc;
+  }, {});
+  const ticketDonut = Object.entries(statusCounts).map(([k, v]) => ({
+    key: k,
+    label: k,
+    value: v,
+  }));
+
+  const priorityCounts = tickets.reduce<Record<string, number>>((acc, t) => {
+    const p = t.priority || 'P3';
+    acc[p] = (acc[p] ?? 0) + 1;
+    return acc;
+  }, {});
+  const priorityChart = Object.entries(priorityCounts)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([priority, count]) => ({ priority, count }));
+
   const newest = [...tickets]
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .slice(0, 5);
@@ -58,10 +81,59 @@ export function Dashboard() {
       <DataSourceBar mode={mode} reasonText={reasonText(reason)} message={message} />
       <InlineError text={error} onClose={() => setError(null)} />
       <div className="mfe-kpi-grid">
-        <StatCard label="Tickets đang mở" value={String(open.length)} sub={`Tổng ${tickets.length} yêu cầu`} />
-        <StatCard label="Vi phạm SLA" value={String(breached.length)} sub="Quá hạn chưa đóng" />
-        <StatCard label="Đã giải quyết" value={String(done.length)} sub="Đã xử lý và đóng" />
-        <StatCard label="Hài lòng trung bình" value={`${avgRating}/5`} sub={`${rated.length} lượt đánh giá`} />
+        <MetricKpiCard
+          label="Tickets đang mở"
+          value={open.length}
+          sub={`Tổng ${tickets.length} yêu cầu`}
+          tone="accent"
+          icon={<LifeBuoy size={16} />}
+          onClick={props?.onNavigate ? () => props.onNavigate!('/tickets') : undefined}
+        />
+        <MetricKpiCard
+          label="Vi phạm SLA"
+          value={breached.length}
+          sub={breached.length > 0 ? 'Quá hạn chưa đóng' : 'Đạt chuẩn SLA'}
+          tone="danger"
+          alert={breached.length > 0}
+          icon={<AlertTriangle size={16} />}
+          onClick={props?.onNavigate ? () => props.onNavigate!('/sla') : undefined}
+        />
+        <MetricKpiCard
+          label="Đã giải quyết"
+          value={done.length}
+          sub="Đã xử lý và đóng"
+          progressPct={donePct}
+          tone="success"
+          icon={<CheckCircle2 size={16} />}
+        />
+        <MetricKpiCard
+          label="Hài lòng trung bình"
+          value={`${avgRating}/5`}
+          sub={`${rated.length} lượt đánh giá · ${topKb.length} KB`}
+          tone="violet"
+          icon={<Star size={16} />}
+          onClick={props?.onNavigate ? () => props.onNavigate!('/knowledge') : undefined}
+        />
+      </div>
+
+      <div className="mfe-panel-grid" style={{ marginBottom: '1.15rem' }}>
+        <div className="mfe-panel">
+          <h4 className="mfe-panel-title">Ticket theo trạng thái</h4>
+          <DonutStatusChart
+            data={ticketDonut}
+            totalLabel="Tickets"
+            onSelectStatus={props?.onNavigate ? () => props.onNavigate!('/tickets') : undefined}
+          />
+        </div>
+
+        <div className="mfe-panel">
+          <h4 className="mfe-panel-title">Phân bổ mức độ ưu tiên</h4>
+          <TrendBarAreaChart
+            data={priorityChart}
+            xKey="priority"
+            series={[{ dataKey: 'count', label: 'Số Ticket', color: 'var(--mfe-warning)' }]}
+          />
+        </div>
       </div>
 
       <div className="mfe-panel-grid">

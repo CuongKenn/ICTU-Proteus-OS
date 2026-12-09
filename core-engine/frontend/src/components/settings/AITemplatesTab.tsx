@@ -88,7 +88,7 @@ export const AITemplatesTab: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get<AIAgentTemplateItem[]>("/ai/templates");
+      const res = await api.get<AIAgentTemplateItem[]>("/v1/ai/templates");
       const list = Array.isArray(res.data) ? res.data : [];
       setTemplates(list);
 
@@ -154,11 +154,11 @@ export const AITemplatesTab: React.FC = () => {
 
     try {
       if (editingId) {
-        const res = await api.patch<AIAgentTemplateItem>(`/ai/templates/${editingId}`, payload);
+        const res = await api.patch<AIAgentTemplateItem>(`/v1/ai/templates/${editingId}`, payload);
         setTemplates((prev) => prev.map((t) => (t.id === editingId ? res.data : t)));
         setNotice(`Đã cập nhật template "${res.data.name}".`);
       } else {
-        const res = await api.post<AIAgentTemplateItem>("/ai/templates", payload);
+        const res = await api.post<AIAgentTemplateItem>("/v1/ai/templates", payload);
         setTemplates((prev) => [...prev, res.data]);
         setNotice(`Đã tạo template "${res.data.name}".`);
       }
@@ -176,7 +176,7 @@ export const AITemplatesTab: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
-      await api.delete(`/ai/templates/${item.id}`);
+      await api.delete(`/v1/ai/templates/${item.id}`);
       setTemplates((prev) => prev.filter((t) => t.id !== item.id));
       if (activeId === item.id) {
         setActiveId(null);

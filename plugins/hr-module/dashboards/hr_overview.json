@@ -1,0 +1,100 @@
+{
+  "_license": "Copyright (c) 2026 CuongKenn & ICTU Team | SPDX-License-Identifier: AGPL-3.0-or-later",
+  "name": "HR Core — Tổng quan Nhân sự",
+  "description": "Thống kê tổng nhân sự, phòng ban, trạng thái và nghỉ phép (tuân thủ NĐ 13/2023)",
+  "collection": "hr-module",
+  "parameters": [
+    {
+      "id": "tenant_id",
+      "name": "Tenant ID",
+      "slug": "tenant_id",
+      "type": "string/="
+    }
+  ],
+  "cards": [
+    {
+      "name": "Tổng nhân sự",
+      "display": "scalar",
+      "dataset_query": {
+        "type": "native",
+        "native": {
+          "query": "SELECT COUNT(*) AS total_employees FROM {{TENANT_SCHEMA}}.hr_employees WHERE tenant_id::text = {{tenant_id}};",
+          "template-tags": {
+            "tenant_id": {
+              "id": "tenant_id",
+              "name": "tenant_id",
+              "display-name": "Tenant ID",
+              "type": "text",
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Phân bổ nhân sự theo phòng ban",
+      "display": "bar",
+      "dataset_query": {
+        "type": "native",
+        "native": {
+          "query": "SELECT COALESCE(d.name, 'Chưa phân phòng') AS department, COUNT(e.id) AS total FROM {{TENANT_SCHEMA}}.hr_employees e LEFT JOIN {{TENANT_SCHEMA}}.hr_departments d ON e.department_id = d.id WHERE e.tenant_id::text = {{tenant_id}} GROUP BY COALESCE(d.name, 'Chưa phân phòng') ORDER BY total DESC;",
+          "template-tags": {
+            "tenant_id": {
+              "id": "tenant_id",
+              "name": "tenant_id",
+              "display-name": "Tenant ID",
+              "type": "text",
+              "required": false
+            }
+          }
+        }
+      },
+      "visualization_settings": {
+        "graph.x_axis.title_text": "Phòng ban",
+        "graph.y_axis.title_text": "Số nhân sự"
+      }
+    },
+    {
+      "name": "Nhân sự theo trạng thái",
+      "display": "pie",
+      "dataset_query": {
+        "type": "native",
+        "native": {
+          "query": "SELECT COALESCE(status, 'unknown') AS status, COUNT(*) AS total FROM {{TENANT_SCHEMA}}.hr_employees WHERE tenant_id::text = {{tenant_id}} GROUP BY COALESCE(status, 'unknown') ORDER BY total DESC;",
+          "template-tags": {
+            "tenant_id": {
+              "id": "tenant_id",
+              "name": "tenant_id",
+              "display-name": "Tenant ID",
+              "type": "text",
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Đơn nghỉ phép theo trạng thái",
+      "display": "bar",
+      "dataset_query": {
+        "type": "native",
+        "native": {
+          "query": "SELECT COALESCE(status, 'PENDING_APPROVAL') AS status, COUNT(*) AS request_count, COALESCE(SUM(duration_days), 0) AS total_days FROM {{TENANT_SCHEMA}}.hr_leave_requests WHERE tenant_id::text = {{tenant_id}} GROUP BY COALESCE(status, 'PENDING_APPROVAL') ORDER BY request_count DESC;",
+          "template-tags": {
+            "tenant_id": {
+              "id": "tenant_id",
+              "name": "tenant_id",
+              "display-name": "Tenant ID",
+              "type": "text",
+              "required": false
+            }
+          }
+        }
+      },
+      "visualization_settings": {
+        "graph.x_axis.title_text": "Trạng thái đơn",
+        "graph.y_axis.title_text": "Số lượng"
+      }
+    }
+  ]
+}

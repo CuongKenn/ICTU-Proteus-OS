@@ -22,8 +22,24 @@ const CATEGORIES = ["HR", "CRM", "Finance", "IT", "Operations", "Utilities", "An
 
 export const MarketplaceClient: React.FC = () => {
   useSession();
-  const { hasPermission, canAccessPlugin, canManagePlugin } = useRBAC();
+  const {
+    isAdmin,
+    isSuperAdmin,
+    hasPermission,
+    canAccessPlugin,
+    canManagePlugin,
+    canUsePluginStudio,
+    canDeleteStudioPlugin,
+  } = useRBAC();
   const canInstall = hasPermission("plugins:install");
+  const canUseStudio =
+    typeof canUsePluginStudio === "boolean"
+      ? canUsePluginStudio
+      : Boolean(isAdmin) || hasPermission("plugins.studio");
+  const canDeleteStudio =
+    typeof canDeleteStudioPlugin === "boolean"
+      ? canDeleteStudioPlugin
+      : Boolean(isSuperAdmin);
 
   const canManageForPlugin = (plugin: PluginData) =>
     typeof canManagePlugin === "function" ? canManagePlugin(plugin) : canInstall;
@@ -37,7 +53,7 @@ export const MarketplaceClient: React.FC = () => {
     refetch: refetchInstalled,
     enable,
     upgrade,
-  } = usePlugins();
+  } = usePlugins({ includeInactive: true });
   const {
     plugins: availablePlugins,
     isLoading: isLoadingAvailable,
@@ -88,9 +104,12 @@ export const MarketplaceClient: React.FC = () => {
       let uiStatus: PluginStatus = "active";
       if (p.status === "FAILED_DIRTY") uiStatus = "failed";
       else if (p.status === "DISABLED") uiStatus = "disabled";
-      else if (p.status === "INSTALLING") uiStatus = "installing";
+      else if (p.status === "INSTALLING" || p.status === "UPGRADING") uiStatus = "installing";
       else if (p.status === "UNINSTALLING") uiStatus = "uninstalling";
       else if (p.status === "PENDING_CREDENTIALS") uiStatus = "failed";
+      else if (p.status === "ACTIVE" && p.installed_version && p.version && p.installed_version !== p.version) {
+        uiStatus = "update_available";
+      }
 
       list.push({
         data: {
@@ -227,7 +246,7 @@ export const MarketplaceClient: React.FC = () => {
   };
 
   const handleConfirmDeleteStudio = async () => {
-    if (!deleteStudioTarget?.codeName || !canInstall) return;
+    if (!canDeleteStudio || !deleteStudioTarget?.codeName) return;
     setIsDeletingStudio(true);
     try {
       await deleteStudioPlugin(deleteStudioTarget.codeName);
@@ -270,18 +289,20 @@ export const MarketplaceClient: React.FC = () => {
                 </span>
               </div>
             )}
-            <button
-              id="marketplace-ai-plugin-studio-btn"
-              type="button"
-              onClick={() => {
-                setEditingStudioCode(null);
-                setIsStudioOpen(true);
-              }}
-              className="btn-accent text-xs px-3.5 py-2"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              AI Plugin Studio
-            </button>
+            {canUseStudio && (
+              <button
+                id="marketplace-ai-plugin-studio-btn"
+                type="button"
+                onClick={() => {
+                  setEditingStudioCode(null);
+                  setIsStudioOpen(true);
+                }}
+                className="btn-accent text-xs px-3.5 py-2"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                AI Plugin Studio
+              </button>
+            )}
           </div>
         </div>
 
@@ -360,11 +381,17 @@ export const MarketplaceClient: React.FC = () => {
                   onRetry={handleRetryClick}
                   onEnable={handleEnableClick}
                   onUpdate={handleUpdateClick}
-                  onEditStudio={(code) => {
-                    setEditingStudioCode(code);
-                    setIsStudioOpen(true);
-                  }}
-                  onDeleteStudio={(target) => setDeleteStudioTarget(target)}
+                  onEditStudio={
+                    canUseStudio
+                      ? (code) => {
+                          setEditingStudioCode(code);
+                          setIsStudioOpen(true);
+                        }
+                      : undefined
+                  }
+                  onDeleteStudio={
+                    canDeleteStudio ? (target) => setDeleteStudioTarget(target) : undefined
+                  }
                 />
               );
             })}
@@ -450,28 +477,30 @@ export const MarketplaceClient: React.FC = () => {
       </Modal>
 
       {/* AI Plugin Studio Modal (#876) */}
-      <AIPluginStudioModal
-        isOpen={isStudioOpen}
-        onClose={() => {
-          setIsStudioOpen(false);
-          setEditingStudioCode(null);
-        }}
-        canInstall={canInstall}
-        editCodeName={editingStudioCode}
-        existingCodeNames={allPlugins
-          .map((p) => p.data.codeName)
-          .filter((c): c is string => Boolean(c))}
-        onPublished={async ({ displayName, pluginId, autoInstall }) => {
-          refetchMarketplace();
-          refetchInstalled();
-          notifyPluginsChanged?.();
-          setSelectedCategory("All");
-          setSearchQuery(displayName);
-          if (autoInstall && pluginId) {
-            await installPlugin(pluginId, []);
-          }
-        }}
-      />
+      {canUseStudio && (
+        <AIPluginStudioModal
+          isOpen={isStudioOpen}
+          onClose={() => {
+            setIsStudioOpen(false);
+            setEditingStudioCode(null);
+          }}
+          canInstall={canUseStudio && canInstall}
+          editCodeName={editingStudioCode}
+          existingCodeNames={allPlugins
+            .map((p) => p.data.codeName)
+            .filter((c): c is string => Boolean(c))}
+          onPublished={async ({ displayName, pluginId, autoInstall }) => {
+            refetchMarketplace();
+            refetchInstalled();
+            notifyPluginsChanged?.();
+            setSelectedCategory("All");
+            setSearchQuery(displayName);
+            if (autoInstall && pluginId) {
+              await installPlugin(pluginId, []);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

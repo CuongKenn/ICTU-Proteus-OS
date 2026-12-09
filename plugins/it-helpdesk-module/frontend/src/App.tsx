@@ -52,7 +52,7 @@ export function ItHelpdeskModuleApp(props: { subPath: string; navigate: (sub: st
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'tickets' && <TicketsPage />}
       {route === 'knowledge' && <KnowledgePage />}
       {route === 'sla' && <SlaPage />}

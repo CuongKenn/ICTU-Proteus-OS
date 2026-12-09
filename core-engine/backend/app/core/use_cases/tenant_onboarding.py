@@ -18,6 +18,7 @@ from app.core.domain.entities import (
     TenantEntity,
     TenantIntegrationEntity,
 )
+from app.core.domain.permissions import has_superadmin_role
 from app.core.domain.ports import AbstractIdentityProviderPort
 
 logger = logging.getLogger(__name__)
@@ -261,7 +262,7 @@ class TenantOnboardingUseCase:
         self.outline_adapter = outline_adapter
 
     def _require_superadmin(self, context: TenantContext) -> None:
-        if "superadmin" not in context.roles:
+        if not has_superadmin_role(context.roles):
             raise TenantPermissionError(
                 "Chỉ superadmin mới có quyền thực hiện hành động này."
             )

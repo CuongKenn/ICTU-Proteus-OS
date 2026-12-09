@@ -3,10 +3,16 @@
 
 import { withAuth } from "next-auth/middleware";
 import { NextRequest, NextResponse } from "next/server";
+import { sessionCookieName } from "./lib/sessionCookie";
 
 const authMiddleware = withAuth({
   pages: {
     signIn: "/login",
+  },
+  cookies: {
+    sessionToken: {
+      name: sessionCookieName(),
+    },
   },
 });
 

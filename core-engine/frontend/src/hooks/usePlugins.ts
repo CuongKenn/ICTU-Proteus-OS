@@ -32,7 +32,12 @@ interface UsePluginsReturn {
   configureCredentials: (pluginId: string, payload: { credential_type: string, credential_name: string, data: Record<string, string> }) => Promise<unknown>;
 }
 
-export function usePlugins(): UsePluginsReturn {
+export interface UsePluginsOptions {
+  includeInactive?: boolean;
+}
+
+export function usePlugins(options: UsePluginsOptions = {}): UsePluginsReturn {
+  const includeInactive = Boolean(options.includeInactive);
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +52,10 @@ export function usePlugins(): UsePluginsReturn {
       setIsLoading(true);
       setError(null);
       try {
-        const response = await api.get<PluginListResponse>("/v1/plugins/installed");
+        const endpoint = includeInactive
+          ? "/v1/plugins/installed?include_inactive=true"
+          : "/v1/plugins/installed";
+        const response = await api.get<PluginListResponse>(endpoint);
 
         if (!cancelled) {
           setPlugins(response.data.items);
@@ -67,7 +75,7 @@ export function usePlugins(): UsePluginsReturn {
 
     fetchPlugins();
     return () => { cancelled = true; };
-  }, [trigger]);
+  }, [trigger, includeInactive]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

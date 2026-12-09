@@ -42,7 +42,11 @@ from app.adapters.repositories.user_repo import SQLAlchemyUserRepository
 from app.ai.llm_provider import LocalLLMProvider
 from app.core.domain.entities import TenantContext
 from app.core.domain.exceptions import InsufficientPermissionsError
-from app.core.domain.permissions import has_admin_role, has_wildcard_permission
+from app.core.domain.permissions import (
+    has_admin_role,
+    has_superadmin_role,
+    has_wildcard_permission,
+)
 from app.core.domain.ports import AbstractLLMPort
 from app.core.use_cases.ai_chat import AIChatUseCase
 from app.core.use_cases.ai_command import AICommandUseCase
@@ -592,7 +596,7 @@ async def get_ai_command_use_case(
     )
 
 
-def require_permission(permission: str):
+def require_permission(permission: str, *, detail: str | None = None):
     """
     Middleware kiểm tra quyền hạn (RBAC) dựa trên Permission String.
     Bypass kiểm tra nếu user có role 'superadmin' hoặc 'tenant_admin'.
@@ -622,14 +626,41 @@ def require_permission(permission: str):
             and perm_colon not in user_perms_set
         ):
             raise InsufficientPermissionsError(
-                f"Cần quyền '{permission}' để thực hiện hành động này."
+                detail or f"Cần quyền '{permission}' để thực hiện hành động này."
             )
         return context
 
     return check_permission
 
 
-async def get_llm_port() -> AbstractLLMPort | None:
+def require_plugin_studio_permission():
+    """Chỉ cho phép Quản trị viên, Ban Giám đốc (`*`) hoặc vai trò được cấp `plugins.studio`."""
+    return require_permission(
+        "plugins.studio",
+        detail=(
+            "Chỉ Quản trị viên hoặc Ban Giám đốc mới có quyền sử dụng "
+            "AI Plugin Studio để tạo hoặc chỉnh sửa phân hệ."
+        ),
+    )
+
+
+def require_studio_delete_permission():
+    """Chỉ cho phép Ban Giám đốc / Super Admin gỡ hoàn toàn phân hệ khỏi Marketplace."""
+
+    async def check_director_superadmin(
+        context: TenantContext = Depends(get_current_tenant_context),
+    ) -> TenantContext:
+        if not has_superadmin_role(context.roles):
+            raise InsufficientPermissionsError(
+                "Chỉ Ban Giám đốc (Super Admin) mới có quyền gỡ hoàn toàn "
+                "phân hệ khỏi Marketplace."
+            )
+        return context
+
+    return check_director_superadmin
+
+
+async def get_llm_port(request: Request = None) -> AbstractLLMPort | None:
     """Inject LLM Provider qua AbstractLLMPort (hỗ trợ Local LLM & OpenAI API)."""
     provider = (
         (getattr(settings, "LLM_PROVIDER", "local_llm") or "local_llm").strip().lower()
@@ -637,6 +668,8 @@ async def get_llm_port() -> AbstractLLMPort | None:
     raw_base_url = (getattr(settings, "LLM_BASE_URL", "") or "").strip()
     raw_model = (getattr(settings, "LLM_MODEL_NAME", "") or "").strip()
     raw_api_key = (getattr(settings, "LLM_API_KEY", "") or "").strip()
+    app_state = getattr(getattr(request, "app", None), "state", None)
+    llm_http_client = getattr(app_state, "llm_http_client", None)
 
     if provider == "openai":
         openai_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
@@ -668,6 +701,7 @@ async def get_llm_port() -> AbstractLLMPort | None:
             base_url=base_url,
             model_name=model_name,
             api_key=api_key,
+            http_client=llm_http_client,
         )
 
     if raw_base_url == "":
@@ -681,6 +715,7 @@ async def get_llm_port() -> AbstractLLMPort | None:
         base_url=raw_base_url,
         model_name=model_name,
         api_key=raw_api_key or "dummy",
+        http_client=llm_http_client,
     )
 
 

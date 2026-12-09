@@ -261,6 +261,7 @@ class DSLValidator:
             ) from e
         from app.core.use_cases.action_catalog import (
             VIRTUAL_PLUGIN_WORKFLOW_IDS,
+            _should_expose_record_read,
             _should_expose_record_update,
         )
 
@@ -271,7 +272,10 @@ class DSLValidator:
         }
         if workflow_id not in workflow_ids and not (
             workflow_id in VIRTUAL_PLUGIN_WORKFLOW_IDS
-            and _should_expose_record_update(self.manifest_parser, manifest)
+            and (
+                _should_expose_record_update(self.manifest_parser, manifest)
+                or _should_expose_record_read(self.manifest_parser, manifest)
+            )
         ):
             raise DSLInvalidActionError(
                 f"Action '{action}' không thuộc plugin '{db_plugin_code}'."
@@ -340,6 +344,31 @@ class DSLValidator:
         params = dsl_payload.get("parameters", {})
         if not isinstance(params, dict):
             raise DSLInvalidParametersError("Parameters phải là một JSON object.")
+
+        if hasattr(self.manifest_parser, "resolve_plugin_dir"):
+            plugin_root = self.manifest_parser.resolve_plugin_dir(db_plugin_code)
+            if plugin_root is not None:
+                ui_schema_file = Path(plugin_root) / "ui_schema.json"
+                if ui_schema_file.is_file():
+                    import json
+
+                    from app.core.use_cases.plugin_contract_verifier import (
+                        validate_action_payload_against_ui_schema,
+                    )
+
+                    try:
+                        ui_schema = json.loads(
+                            ui_schema_file.read_text(encoding="utf-8-sig")
+                        )
+                    except (OSError, json.JSONDecodeError):
+                        ui_schema = None
+                    val_errors = validate_action_payload_against_ui_schema(
+                        workflow_id, params, ui_schema
+                    )
+                    if val_errors:
+                        raise DSLInvalidParametersError(
+                            "Dữ liệu đầu vào không hợp lệ: " + "; ".join(val_errors)
+                        )
 
         try:
             verifier = Z3FormalVerifier(tenant_id=self.tenant_id, user_id=self.user_id)
