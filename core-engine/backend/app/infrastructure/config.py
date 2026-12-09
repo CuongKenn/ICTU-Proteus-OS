@@ -133,6 +133,22 @@ class Settings(BaseSettings):
     EXPORT_CRON_HOUR: int = 2
     EXPORT_CRON_MINUTE: int = 0
 
+    # ─── PWA & Web Push Notifications (VAPID) ─────────────────
+    WEB_PUSH_ENABLED: bool = True
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:admin@proteus.local"
+    WEB_PUSH_TIMEOUT_SECONDS: float = 8.0
+
+    @property
+    def web_push_configured(self) -> bool:
+        """True khi Web Push được bật và đã cấu hình đủ cặp khóa VAPID."""
+        return bool(
+            self.WEB_PUSH_ENABLED
+            and self.VAPID_PUBLIC_KEY.strip()
+            and self.VAPID_PRIVATE_KEY.strip()
+        )
+
     @property
     def export_formats_list(self) -> list[str]:
         """Danh sách định dạng kết xuất hợp lệ (json, csv) từ EXPORT_FORMATS."""

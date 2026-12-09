@@ -22,9 +22,18 @@ export default function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Cho các BFF routes: để route handler tự kiểm tra token & trả JSON 401 thay vì redirect 307 HTML (#732, #746)
+  // Cho các BFF routes & PWA public assets: bypass auth middleware
   const pathname = req.nextUrl.pathname;
-  if (pathname.startsWith("/api/") || pathname.startsWith("/intake")) {
+  if (
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/intake") ||
+    pathname === "/manifest.webmanifest" ||
+    pathname === "/sw.js" ||
+    pathname === "/offline" ||
+    pathname === "/favicon.ico" ||
+    pathname.startsWith("/icons/") ||
+    pathname.startsWith("/images/")
+  ) {
     return NextResponse.next();
   }
 
@@ -33,6 +42,6 @@ export default function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!$|login|signup|intake|api/|_next/static|_next/image|favicon.ico).*)",
+    "/((?!$|login|signup|intake|offline|manifest\\.webmanifest|sw\\.js|icons/|images/|api/|_next/static|_next/image|favicon\\.ico).*)",
   ],
 };

@@ -18,6 +18,7 @@ import { AuditLogsTab } from "@/components/settings/AuditLogsTab";
 import { AboutTab } from "@/components/settings/AboutTab";
 import { UsersTab } from "@/components/settings/UsersTab";
 import { RolesTab } from "@/components/settings/RolesTab";
+import { PwaSettingsSection } from "@/components/pwa/PwaSettingsSection";
 import { useSession } from "next-auth/react";
 
 export type SettingsTabId =
@@ -26,6 +27,7 @@ export type SettingsTabId =
   | "users"
   | "roles"
   | "appearance"
+  | "pwa"
   | "integrations"
   | "knowledge"
   | "ai-templates"
@@ -56,6 +58,8 @@ export const SettingsClient = () => {
         return <AITemplatesTab />;
       case "appearance":
         return <AppearanceTab />;
+      case "pwa":
+        return <PwaSettingsSection />;
       case "security":
         return <SecurityTab />;
       case "privacy":
