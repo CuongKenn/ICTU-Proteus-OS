@@ -496,6 +496,51 @@ def _extract_new_employee_name(params: dict[str, Any]) -> str:
     )
 
 
+def _parse_hire_date(
+    params: dict[str, Any], *, is_deferred: bool = False
+) -> date | None:
+    """Trích xuất ngày bắt đầu làm việc từ params hoặc raw_input; trả None nếu bổ sung sau."""
+    raw_val = (
+        params.get("hire_date")
+        or params.get("start_date")
+        or params.get("ngay_bat_dau")
+    )
+    if isinstance(raw_val, date):
+        return raw_val
+    if isinstance(raw_val, str) and raw_val.strip():
+        s = raw_val.strip()
+        try:
+            return date.fromisoformat(s[:10])
+        except ValueError:
+            pass
+        m_dmy = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
+        if m_dmy:
+            try:
+                return date(
+                    int(m_dmy.group(3)), int(m_dmy.group(2)), int(m_dmy.group(1))
+                )
+            except ValueError:
+                pass
+
+    raw_input = str(params.get("raw_input") or "")
+    dates = _ISO_DATE_RE.findall(raw_input)
+    if dates:
+        try:
+            return date.fromisoformat(dates[0])
+        except ValueError:
+            pass
+    m_dmy = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", raw_input)
+    if m_dmy:
+        try:
+            return date(int(m_dmy.group(3)), int(m_dmy.group(2)), int(m_dmy.group(1)))
+        except ValueError:
+            pass
+
+    if is_deferred:
+        return None
+    return date.today()
+
+
 async def _handle_leave_request(
     session: AsyncSession,
     schema: str,
@@ -503,6 +548,8 @@ async def _handle_leave_request(
     approver_uuid: uuid.UUID,
     approver_email: str | None,
     params: dict[str, Any],
+    *,
+    hitl_approved: bool = False,
 ) -> dict[str, Any]:
     employees = await _list_employees(session, schema, tenant_uuid)
     emp = _match_employee(employees, params, approver_email=approver_email)
@@ -629,7 +676,7 @@ async def _handle_leave_request(
 
     final_status = (
         "APPROVED"
-        if mode == "APPROVE"
+        if (mode == "APPROVE" or (mode == "CREATE" and hitl_approved))
         else ("REJECTED" if mode == "REJECT" else "PENDING_APPROVAL")
     )
     ins_q = text(
@@ -834,34 +881,40 @@ async def _handle_onboarding(
         dict(r)
         for r in (await session.execute(dept_q, {"tid": tenant_uuid})).mappings().all()
     ]
+    deferred = set(params.get("_deferred_fields") or [])
     dept_hint = _fold_text(str(params.get("department") or ""))
-    search_ctx = dept_hint or folded_raw
+    search_ctx = (
+        "" if "department" in deferred and not dept_hint else (dept_hint or folded_raw)
+    )
 
     chosen_dept = None
-    for d in depts:
-        d_code = _fold_text(str(d.get("code") or ""))
-        d_name = _fold_text(str(d.get("name") or ""))
-        if (d_code and d_code in search_ctx) or (d_name and d_name in search_ctx):
-            chosen_dept = d
-            break
-    if chosen_dept is None and depts:
-        if any(k in search_ctx for k in ("cong nghe", "it", "ky thuat", "dev")):
-            chosen_dept = next(
-                (d for d in depts if "it" in _fold_text(str(d.get("code") or ""))),
-                depts[0],
-            )
-        elif any(k in search_ctx for k in ("nhan su", "hr")):
-            chosen_dept = next(
-                (d for d in depts if "hr" in _fold_text(str(d.get("code") or ""))),
-                depts[0],
-            )
-        elif any(k in search_ctx for k in ("ke toan", "tai chinh", "acc")):
-            chosen_dept = next(
-                (d for d in depts if "acc" in _fold_text(str(d.get("code") or ""))),
-                depts[0],
-            )
-        else:
-            chosen_dept = depts[0]
+    if search_ctx:
+        for d in depts:
+            d_code = _fold_text(str(d.get("code") or ""))
+            d_name = _fold_text(str(d.get("name") or ""))
+            if (d_code and d_code in search_ctx) or (d_name and d_name in search_ctx):
+                chosen_dept = d
+                break
+        if chosen_dept is None and depts:
+            if any(k in search_ctx for k in ("cong nghe", "it", "ky thuat", "dev")):
+                chosen_dept = next(
+                    (d for d in depts if "it" in _fold_text(str(d.get("code") or ""))),
+                    depts[0],
+                )
+            elif any(k in search_ctx for k in ("nhan su", "hr")):
+                chosen_dept = next(
+                    (d for d in depts if "hr" in _fold_text(str(d.get("code") or ""))),
+                    depts[0],
+                )
+            elif any(k in search_ctx for k in ("ke toan", "tai chinh", "acc")):
+                chosen_dept = next(
+                    (d for d in depts if "acc" in _fold_text(str(d.get("code") or ""))),
+                    depts[0],
+                )
+            elif "department" not in deferred:
+                chosen_dept = depts[0]
+    elif depts and "department" not in deferred:
+        chosen_dept = depts[0]
 
     folded_new_name = _fold_text(full_name)
     existing = next(
@@ -902,20 +955,42 @@ async def _handle_onboarding(
             )
         if not candidate_email:
             slug = _slugify_ascii(full_name)
-            candidate_email = f"{slug}@company.local"
-            suffix = 2
-            while candidate_email in used_emails:
-                candidate_email = f"{slug}{suffix}@company.local"
-                suffix += 1
+            if "email" in deferred:
+                candidate_email = f"bo-sung-sau.{slug}@pending.local"
+                suffix = 2
+                while candidate_email in used_emails:
+                    candidate_email = f"bo-sung-sau.{slug}{suffix}@pending.local"
+                    suffix += 1
+            else:
+                candidate_email = f"{slug}@company.local"
+                suffix = 2
+                while candidate_email in used_emails:
+                    candidate_email = f"{slug}{suffix}@company.local"
+                    suffix += 1
         emp_email = candidate_email
-        position = str(params.get("position") or "Nhân viên").strip()
+        raw_pos = str(params.get("position") or "").strip()
+        if raw_pos and _fold_text(raw_pos) not in {
+            "bo sung sau",
+            "chua co",
+            "cap nhat sau",
+        }:
+            position = raw_pos
+        elif "position" in deferred:
+            position = "Bổ sung sau"
+        else:
+            position = "Nhân viên"
         dept_id = _to_uuid((chosen_dept or {}).get("id"))
-        dept_name = str((chosen_dept or {}).get("name") or "Chưa gán")
+        dept_name = (
+            "Bổ sung sau"
+            if chosen_dept is None and "department" in deferred
+            else str((chosen_dept or {}).get("name") or "Chưa gán")
+        )
+        hire_date_val = _parse_hire_date(params, is_deferred=("hire_date" in deferred))
 
         ins_emp = text(
             f"INSERT INTO {schema}.hr_employees "  # nosec B608
             f"(employee_code, full_name, email, department_id, position, hire_date, status, annual_leave_balance, tenant_id) "
-            f"VALUES (:code, :name, :email, :did, :pos, CURRENT_DATE, 'active', 12, :tid) "
+            f"VALUES (:code, :name, :email, :did, :pos, :hdate, 'active', 12, :tid) "
             f"RETURNING id"
         )
         new_row = (
@@ -928,6 +1003,7 @@ async def _handle_onboarding(
                         "email": emp_email,
                         "did": dept_id,
                         "pos": position,
+                        "hdate": hire_date_val,
                         "tid": tenant_uuid,
                     },
                 )
@@ -952,6 +1028,9 @@ async def _handle_onboarding(
         )
 
     first_name, _, last_name = full_name.partition(" ")
+    deferred_note = (
+        " (⚠️ Một số thông tin được đánh dấu **Bổ sung sau**.)" if deferred else ""
+    )
     return {
         "ok": True,
         "employee_id": str(emp_uuid),
@@ -961,12 +1040,13 @@ async def _handle_onboarding(
         "first_name": first_name,
         "last_name": last_name or first_name,
         "username": emp_email.split("@")[0],
-        "email": emp_email,
+        "email": "Bổ sung sau" if "email" in deferred else emp_email,
         "department_name": dept_name,
         "onboarding_tasks": list(tasks),
+        "deferred_fields": sorted(deferred),
         "markdown": (
             f"✅ Đã thêm nhân sự **{full_name}** (`{emp_code}`) vào **{dept_name}** "
-            f"và tạo {len(tasks)} tác vụ onboarding trong HR."
+            f"và tạo {len(tasks)} tác vụ onboarding trong HR.{deferred_note}"
         ),
     }
 
@@ -977,6 +1057,8 @@ async def execute_hr_write_action(
     tenant_id: Any,
     approver: Any,
     params: dict[str, Any],
+    *,
+    hitl_approved: bool = False,
 ) -> tuple[bool, dict[str, Any] | None]:
     """Thực thi hành động ghi HR trực tiếp vào bảng `tenant_<id>` sau khi duyệt HITL.
 
@@ -1004,7 +1086,13 @@ async def execute_hr_write_action(
 
     if action == "hr.wf_leave_request":
         res = await _handle_leave_request(
-            session, schema, tenant_uuid, approver_uuid, approver_email, params
+            session,
+            schema,
+            tenant_uuid,
+            approver_uuid,
+            approver_email,
+            params,
+            hitl_approved=hitl_approved,
         )
         return True, res
     if action == "hr.wf_attendance_checkin":

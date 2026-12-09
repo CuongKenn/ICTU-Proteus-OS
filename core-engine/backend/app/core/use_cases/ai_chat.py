@@ -385,6 +385,8 @@ class AIChatUseCase:
             '    "employee_code": "<mã NV nếu có>",\n'
             '    "email": "<email nếu có>",\n'
             '    "department": "<tên/mã phòng ban nếu có>",\n'
+            '    "position": "<chức vụ/vị trí nếu có>",\n'
+            '    "hire_date": "<YYYY-MM-DD ngày bắt đầu làm việc nếu có>",\n'
             '    "start_date": "<YYYY-MM-DD nếu có>",\n'
             '    "duration_days": "<số nguyên ngày nghỉ nếu có>",\n'
             '    "operation": "<create | update | approve | reject nếu phù hợp>",\n'
@@ -393,7 +395,9 @@ class AIChatUseCase:
             '  "approval_message": "<như trên>"\n'
             "}\n"
             "(Chỉ giữ trong `parameters` các khóa trích được từ câu lệnh cùng "
-            "`raw_input`, bỏ qua các khóa rỗng/null.)\n\n"
+            "`raw_input`, bỏ qua các khóa rỗng/null. Nếu người dùng ghi rõ "
+            '`bổ sung sau` cho trường nào thì giữ nguyên chuỗi "bổ sung sau" '
+            "hoặc giữ nguyên trong `raw_input`.)\n\n"
             "Danh sách các hành động (action) được hỗ trợ hiện tại:\n"
             f"{action_list}\n\n"
             'Quy tắc effect: "read" cho tra cứu/báo cáo (trả lời ngay), '

@@ -379,7 +379,9 @@ async def test_newly_generated_studio_library_hydrates_stock_and_blocks_exceedin
             action=action_name,
             effect="write",
             parameters={
+                "name": "Nguyễn Văn A",
                 "book_title": "PostgreSQL & Bảo mật Đa thuê bao",
+                "due_date": "2026-12-20",
                 "raw_input": "mượn 2 cuốn sách PostgreSQL & Bảo mật Đa thuê bao",
             },
         ),
