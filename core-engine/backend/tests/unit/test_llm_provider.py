@@ -133,7 +133,9 @@ async def test_local_llm_provider_ainvoke_surfaces_ollama_error_detail():
 @pytest.mark.asyncio
 async def test_local_llm_provider_astream_surfaces_ollama_error_detail():
     req = httpx.Request("POST", "http://ollama:11434/v1/chat/completions")
-    error_body = b'{"error": "model requires more system memory (6.2 GiB) than is available"}'
+    error_body = (
+        b'{"error": "model requires more system memory (6.2 GiB) than is available"}'
+    )
     resp_500 = httpx.Response(500, request=req, content=error_body)
 
     stream_ctx = AsyncMock()
@@ -162,7 +164,10 @@ async def test_qwen3_disables_thinking_in_json_and_stream_without_mutating_input
     resp.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
     client_ctx, client = _mock_async_client(
         post_return=resp,
-        stream_lines=['data: {"choices": [{"delta": {"content": "ok"}}]}', "data: [DONE]"],
+        stream_lines=[
+            'data: {"choices": [{"delta": {"content": "ok"}}]}',
+            "data: [DONE]",
+        ],
     )
 
     messages = [
@@ -209,7 +214,9 @@ async def test_post_chat_falls_back_to_reasoning_when_content_empty():
     resp = MagicMock()
     resp.raise_for_status = MagicMock()
     resp.json.return_value = {
-        "choices": [{"message": {"content": "", "reasoning": '{"action": "core.chat.reply"}'}}]
+        "choices": [
+            {"message": {"content": "", "reasoning": '{"action": "core.chat.reply"}'}}
+        ]
     }
     client_ctx, _ = _mock_async_client(post_return=resp)
 
@@ -266,4 +273,98 @@ async def test_openai_reasoning_model_omits_temperature(model_name: str):
     assert "temperature" not in payload
 
 
+@pytest.mark.asyncio
+async def test_local_llm_provider_reuses_injected_http_client_and_max_tokens():
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {
+        "choices": [{"message": {"content": '{"action": "core.chat.reply"}'}}]
+    }
+    shared_client = MagicMock()
+    shared_client.is_closed = False
+    shared_client.post = AsyncMock(return_value=resp)
 
+    provider = LocalLLMProvider(
+        "http://ollama:11434/v1",
+        "qwen2.5:7b",
+        http_client=shared_client,
+    )
+    with patch("app.ai.llm_provider.httpx.AsyncClient") as client_ctor:
+        out = await provider.ainvoke_json(
+            [{"role": "user", "content": "hi"}], max_tokens=1024
+        )
+
+    assert out.content == '{"action": "core.chat.reply"}'
+    client_ctor.assert_not_called()
+    shared_client.post.assert_awaited_once()
+    payload = shared_client.post.call_args.kwargs["json"]
+    assert payload["max_tokens"] == 1024
+    assert payload["response_format"] == {"type": "json_object"}
+
+
+@pytest.mark.asyncio
+async def test_local_llm_provider_reasoning_model_uses_max_completion_tokens():
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {"choices": [{"message": {"content": "ok"}}]}
+    client_ctx, client = _mock_async_client(post_return=resp)
+
+    provider = LocalLLMProvider(
+        "https://api.openai.com/v1", "o4-mini", api_key="sk-test"
+    )
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        await provider.ainvoke([{"role": "user", "content": "hi"}], max_tokens=512)
+
+    payload = client.post.call_args.kwargs["json"]
+    assert payload["max_completion_tokens"] == 512
+    assert "max_tokens" not in payload
+
+
+@pytest.mark.asyncio
+async def test_local_llm_provider_astream_json_mode_fallback_on_400():
+    req = httpx.Request("POST", "http://ollama:11434/v1/chat/completions")
+    resp_400 = httpx.Response(
+        400, request=req, content=b'{"error": "response_format unsupported"}'
+    )
+
+    stream_ctx_400 = AsyncMock()
+    stream_ctx_400.__aenter__.return_value = resp_400
+    stream_ctx_400.__aexit__.return_value = False
+
+    stream_resp_ok = MagicMock()
+    stream_resp_ok.raise_for_status = MagicMock()
+
+    async def _aiter_lines():
+        yield 'data: {"choices": [{"delta": {"content": "{}"}}]}'
+        yield "data: [DONE]"
+
+    stream_resp_ok.aiter_lines = _aiter_lines
+    stream_ctx_ok = AsyncMock()
+    stream_ctx_ok.__aenter__.return_value = stream_resp_ok
+    stream_ctx_ok.__aexit__.return_value = False
+
+    client = MagicMock()
+    client.stream.side_effect = [stream_ctx_400, stream_ctx_ok]
+    client_ctx = AsyncMock()
+    client_ctx.__aenter__.return_value = client
+    client_ctx.__aexit__.return_value = False
+
+    provider = LocalLLMProvider("http://ollama:11434/v1", "qwen2.5:7b")
+    with patch("app.ai.llm_provider.httpx.AsyncClient", return_value=client_ctx):
+        chunks = [
+            c
+            async for c in provider.astream(
+                [{"role": "user", "content": "hi"}],
+                json_mode=True,
+                max_tokens=1024,
+            )
+        ]
+
+    assert chunks == ["{}"]
+    assert client.stream.call_count == 2
+    first_payload = client.stream.call_args_list[0].kwargs["json"]
+    second_payload = client.stream.call_args_list[1].kwargs["json"]
+    assert first_payload["response_format"] == {"type": "json_object"}
+    assert first_payload["max_tokens"] == 1024
+    assert "response_format" not in second_payload
+    assert second_payload["max_tokens"] == 1024

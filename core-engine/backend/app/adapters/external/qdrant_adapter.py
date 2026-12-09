@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import threading
 import uuid
 from typing import Any
@@ -7,16 +8,27 @@ from typing import Any
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import FieldCondition, Filter, MatchValue
 
+try:
+    from qdrant_client import QdrantClient
+except ImportError:  # pragma: no cover - phòng bản qdrant-client không có sync client
+    QdrantClient = None  # type: ignore[assignment]
+
 from app.core.domain.ports import AbstractVectorDBPort
 from app.infrastructure.config import settings
 
 # Copyright (c) 2026 CuongKenn & ICTU Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+_REAL_ASYNC_QDRANT_CLIENT = AsyncQdrantClient
+
 
 logger = logging.getLogger(__name__)
 
 _REQUIRED_CITATION_FIELDS: tuple[str, ...] = ("doc_title", "source_url", "chunk_index")
+
+QDRANT_MODEL_INIT_TIMEOUT_S = 60.0
+QDRANT_SEARCH_TIMEOUT_S = 30.0
+QDRANT_UPSERT_TIMEOUT_S = 120.0
 
 
 def _parse_chunk_index(raw_value: Any) -> int | None:
@@ -98,6 +110,27 @@ def filter_valid_citations(
 # nặng mỗi query. Khóa thread-safe cho tạo model sync trong to_thread.
 _EMBEDDER_CACHE: dict[str, Any] = {}
 _EMBEDDER_LOCK = threading.Lock()
+_SYNC_QDRANT_LOCK = threading.Lock()
+
+
+def _fastembed_cache_dir() -> str | None:
+    """Trả về đường dẫn cache FastEmbed từ env (nếu được cấu hình)."""
+    val = os.environ.get("FASTEMBED_CACHE_PATH", "").strip()
+    return val or None
+
+
+def _call_set_model(
+    client: Any, method_name: str, model_name: str, cache_dir: str | None
+) -> None:
+    """Gọi `set_model`/`set_sparse_model` kèm `cache_dir` khi hỗ trợ."""
+    fn = getattr(client, method_name)
+    if cache_dir is not None:
+        try:
+            fn(model_name, cache_dir=cache_dir)
+            return
+        except TypeError:
+            pass
+    fn(model_name)
 
 
 class QdrantAdapterError(Exception):
@@ -115,47 +148,105 @@ class QdrantAdapter(AbstractVectorDBPort):
         # Khởi tạo AsyncQdrantClient hoặc sử dụng instance dùng chung.
         # Embedding models được cấu hình LAZY ở lần dùng đầu tiên: __init__
         # tuyệt đối không raise để 1 RAG hỏng không kéo sập cả /ai/command.
-        self.client = qdrant_client or AsyncQdrantClient(url=settings.QDRANT_URL)
+        self._qdrant_url = settings.QDRANT_URL
+        self.client = qdrant_client or AsyncQdrantClient(url=self._qdrant_url)
         self.dense_model = settings.QDRANT_DENSE_MODEL
         self.sparse_model = "Qdrant/bm25"
         self.collection_name = "knowledge_base"
         self._collection_ensured = False
         self._collection_lock = asyncio.Lock()
         self._models_ensured = False
+        self._models_lock = threading.Lock()
         self._hybrid = False
         self._embedder = None
+        self._sync_client: Any = None
         self._vector_name: str | None = None
         self._vector_name_resolved = False
+        self.model_init_timeout = QDRANT_MODEL_INIT_TIMEOUT_S
+        self.search_timeout = QDRANT_SEARCH_TIMEOUT_S
+        self.upsert_timeout = QDRANT_UPSERT_TIMEOUT_S
+
+    def _can_use_sync_fastembed(self) -> bool:
+        """True với AsyncQdrantClient thật để offload FastEmbed sang thread pool."""
+        return (
+            QdrantClient is not None
+            and isinstance(self.client, _REAL_ASYNC_QDRANT_CLIENT)
+            and hasattr(QdrantClient, "add")
+            and hasattr(QdrantClient, "query")
+        )
+
+    def _get_sync_client(self) -> Any:
+        """Lấy (hoặc tạo 1 lần) QdrantClient đồng bộ phục vụ `asyncio.to_thread`."""
+        if self._sync_client is not None:
+            return self._sync_client
+        with _SYNC_QDRANT_LOCK:
+            if self._sync_client is None:
+                self._sync_client = QdrantClient(url=self._qdrant_url)
+            return self._sync_client
 
     async def aclose(self) -> None:
         """Đóng kết nối Qdrant client."""
+        if self._sync_client is not None:
+            sync_client = self._sync_client
+            self._sync_client = None
+            try:
+                await asyncio.to_thread(sync_client.close)
+            except Exception as e:
+                logger.warning("Không đóng được sync Qdrant client: %s", e)
         await self.client.close()
 
     def _ensure_models(self) -> None:
-        """Cấu hình embedding models (chạy 1 lần, lazy).
+        """Cấu hình embedding models (chạy 1 lần, thread-safe, lazy).
 
         Dense là bắt buộc. Sparse (BM25/SPLADE) là tùy chọn: môi trường
         thiếu thì fallback dense-only thay vì sập cả RAG.
         """
         if self._models_ensured:
             return
+        with self._models_lock:
+            if self._models_ensured:
+                return
+            cache_dir = _fastembed_cache_dir()
+            targets: list[Any] = [self.client]
+            if self._can_use_sync_fastembed():
+                targets.append(self._get_sync_client())
+
+            try:
+                for target in targets:
+                    _call_set_model(target, "set_model", self.dense_model, cache_dir)
+            except Exception as e:
+                raise QdrantAdapterError(
+                    f"Embedding model '{self.dense_model}' không khả dụng: {e}"
+                ) from e
+
+            self._hybrid = False
+            try:
+                for target in targets:
+                    _call_set_model(
+                        target, "set_sparse_model", self.sparse_model, cache_dir
+                    )
+                self._hybrid = True
+            except Exception as e:
+                logger.warning(
+                    "Sparse model '%s' không khả dụng, dùng dense-only: %s",
+                    self.sparse_model,
+                    e,
+                )
+            self._models_ensured = True
+
+    async def _ensure_models_async(self) -> None:
+        """Nạp cấu hình model embedding trong thread pool kèm timeout bảo vệ event loop."""
+        if self._models_ensured:
+            return
         try:
-            self.client.set_model(self.dense_model)
-        except Exception as e:
-            raise QdrantAdapterError(
-                f"Embedding model '{self.dense_model}' không khả dụng: {e}"
-            ) from e
-        self._hybrid = False
-        try:
-            self.client.set_sparse_model(self.sparse_model)
-            self._hybrid = True
-        except Exception as e:
-            logger.warning(
-                "Sparse model '%s' không khả dụng, dùng dense-only: %s",
-                self.sparse_model,
-                e,
+            await asyncio.wait_for(
+                asyncio.to_thread(self._ensure_models),
+                timeout=self.model_init_timeout,
             )
-        self._models_ensured = True
+        except TimeoutError as e:
+            raise QdrantAdapterError(
+                f"Khởi tạo model embedding quá thời gian ({self.model_init_timeout}s)."
+            ) from e
 
     def _get_embedder_sync(self) -> Any:
         """Lấy (hoặc tạo) TextEmbedding singleton cho dense_model — chạy sync."""
@@ -167,13 +258,20 @@ class QdrantAdapter(AbstractVectorDBPort):
             return self._embedder
         from fastembed import TextEmbedding
 
+        cache_dir = _fastembed_cache_dir()
         with _EMBEDDER_LOCK:
             # Double-check sau khi giữ lock.
             cached = _EMBEDDER_CACHE.get(self.dense_model)
             if cached is not None:
                 self._embedder = cached
                 return cached
-            embedder = TextEmbedding(self.dense_model)
+            if cache_dir is not None:
+                try:
+                    embedder = TextEmbedding(self.dense_model, cache_dir=cache_dir)
+                except TypeError:
+                    embedder = TextEmbedding(self.dense_model)
+            else:
+                embedder = TextEmbedding(self.dense_model)
             _EMBEDDER_CACHE[self.dense_model] = embedder
             self._embedder = embedder
             return embedder
@@ -222,7 +320,7 @@ class QdrantAdapter(AbstractVectorDBPort):
 
     async def _ensure_collection_exists(self):
         """Khởi tạo collection nếu chưa tồn tại (thread-safe, không gọi recreate khi đã tồn tại)."""
-        self._ensure_models()
+        await self._ensure_models_async()
         if getattr(self, "_collection_ensured", False):
             return
         async with self._collection_lock:
@@ -263,12 +361,28 @@ class QdrantAdapter(AbstractVectorDBPort):
                 point_ids.append(str(uuid.uuid5(uuid.NAMESPACE_DNS, key)))
 
             # fastembed client tự động sinh text embeddings và sparse vectors
-            await self.client.add(
-                collection_name=self.collection_name,
-                documents=chunks,
-                metadata=metadatas,
-                ids=point_ids,
-            )
+            if self._can_use_sync_fastembed():
+                sync_client = self._get_sync_client()
+                await asyncio.wait_for(
+                    asyncio.to_thread(
+                        sync_client.add,
+                        collection_name=self.collection_name,
+                        documents=chunks,
+                        metadata=metadatas,
+                        ids=point_ids,
+                    ),
+                    timeout=self.upsert_timeout,
+                )
+            else:
+                await asyncio.wait_for(
+                    self.client.add(
+                        collection_name=self.collection_name,
+                        documents=chunks,
+                        metadata=metadatas,
+                        ids=point_ids,
+                    ),
+                    timeout=self.upsert_timeout,
+                )
         except Exception as e:
             logger.error("Error upserting vectors to Qdrant: %s", e)
             raise QdrantAdapterError(f"Upsert failed: {str(e)}") from e
@@ -338,13 +452,29 @@ class QdrantAdapter(AbstractVectorDBPort):
 
             # Hybrid (Dense+BM25) khi đủ models, ngược lại dense-only.
             if self._hybrid:
-                # query method của fastembed client hỗ trợ query_text và hybrid RRF
-                results = await self.client.query(
-                    collection_name=self.collection_name,
-                    query_text=query,
-                    query_filter=tenant_filter,
-                    limit=limit,
-                )
+                # Offload ONNX/FastEmbed inference sang thread pool để không khóa event loop.
+                if self._can_use_sync_fastembed():
+                    sync_client = self._get_sync_client()
+                    results = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            sync_client.query,
+                            collection_name=self.collection_name,
+                            query_text=query,
+                            query_filter=tenant_filter,
+                            limit=limit,
+                        ),
+                        timeout=self.search_timeout,
+                    )
+                else:
+                    results = await asyncio.wait_for(
+                        self.client.query(
+                            collection_name=self.collection_name,
+                            query_text=query,
+                            query_filter=tenant_filter,
+                            limit=limit,
+                        ),
+                        timeout=self.search_timeout,
+                    )
                 formatted_results = []
                 for hit in results:
                     score = getattr(hit, "score", None)

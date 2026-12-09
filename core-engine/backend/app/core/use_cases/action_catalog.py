@@ -11,9 +11,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -295,13 +297,50 @@ def build_catalog(
     return actions
 
 
+_CATALOG_CACHE_TTL_S = 60.0
+_CATALOG_CACHE_MAX_ENTRIES = 256
+_CATALOG_CACHE: dict[tuple[Any, ...], tuple[float, tuple[CatalogAction, ...]]] = {}
+
+
+def clear_catalog_cache() -> None:
+    """Xóa cache catalog theo tenant (hữu ích khi test hoặc khi manifest đổi)."""
+    _CATALOG_CACHE.clear()
+
+
+def _parser_cache_key(manifest_parser: Any) -> tuple[Any, ...]:
+    cls = type(manifest_parser)
+    qual = f"{cls.__module__}.{cls.__qualname__}"
+    pdir = getattr(manifest_parser, "plugins_dir", None) or getattr(
+        manifest_parser, "_plugins_dir", None
+    )
+    rdir = getattr(manifest_parser, "runtime_plugins_dir", None)
+    if cls.__name__ == "LocalManifestParser":
+        return (qual, str(pdir or ""), str(rdir or ""))
+    return (qual, id(manifest_parser), str(pdir or ""), str(rdir or ""))
+
+
+def _active_plugins_hash(plugins: list[Any]) -> str:
+    rows: list[tuple[str, str, str, str]] = []
+    for plugin in plugins or []:
+        code = str(getattr(plugin, "code_name", "") or "")
+        if not code:
+            continue
+        version = str(getattr(plugin, "version", "") or "")
+        status = str(getattr(plugin, "status", "") or "")
+        updated = str(getattr(plugin, "updated_at", "") or "")
+        rows.append((code, version, status, updated))
+    rows.sort()
+    payload = json.dumps(rows, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 async def build_catalog_for_tenant(
     plugin_repo,
     manifest_parser,
     tenant_id,
     include_static: bool = True,
 ) -> list[CatalogAction]:
-    """Catalog chỉ gồm plugin ACTIVE của tenant (+ core tĩnh)."""
+    """Catalog chỉ gồm plugin ACTIVE của tenant (+ core tĩnh), có cache TTL."""
     actions: list[CatalogAction] = list(CORE_ACTIONS) if include_static else []
     if plugin_repo is None or manifest_parser is None or tenant_id is None:
         return actions
@@ -310,6 +349,22 @@ async def build_catalog_for_tenant(
     except Exception as e:
         logger.warning("Không liệt kê được plugin đã cài: %s", e)
         return actions
+
+    plugins_hash = _active_plugins_hash(plugins)
+    cache_key = (
+        str(tenant_id),
+        plugins_hash,
+        bool(include_static),
+        _parser_cache_key(manifest_parser),
+    )
+    now = time.monotonic()
+    cached = _CATALOG_CACHE.get(cache_key)
+    if cached is not None:
+        expires_at, cached_actions = cached
+        if now < expires_at:
+            return list(cached_actions)
+        _CATALOG_CACHE.pop(cache_key, None)
+
     parsed_manifests: list[Any] = []
     first_seg_counts: dict[str, int] = {}
     for plugin in plugins:
@@ -333,7 +388,13 @@ async def build_catalog_for_tenant(
             else seg
         )
         _append_manifest_actions(actions, manifest_parser, manifest, prefix)
-    return actions
+
+    if len(_CATALOG_CACHE) >= _CATALOG_CACHE_MAX_ENTRIES:
+        oldest_key = next(iter(_CATALOG_CACHE), None)
+        if oldest_key is not None:
+            _CATALOG_CACHE.pop(oldest_key, None)
+    _CATALOG_CACHE[cache_key] = (now + _CATALOG_CACHE_TTL_S, tuple(actions))
+    return list(actions)
 
 
 def _load_plugin_ui_schema(

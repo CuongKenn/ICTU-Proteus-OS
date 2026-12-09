@@ -232,7 +232,9 @@ function parseSseEvents(rawChunkBuffer: string): {
     let eventName = "message";
     const dataLines: string[] = [];
     for (const line of trimmedBlock.split("\n")) {
-      if (line.startsWith("event:")) {
+      if (line.startsWith(":")) {
+        continue;
+      } else if (line.startsWith("event:")) {
         eventName = line.slice(6).trim();
       } else if (line.startsWith("data:")) {
         dataLines.push(line.slice(5).trim());
@@ -611,12 +613,14 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
     async (
       bodyStream: ReadableStream<Uint8Array>,
       rawPrompt: string,
-      originSessionId?: string
-    ): Promise<AICommandBFFResponse | null> => {
+      originSessionId?: string,
+      onProgress?: () => void
+    ): Promise<{ payload: AICommandBFFResponse | null; receivedProgress: boolean }> => {
       const reader = bodyStream.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       let finalPayload: AICommandBFFResponse | null = null;
+      let receivedProgress = false;
 
       try {
         while (true) {
@@ -630,6 +634,16 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
           buffer = remainder;
 
           for (const evt of events) {
+            if (
+              evt.event === "started" ||
+              evt.event === "token" ||
+              evt.event === "plan" ||
+              evt.event === "thought" ||
+              evt.event === "step"
+            ) {
+              receivedProgress = true;
+              onProgress?.();
+            }
             if (evt.event === "started") {
               setStreamStatus("Khởi tạo phiên suy luận DX-DSL…");
             } else if (evt.event === "token") {
@@ -686,15 +700,16 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
       if (finalPayload) {
         applyFinalResponse(finalPayload, rawPrompt, originSessionId);
       }
-      return finalPayload;
+      return { payload: finalPayload, receivedProgress };
     },
     [applyFinalResponse]
   );
 
   /**
    * sendCommand — Hỗ trợ đọc SSE stream từ POST /api/ai/chat/stream trên trình duyệt thực,
-   * tự động fallback mượt sang POST /api/ai/command khi không trả text/event-stream
-   * hoặc trong môi trường unit test.
+   * tự động fallback mượt sang POST /api/ai/command khi endpoint stream chưa trả tiến trình
+   * hoặc trong môi trường unit test; nếu stream đứt giữa chừng sau khi đã nhận progress thì
+   * báo lỗi rõ ràng thay vì gửi lại request lần 2.
    */
   const sendCommand = useCallback(
     async (overrideInput?: string | unknown) => {
@@ -720,6 +735,8 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
         session_id: requestSessionId,
       });
 
+      let streamProgressReceived = false;
+
       try {
         if (shouldTryStream) {
           try {
@@ -743,9 +760,21 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
               const streamedResult = await consumeEventStream(
                 streamRes.body,
                 trimmed,
-                requestSessionId
+                requestSessionId,
+                () => {
+                  streamProgressReceived = true;
+                }
               );
-              if (streamedResult) {
+              if (streamedResult.payload) {
+                return;
+              }
+              if (streamedResult.receivedProgress || streamProgressReceived) {
+                appendMessage(
+                  "assistant",
+                  "⚠️ Kết nối tới AI bị gián đoạn giữa chừng khi đang xử lý yêu cầu. Vui lòng thử lại sau giây lát."
+                );
+                addToast("error", "Kết nối AI bị gián đoạn");
+                setWidgetState("expanded");
                 return;
               }
             } else if (streamRes.ok && typeof streamRes.json === "function") {
@@ -756,8 +785,17 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
               }
             }
           } catch {
-            // Tự động fallback mượt sang /api/ai/command bên dưới
             setStreamStatus(null);
+            if (streamProgressReceived) {
+              appendMessage(
+                "assistant",
+                "⚠️ Kết nối tới AI bị gián đoạn giữa chừng khi đang xử lý yêu cầu. Vui lòng thử lại sau giây lát."
+              );
+              addToast("error", "Kết nối AI bị gián đoạn");
+              setWidgetState("expanded");
+              return;
+            }
+            // Tự động fallback mượt sang /api/ai/command khi stream chưa kịp bắt đầu
           }
         }
 
@@ -775,7 +813,7 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
             trimmed,
             requestSessionId
           );
-          if (streamed) return;
+          if (streamed.payload) return;
         }
 
         let data: AICommandBFFResponse;

@@ -1168,9 +1168,20 @@ async def stream_ai_chat(
     async def event_gen():
         async for payload in use_case.execute_stream(dto, ctx):
             event = payload.pop("event", "message")
+            if event == "ping":
+                yield ": keepalive\n\n"
+                continue
             yield f"event: {event}\ndata: {_json.dumps(payload, default=str)}\n\n"
 
-    return StreamingResponse(event_gen(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ─── AI Agent Templates (Gems) CRUD (#906) ───────────────────────────────────

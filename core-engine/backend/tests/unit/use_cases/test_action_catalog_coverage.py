@@ -117,8 +117,13 @@ def test_build_catalog_dynamic(tmp_path):
                 [
                     _wf("leave.approve", description="duyet phep"),
                     _wf("nightly", trigger="cron", file="cron.json"),
-                    SimpleNamespace(id=None, trigger="webhook", file="auto.json",
-                                    description="", name="Auto"),
+                    SimpleNamespace(
+                        id=None,
+                        trigger="webhook",
+                        file="auto.json",
+                        description="",
+                        name="Auto",
+                    ),
                 ],
             ),
             "broken-module": ValueError("bad yaml"),
@@ -256,9 +261,7 @@ def test_resolve_bad_wf_file(tmp_path):
 
 def test_resolve_missing_file(tmp_path):
     (tmp_path / "hr-module").mkdir()
-    parser = _FakeParser(
-        tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf1")])}
-    )
+    parser = _FakeParser(tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf1")])})
     with pytest.raises(ValueError, match="không tồn tại"):
         resolve_workflow_webhook_url(parser, "hr-module", "wf1")
 
@@ -267,9 +270,7 @@ def test_resolve_unreadable_json(tmp_path):
     d = tmp_path / "hr-module"
     d.mkdir()
     (d / "wf.json").write_text("not json {{{")
-    parser = _FakeParser(
-        tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf")])}
-    )
+    parser = _FakeParser(tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf")])})
     with pytest.raises(ValueError, match="không đọc được"):
         resolve_workflow_webhook_url(parser, "hr-module", "wf")
 
@@ -280,9 +281,7 @@ def test_resolve_no_webhook_node(tmp_path):
     d = tmp_path / "hr-module"
     d.mkdir()
     (d / "wf.json").write_text(json.dumps({"nodes": [{"type": "other"}]}))
-    parser = _FakeParser(
-        tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf")])}
-    )
+    parser = _FakeParser(tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf")])})
     with pytest.raises(ValueError, match="không có webhook"):
         resolve_workflow_webhook_url(parser, "hr-module", "wf")
 
@@ -304,11 +303,47 @@ def test_resolve_success(tmp_path, monkeypatch):
             }
         )
     )
-    parser = _FakeParser(
-        tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf")])}
-    )
+    parser = _FakeParser(tmp_path, {"hr-module": _manifest("hr-module", [_wf("wf")])})
     monkeypatch.setattr(
         "app.infrastructure.config.settings.N8N_URL", "http://n8n:5678/"
     )
     url = resolve_workflow_webhook_url(parser, "hr-module", "wf")
     assert url == "http://n8n:5678/webhook/hr/leave"
+
+
+@pytest.mark.asyncio
+async def test_build_catalog_for_tenant_caches_by_tenant_and_plugin_hash(tmp_path):
+    from app.core.use_cases.action_catalog import clear_catalog_cache
+
+    clear_catalog_cache()
+    parse_calls = 0
+
+    class _CountingParser(_FakeParser):
+        def parse(self, code):
+            nonlocal parse_calls
+            parse_calls += 1
+            return super().parse(code)
+
+    repo = AsyncMock()
+    repo.list_installed.return_value = (
+        [SimpleNamespace(code_name="hr-module", version="1.0.0", status="ACTIVE")],
+        1,
+    )
+    parser = _CountingParser(
+        tmp_path,
+        {"hr-module": _manifest("hr-module", [_wf("leave.approve")])},
+    )
+
+    first = await build_catalog_for_tenant(repo, parser, "t-cache")
+    second = await build_catalog_for_tenant(repo, parser, "t-cache")
+    assert [a.action for a in first] == [a.action for a in second]
+    assert parse_calls == 1
+
+    # Khi phiên bản plugin đổi → hash đổi → cache invalidate
+    repo.list_installed.return_value = (
+        [SimpleNamespace(code_name="hr-module", version="1.1.0", status="ACTIVE")],
+        1,
+    )
+    await build_catalog_for_tenant(repo, parser, "t-cache")
+    assert parse_calls == 2
+    clear_catalog_cache()

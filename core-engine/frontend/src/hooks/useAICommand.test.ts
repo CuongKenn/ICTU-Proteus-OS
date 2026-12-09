@@ -193,4 +193,65 @@ describe('useAICommand', () => {
     expect(result.current.widgetState).toBe('expanded');
     expect(result.current.messages).toHaveLength(0);
   });
+
+  it('does NOT double-call /api/ai/command when SSE stream drops after started event', async () => {
+    const sseFrames = [
+      'event: started\ndata: {"session_id":"test-drop"}\n\n',
+      ': keepalive\n\n',
+    ];
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const f of sseFrames) {
+          controller.enqueue(encoder.encode(f));
+        }
+        controller.close();
+      },
+    });
+
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'Content-Type': 'text/event-stream' }),
+      body: stream,
+    });
+
+    const { result } = renderHook(() => useAICommand({ enableStream: true }));
+
+    await act(async () => {
+      await result.current.sendCommand('tra cứu nghỉ phép năm');
+    });
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith('/api/ai/chat/stream', expect.any(Object));
+    expect(global.fetch).not.toHaveBeenCalledWith('/api/ai/command', expect.any(Object));
+    const lastMsg = result.current.messages[result.current.messages.length - 1];
+    expect(lastMsg.role).toBe('assistant');
+    expect(lastMsg.content).toContain('gián đoạn');
+    expect(result.current.widgetState).toBe('expanded');
+  });
+
+  it('falls back to /api/ai/command when stream endpoint fails before starting', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error('stream unavailable'))
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => ({
+          status: 'completed',
+          message: 'Số ngày phép còn lại: 10 ngày',
+        }),
+      });
+
+    const { result } = renderHook(() => useAICommand({ enableStream: true }));
+
+    await act(async () => {
+      await result.current.sendCommand('tra cứu nghỉ phép năm');
+    });
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenNthCalledWith(1, '/api/ai/chat/stream', expect.any(Object));
+    expect(global.fetch).toHaveBeenNthCalledWith(2, '/api/ai/command', expect.any(Object));
+    const lastMsg = result.current.messages[result.current.messages.length - 1];
+    expect(lastMsg.content).toContain('10 ngày');
+  });
 });

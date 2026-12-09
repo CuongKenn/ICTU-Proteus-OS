@@ -66,8 +66,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         Accept: "application/json",
       },
       body: JSON.stringify(body),
-      // Timeout 30s cho AI inference
-      signal: AbortSignal.timeout(30_000),
+      // Timeout 120s cho AI inference (khớp backend LLM timeout)
+      signal: AbortSignal.timeout(120_000),
     });
 
     const contentType = backendResponse.headers.get("content-type") ?? "";

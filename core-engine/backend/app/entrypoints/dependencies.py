@@ -660,7 +660,7 @@ def require_studio_delete_permission():
     return check_director_superadmin
 
 
-async def get_llm_port() -> AbstractLLMPort | None:
+async def get_llm_port(request: Request = None) -> AbstractLLMPort | None:
     """Inject LLM Provider qua AbstractLLMPort (hỗ trợ Local LLM & OpenAI API)."""
     provider = (
         (getattr(settings, "LLM_PROVIDER", "local_llm") or "local_llm").strip().lower()
@@ -668,6 +668,8 @@ async def get_llm_port() -> AbstractLLMPort | None:
     raw_base_url = (getattr(settings, "LLM_BASE_URL", "") or "").strip()
     raw_model = (getattr(settings, "LLM_MODEL_NAME", "") or "").strip()
     raw_api_key = (getattr(settings, "LLM_API_KEY", "") or "").strip()
+    app_state = getattr(getattr(request, "app", None), "state", None)
+    llm_http_client = getattr(app_state, "llm_http_client", None)
 
     if provider == "openai":
         openai_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
@@ -699,6 +701,7 @@ async def get_llm_port() -> AbstractLLMPort | None:
             base_url=base_url,
             model_name=model_name,
             api_key=api_key,
+            http_client=llm_http_client,
         )
 
     if raw_base_url == "":
@@ -712,6 +715,7 @@ async def get_llm_port() -> AbstractLLMPort | None:
         base_url=raw_base_url,
         model_name=model_name,
         api_key=raw_api_key or "dummy",
+        http_client=llm_http_client,
     )
 
 
