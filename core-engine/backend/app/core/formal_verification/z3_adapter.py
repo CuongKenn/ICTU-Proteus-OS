@@ -50,6 +50,8 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "quantity",
             "qty",
             "count",
+            "so_luong",
+            "so_luong_muon",
         ),
         (
             "available_qty",
@@ -62,6 +64,11 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "max_quantity",
             "remaining_quota",
             "quota_limit",
+            "so_luong_ton",
+            "ton_kho",
+            "han_muc",
+            "available_slots",
+            "max_enrollments",
         ),
     ),
     (
@@ -85,6 +92,8 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "max_seats",
             "seats",
             "available_seats",
+            "available_slots",
+            "max_enrollments",
         ),
     ),
     (
@@ -98,6 +107,8 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "total_cost",
             "contract_value",
             "spend_amount",
+            "gia_tri",
+            "gia_tri_hop_dong",
         ),
         (
             "remaining_budget",
@@ -105,6 +116,9 @@ _CAP_GROUPS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "budget_limit",
             "max_budget",
             "credit_limit",
+            "budget_remaining",
+            "ngan_sach_con_lai",
+            "han_muc_ngan_sach",
         ),
     ),
 )
@@ -118,6 +132,8 @@ _POSITIVE_NUMERIC_KEYS: tuple[str, ...] = (
     "seats_requested",
     "quantity",
     "qty",
+    "so_luong",
+    "so_luong_muon",
     "duration_days",
     "days",
     "hours",
@@ -140,6 +156,11 @@ _NON_NEGATIVE_NUMERIC_KEYS: tuple[str, ...] = (
     "budget",
     "allocated_amount",
     "spent_amount",
+    "contract_value",
+    "gia_tri",
+    "gia_tri_hop_dong",
+    "ngan_sach_con_lai",
+    "budget_remaining",
     "value",
     "estimated_value",
     "salary",
@@ -148,11 +169,16 @@ _NON_NEGATIVE_NUMERIC_KEYS: tuple[str, ...] = (
     "stock",
     "stock_qty",
     "available_qty",
+    "so_luong_ton",
+    "ton_kho",
+    "han_muc",
     "copies",
     "capacity",
     "max_capacity",
     "seats",
     "available_seats",
+    "available_slots",
+    "max_enrollments",
     "annual_leave_balance",
     "remaining_days",
     "remaining_budget",
@@ -167,6 +193,13 @@ _DATE_ORDER_PAIRS: tuple[tuple[str, str], ...] = (
     ("issue_date", "due_date"),
     ("borrow_date", "due_date"),
     ("check_in_date", "check_out_date"),
+    ("effective_date", "expiry_date"),
+    ("effective_date", "end_date"),
+    ("valid_from", "valid_to"),
+    ("signed_date", "expiry_date"),
+    ("planned_start_date", "planned_end_date"),
+    ("ngay_bat_dau", "ngay_ket_thuc"),
+    ("ngay_hieu_luc", "ngay_het_han"),
 )
 
 
@@ -747,8 +780,35 @@ class Z3FormalVerifier:
                     {p_key: p_disp},
                 )
 
-        # 6e. Thứ tự ngày hợp lệ (start_date <= end_date, borrow_date <= due_date...)
-        for s_key, e_key in _DATE_ORDER_PAIRS:
+        # 6e. Thứ tự ngày hợp lệ (start_date <= end_date, effective_date <= expiry_date...)
+        dynamic_pairs = list(_DATE_ORDER_PAIRS)
+        param_keys_str = [str(k) for k in check_params.keys()]
+        for k in param_keys_str:
+            if k.endswith("_start_date"):
+                pair_end = k[: -len("_start_date")] + "_end_date"
+                if pair_end in check_params and (k, pair_end) not in dynamic_pairs:
+                    dynamic_pairs.append((k, pair_end))
+            elif k.endswith("_from"):
+                pair_to = k[: -len("_from")] + "_to"
+                if pair_to in check_params and (k, pair_to) not in dynamic_pairs:
+                    v1 = check_params.get(k)
+                    v2 = check_params.get(pair_to)
+                    if (
+                        isinstance(v1, date | datetime)
+                        or (
+                            isinstance(v1, str)
+                            and bool(re.match(r"^\d{4}-\d{2}-\d{2}", v1.strip()))
+                        )
+                    ) and (
+                        isinstance(v2, date | datetime)
+                        or (
+                            isinstance(v2, str)
+                            and bool(re.match(r"^\d{4}-\d{2}-\d{2}", v2.strip()))
+                        )
+                    ):
+                        dynamic_pairs.append((k, pair_to))
+
+        for s_key, e_key in dynamic_pairs:
             s_raw = check_params.get(s_key)
             e_raw = check_params.get(e_key)
             if (
@@ -842,6 +902,11 @@ class Z3FormalVerifier:
                     break
         else:
             violated_constraint = "Z3 Solver returned unknown state"
+
+        if isinstance(counter_example, dict):
+            from app.core.use_cases.universal_read_bridge import sanitize_record
+
+            counter_example = sanitize_record(counter_example)
 
         proof = {
             "status": "UNSAT",

@@ -32,7 +32,9 @@ from app.core.domain.entities import AICommandStatus, TenantContext
 from app.core.domain.exceptions import (
     DSLInvalidParametersError as DomainDSLInvalidParametersError,
 )
+from app.core.domain.exceptions import InsufficientPermissionsError
 from app.core.domain.ports import AbstractChatOpsPort, AbstractWorkflowEnginePort
+from app.core.use_cases.action_catalog import split_plugin_action
 from app.core.use_cases.dsl_dry_run import DSLDryRunEngine
 from app.core.use_cases.dsl_validator import (
     DSLPermissionDeniedError,
@@ -41,7 +43,12 @@ from app.core.use_cases.dsl_validator import (
     DSLValidator,
 )
 from app.core.use_cases.hr_ai_bridge import execute_hr_write_action
+from app.core.use_cases.poka_yoke import (
+    enforce_transition_guard,
+    with_effective_process,
+)
 from app.core.use_cases.studio_ai_bridge import execute_studio_write_action
+from app.core.use_cases.universal_read_bridge import sanitize_record
 from app.core.use_cases.z3_context_hydrator import hydrate_z3_parameters
 from app.infrastructure.config import settings
 
@@ -382,6 +389,31 @@ class AICommandUseCase:
             return True, await self._query_digital_twin_context(
                 ctx=ctx, params=body.parameters or {}
             )
+
+        from app.core.use_cases.action_catalog import (
+            VIRTUAL_RECORD_READ_ACTION,
+            split_plugin_action,
+        )
+        from app.core.use_cases.universal_read_bridge import (
+            execute_universal_record_read,
+        )
+
+        split = split_plugin_action(body.action, manifest_parser=self.manifest_parser)
+        if split is not None and split[1] == VIRTUAL_RECORD_READ_ACTION:
+            db_session = (
+                self.session
+                or getattr(self.plugin_repo, "_session", None)
+                or getattr(self.ai_command_repo, "_session", None)
+            )
+            res = await execute_universal_record_read(
+                db_session,
+                self.manifest_parser,
+                self.role_repo,
+                ctx,
+                body.action,
+                body.parameters or {},
+            )
+            return True, res
 
         return False, None
 
@@ -822,7 +854,10 @@ class AICommandUseCase:
         return None
 
     async def _hydrate_z3_context(
-        self, body: AICommandDTO, ctx: TenantContext
+        self,
+        body: AICommandDTO,
+        ctx: TenantContext,
+        meta_out: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Nạp dữ liệu thực tế đa phân hệ (HR, Meeting, Finance, Studio) trên bản sao để không ghi bẩn body.parameters."""
         if not isinstance(body.parameters, dict):
@@ -832,7 +867,7 @@ class AICommandUseCase:
         if not isinstance(db_session, AsyncSession):
             return hydrated_params
         try:
-            await hydrate_z3_parameters(
+            meta = await hydrate_z3_parameters(
                 db_session,
                 ctx.tenant_id,
                 body.action,
@@ -840,6 +875,8 @@ class AICommandUseCase:
                 user_email=getattr(ctx, "email", None),
                 manifest_parser=self.manifest_parser,
             )
+            if isinstance(meta, dict) and meta_out is not None:
+                meta_out.update(meta)
             return hydrated_params
         except Exception as exc:
             logger.warning(
@@ -848,7 +885,82 @@ class AICommandUseCase:
                 error=str(exc),
                 tenant_id=str(ctx.tenant_id),
             )
+            if meta_out is not None:
+                meta_out["_z3_hydration_error"] = "hydration_exception"
+                meta_out["_z3_missing_context"] = True
+                meta_out["message"] = (
+                    "Không thể nạp dữ liệu thực tế từ cơ sở dữ liệu để kiểm chứng Z3."
+                )
             return dict(body.parameters)
+
+    def _enforce_poka_yoke_guard(
+        self,
+        action: str,
+        hydrated_params: dict[str, Any],
+        hydration_meta: dict[str, Any],
+        ctx: TenantContext,
+    ) -> dict[str, Any] | None:
+        """Kiểm tra Poka-Yoke state machine & required fields từ manifest.process trước khi vào hàng đợi HITL."""
+        if self.manifest_parser is None or not (
+            hasattr(self.manifest_parser, "parse")
+            or hasattr(self.manifest_parser, "get_manifest")
+        ):
+            return None
+        split = split_plugin_action(action, manifest_parser=self.manifest_parser)
+        plugin_code = hydration_meta.get("plugin_code") or (split[0] if split else None)
+        if not plugin_code:
+            return None
+        try:
+            manifest = (
+                self.manifest_parser.parse(plugin_code)
+                if hasattr(self.manifest_parser, "parse")
+                else self.manifest_parser.get_manifest(plugin_code)
+            )
+            if manifest is None:
+                return None
+            effective_manifest = with_effective_process(
+                manifest,
+                manifest_parser=self.manifest_parser,
+                plugin_code=plugin_code,
+            )
+        except Exception as exc:
+            logger.debug("Không nạp được manifest cho Poka-Yoke", error=str(exc))
+            return None
+
+        raw_updates = (
+            hydrated_params.get("updates")
+            if isinstance(hydrated_params.get("updates"), dict)
+            else {}
+        )
+        merged_payload = {**hydrated_params, **raw_updates}
+        target_table = hydration_meta.get("target_table") or merged_payload.get("table")
+        existing_record = hydration_meta.get("existing_record")
+        try:
+            enforce_transition_guard(
+                effective_manifest,
+                table=str(target_table) if target_table else None,
+                current_record=(
+                    existing_record if isinstance(existing_record, dict) else None
+                ),
+                update_payload=merged_payload,
+                user_roles=list(getattr(ctx, "roles", []) or []),
+                action=action,
+            )
+        except (
+            DomainDSLInvalidParametersError,
+            InsufficientPermissionsError,
+        ) as py_err:
+            err_msg = str(py_err)
+            return {
+                "status": "UNSAT",
+                "verified": False,
+                "solve_time_ms": 0.0,
+                "invariants_checked": ["poka_yoke_state_machine"],
+                "violated_constraint": err_msg,
+                "counter_example": {"poka_yoke_violation": err_msg},
+                "escalated_to_critical": False,
+            }
+        return None
 
     async def _reject_z3_unsat(
         self,
@@ -858,21 +970,40 @@ class AICommandUseCase:
         z3_proof: dict[str, Any],
         hydrated_params: dict[str, Any] | None = None,
     ) -> tuple[AICommandStatus, str, dict[str, Any]]:
-        """Xử lý thống nhất khi Z3 SMT Solver chặn lệnh do UNSAT (#873)."""
-        violated = z3_proof.get("violated_constraint") or "Model is UNSAT"
-        counter_example = z3_proof.get("counter_example") or {}
+        """Xử lý thống nhất khi Z3 SMT Solver hoặc Poka-Yoke chặn lệnh (UNSAT) (#873)."""
+        clean_proof = (
+            sanitize_record(z3_proof) if isinstance(z3_proof, dict) else z3_proof
+        )
+        violated = (
+            clean_proof.get("violated_constraint")
+            if isinstance(clean_proof, dict)
+            else None
+        ) or "Model is UNSAT"
+        counter_example = (
+            clean_proof.get("counter_example") or {}
+            if isinstance(clean_proof, dict)
+            else {}
+        )
         base_msg = (
             f"Từ chối thực hiện: Vi phạm ràng buộc toán học Z3 (UNSAT) — {violated}"
         )
         msg = base_msg
-        params = (
+        params = sanitize_record(
             hydrated_params
             if isinstance(hydrated_params, dict) and hydrated_params
             else (body.parameters if isinstance(body.parameters, dict) else {})
         )
 
         if isinstance(counter_example, dict):
-            if (
+            if "missing_context" in counter_example:
+                msg = (
+                    f"Từ chối thực hiện (Fail-Closed): {violated}"
+                    if not str(violated).startswith("Không")
+                    else str(violated)
+                )
+            elif "poka_yoke_violation" in counter_example:
+                msg = f"Vi phạm quy trình Poka-Yoke: {violated}"
+            elif (
                 "days" in counter_example
                 and "remaining_leave_balance" in counter_example
             ):
@@ -943,6 +1074,19 @@ class AICommandUseCase:
                     f"Vị trí nguồn và vị trí đích không được trùng nhau "
                     f"('{counter_example['from_location']}'). ({base_msg})"
                 )
+            elif (
+                any(
+                    str(inv).startswith("date_order:")
+                    for inv in (clean_proof.get("invariants_checked") or [])
+                    if isinstance(clean_proof, dict)
+                )
+                and len(counter_example) == 2
+            ):
+                vals = list(counter_example.values())
+                msg = (
+                    f"Ngày bắt đầu/hiệu lực ({vals[0]}) không được lớn hơn "
+                    f"ngày kết thúc/hết hạn ({vals[1]}). ({base_msg})"
+                )
         logger.warning(
             "AI Command blocked by Z3 Formal Verification",
             action=body.action,
@@ -953,7 +1097,7 @@ class AICommandUseCase:
             "error": msg,
             "action": body.action,
             "effect": body.effect,
-            "z3_verification": z3_proof,
+            "z3_verification": clean_proof,
         }
         await self.ai_command_repo.create_command(
             self._build_command_row(
@@ -965,7 +1109,7 @@ class AICommandUseCase:
                 dry_run_result={
                     "action": body.action,
                     "effect": body.effect,
-                    "z3_verification": z3_proof,
+                    "z3_verification": clean_proof,
                 },
             )
         )
@@ -977,7 +1121,7 @@ class AICommandUseCase:
             payload={
                 "action": body.action,
                 "error": msg,
-                "z3_verification": z3_proof,
+                "z3_verification": clean_proof,
             },
             status="failed",
         )
@@ -1057,7 +1201,10 @@ class AICommandUseCase:
         """
         Thực thi lệnh. Trả về (status, message, result).
         """
-        hydrated_params = await self._hydrate_z3_context(body, ctx)
+        hydration_meta: dict[str, Any] = {}
+        hydrated_params = await self._hydrate_z3_context(
+            body, ctx, meta_out=hydration_meta
+        )
         z3_dsl_payload = (
             {**asdict(body), "parameters": hydrated_params}
             if isinstance(body.parameters, dict) and hydrated_params
@@ -1129,6 +1276,39 @@ class AICommandUseCase:
             effective_effect = "read"
         body.effect = effective_effect
 
+        # 2a. Fail-Closed Context Hydration & Poka-Yoke State Machine Guard (#1005)
+        if effective_effect in ("write", "critical"):
+            if hydration_meta.get("_z3_hydration_error"):
+                err_code = str(hydration_meta["_z3_hydration_error"])
+                err_msg = str(hydration_meta.get("message") or err_code)
+                return await self._reject_z3_unsat(
+                    body,
+                    ctx,
+                    now,
+                    {
+                        "status": "UNSAT",
+                        "verified": False,
+                        "solve_time_ms": 0.0,
+                        "invariants_checked": ["fail_closed_context_hydration"],
+                        "violated_constraint": err_msg,
+                        "counter_example": {"missing_context": err_code},
+                        "escalated_to_critical": False,
+                    },
+                    hydrated_params=hydrated_params,
+                )
+
+            poka_yoke_unsat = self._enforce_poka_yoke_guard(
+                body.action, hydrated_params, hydration_meta, ctx
+            )
+            if poka_yoke_unsat is not None:
+                return await self._reject_z3_unsat(
+                    body,
+                    ctx,
+                    now,
+                    poka_yoke_unsat,
+                    hydrated_params=hydrated_params,
+                )
+
         # 2b. Z3 SMT Poka-yoke verification & budget dual-approval escalation (#873)
         try:
             z3_proof = await self._verify_z3(
@@ -1174,8 +1354,12 @@ class AICommandUseCase:
             body.effect = "critical"
 
         if effective_effect == "read":
-            # Lệnh Read → core actions chạy local, còn lại qua n8n webhook.
+            # Lệnh Read → core actions & wf_record_read chạy local, còn lại qua n8n webhook.
             try:
+                from app.core.use_cases.universal_read_bridge import (
+                    sanitize_read_response,
+                )
+
                 handled, local_result = await self._execute_local_read(body, ctx)
                 if handled:
                     response = local_result
@@ -1183,7 +1367,13 @@ class AICommandUseCase:
                     webhook_url = self._resolve_action_url(
                         body.action, tenant_id=ctx.tenant_id
                     )
-                    params = body.parameters or {}
+                    # Không truyền raw_input tiếng Việt sang workflow n8n để tránh lọc thô sai/rỗng;
+                    # raw_input vẫn được giữ nguyên trong body.parameters cho DB & Audit Log.
+                    params = {
+                        k: v
+                        for k, v in (body.parameters or {}).items()
+                        if k != "raw_input"
+                    }
                     plugin_code = (
                         body.action.split(".")[0] if "." in body.action else ""
                     )
@@ -1199,6 +1389,8 @@ class AICommandUseCase:
                         webhook_url=webhook_url,
                         payload=envelope,
                     )
+
+                response = sanitize_read_response(response)
 
                 # Lưu DB ngay (schema mới: parameters/dry_run JSONB)
                 await self.ai_command_repo.create_command(
@@ -1226,12 +1418,14 @@ class AICommandUseCase:
                     payload={"action": body.action, "effect": body.effect},
                     status="success",
                 )
-                # Hỗ trợ hiển thị Markdown đẹp trên giao diện nếu Plugin trả về
-                result_data = (
-                    response.get("markdown")
-                    if isinstance(response, dict) and "markdown" in response
-                    else response
-                )
+                # Giữ nguyên dict nếu có mảng `data` để ai_chat lọc/thống kê ngữ nghĩa;
+                # chỉ rút gọn markdown khi không có `data`.
+                if isinstance(response, dict) and "data" in response:
+                    result_data = response
+                elif isinstance(response, dict) and "markdown" in response:
+                    result_data = response.get("markdown")
+                else:
+                    result_data = response
                 return (
                     AICommandStatus.COMPLETED,
                     "Lệnh đọc dữ liệu đã thực thi thành công.",

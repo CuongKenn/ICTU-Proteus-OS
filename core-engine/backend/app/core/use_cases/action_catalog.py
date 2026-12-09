@@ -28,7 +28,10 @@ _KNOWN_PLUGIN_PREFIXES: dict[str, str] = {
     "it": "it-helpdesk-module",
 }
 VIRTUAL_RECORD_UPDATE_ACTION = "wf_record_update"
-VIRTUAL_PLUGIN_WORKFLOW_IDS: frozenset[str] = frozenset({VIRTUAL_RECORD_UPDATE_ACTION})
+VIRTUAL_RECORD_READ_ACTION = "wf_record_read"
+VIRTUAL_PLUGIN_WORKFLOW_IDS: frozenset[str] = frozenset(
+    {VIRTUAL_RECORD_UPDATE_ACTION, VIRTUAL_RECORD_READ_ACTION}
+)
 _SERVER_OWNED_HINT_COLS: frozenset[str] = frozenset(
     {
         "id",
@@ -211,20 +214,31 @@ def _append_manifest_actions(
     manifest: Any,
     prefix: str,
 ) -> None:
-    """Nạp các webhook workflows và `<prefix>.wf_record_update` của một plugin."""
+    """Nạp các webhook workflows và virtual read/update actions của một plugin."""
     emitted_update = False
+    emitted_read = False
     for wf in manifest.workflows or []:
         if getattr(wf, "trigger", None) != "webhook":
             continue
         action_id = getattr(wf, "id", None) or Path(wf.file).stem
         if action_id == VIRTUAL_RECORD_UPDATE_ACTION:
             emitted_update = True
+        if action_id == VIRTUAL_RECORD_READ_ACTION:
+            emitted_read = True
         actions.append(
             CatalogAction(
                 action=f"{prefix}.{action_id}",
                 effect_hint=infer_effect(action_id),
                 description=getattr(wf, "description", "")
                 or getattr(wf, "name", action_id),
+            )
+        )
+    if not emitted_read and _should_expose_record_read(manifest_parser, manifest):
+        actions.append(
+            CatalogAction(
+                action=f"{prefix}.{VIRTUAL_RECORD_READ_ACTION}",
+                effect_hint="read",
+                description=_build_plugin_read_description(manifest_parser, manifest),
             )
         )
     if not emitted_update and _should_expose_record_update(manifest_parser, manifest):
@@ -398,12 +412,167 @@ def _should_expose_record_update(manifest_parser: Any, manifest: Any) -> bool:
     return False
 
 
+def _is_catalog_secret_table(table_name: str) -> bool:
+    lower = str(table_name or "").strip().lower()
+    return any(
+        pat in lower
+        for pat in (
+            "payroll",
+            "salary",
+            "secret",
+            "credential",
+            "password",
+            "token",
+            "api_key",
+            "private_key",
+            "bank_account",
+            "totp",
+        )
+    )
+
+
+def _is_catalog_sensitive_col(col_name: str) -> bool:
+    from app.core.use_cases.manifest_validator import PROHIBITED_NGSI_COLUMNS
+
+    lower = str(col_name or "").strip().lower()
+    if lower in PROHIBITED_NGSI_COLUMNS:
+        return True
+    return any(
+        pat in lower
+        for pat in (
+            "password",
+            "passwd",
+            "secret",
+            "token",
+            "api_key",
+            "private_key",
+            "hash",
+            "credential",
+        )
+    )
+
+
+def _manifest_non_secret_tables(manifest_parser: Any, manifest: Any) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for t in getattr(getattr(manifest, "database", None), "tables", None) or []:
+        tstr = str(t or "").strip()
+        if tstr and tstr not in seen and not _is_catalog_secret_table(tstr):
+            seen.add(tstr)
+            ordered.append(tstr)
+    ui_schema = _load_plugin_ui_schema(
+        manifest_parser, str(getattr(manifest, "name", "") or "")
+    )
+    if ui_schema and isinstance(ui_schema.get("tabs"), list):
+        for tab in ui_schema["tabs"]:
+            if isinstance(tab, dict):
+                tstr = str(tab.get("table") or "").strip()
+                if tstr and tstr not in seen and not _is_catalog_secret_table(tstr):
+                    seen.add(tstr)
+                    ordered.append(tstr)
+    return ordered
+
+
+def _should_expose_record_read(manifest_parser: Any, manifest: Any) -> bool:
+    """Expose `<prefix>.wf_record_read` khi plugin có bảng chưa được workflow *_read bao phủ."""
+    tables = _manifest_non_secret_tables(manifest_parser, manifest)
+    if not tables:
+        return False
+    read_wf_ids = [
+        (getattr(wf, "id", None) or Path(wf.file).stem).lower()
+        for wf in (getattr(manifest, "workflows", None) or [])
+        if getattr(wf, "trigger", None) == "webhook"
+        and infer_effect(str(getattr(wf, "id", None) or Path(wf.file).stem)) == "read"
+    ]
+    if not read_wf_ids:
+        return True
+    uncovered = [
+        t
+        for t in tables
+        if not any(
+            t.lower() in wid or t.split("_", 1)[-1].lower() in wid
+            for wid in read_wf_ids
+        )
+    ]
+    return bool(uncovered)
+
+
+def _build_plugin_read_description(manifest_parser: Any, manifest: Any) -> str:
+    """Mô tả danh sách bảng & cột an toàn (đã loại cột NĐ 13/2023) cho `<prefix>.wf_record_read`."""
+    display = str(
+        getattr(manifest, "display_name", None)
+        or getattr(manifest, "name", None)
+        or "phân hệ"
+    ).strip()
+    ui_schema = _load_plugin_ui_schema(
+        manifest_parser, str(getattr(manifest, "name", "") or "")
+    )
+    if ui_schema and isinstance(ui_schema.get("tabs"), list) and ui_schema["tabs"]:
+        hints: list[str] = []
+        for tab in ui_schema["tabs"][:5]:
+            if not isinstance(tab, dict):
+                continue
+            table = str(tab.get("table") or "").strip()
+            if not table or _is_catalog_secret_table(table):
+                continue
+            label = str(tab.get("label") or table).strip()
+            cols = [
+                f"{c.get('key')}={c.get('label') or c.get('key')}"
+                for c in (tab.get("columns") or [])
+                if isinstance(c, dict)
+                and c.get("key")
+                and str(c.get("key")) not in _SERVER_OWNED_HINT_COLS
+                and not _is_catalog_sensitive_col(str(c.get("key")))
+            ]
+            col_summary = ", ".join(cols[:8])
+            if col_summary:
+                hints.append(f"{label} [table={table}: {col_summary}]")
+            else:
+                hints.append(f"{label} [table={table}]")
+        if hints:
+            return (
+                f"Đọc, tra cứu, lọc ngữ nghĩa hoặc thống kê bản ghi trong {display} "
+                f"(chọn `table`: {'; '.join(hints)})."
+            )
+
+    tables = _manifest_non_secret_tables(manifest_parser, manifest)
+    tables_str = ", ".join(tables[:8]) if tables else "dữ liệu phân hệ"
+    return (
+        f"Đọc, tra cứu, lọc ngữ nghĩa hoặc thống kê bản ghi trong {display} "
+        f"(chọn `table` trong: {tables_str})."
+    )
+
+
 def render_for_prompt(actions: list[CatalogAction], limit: int = 60) -> str:
-    lines = []
-    for a in actions[:limit]:
-        lines.append(f'- "{a.action}" (effect gợi ý: {a.effect_hint}) {a.description}')
-    if len(actions) > limit:
-        lines.append(f"... và {len(actions) - limit} actions khác.")
+    if len(actions) <= limit:
+        return "\n".join(
+            f'- "{a.action}" (effect gợi ý: {a.effect_hint}) {a.description}'
+            for a in actions
+        )
+
+    # Ưu tiên giữ core actions và toàn bộ actions `read` (bao gồm `wf_record_read`) trong quota 60
+    prioritized: list[CatalogAction] = []
+    seen_actions: set[str] = set()
+    for bucket in (
+        [a for a in actions if a.action.startswith("core.")],
+        [a for a in actions if a.effect_hint == "read"],
+        actions,
+    ):
+        for act in bucket:
+            if act.action in seen_actions:
+                continue
+            seen_actions.add(act.action)
+            prioritized.append(act)
+            if len(prioritized) >= limit:
+                break
+        if len(prioritized) >= limit:
+            break
+
+    lines = [
+        f'- "{a.action}" (effect gợi ý: {a.effect_hint}) {a.description}'
+        for a in prioritized
+    ]
+    lines.append(f"... và {len(actions) - len(prioritized)} actions khác.")
     return "\n".join(lines)
 
 
@@ -549,6 +718,14 @@ def resolve_plugin_code(
         if exact_mod.is_dir():
             mfile = exact_mod / "manifest.yaml"
             return _read_manifest_name(mfile) or exact_mod.name
+
+        for candidate_slug in (clean, clean.replace("_", "-")):
+            if not _PLUGIN_CODE_PATTERN.match(candidate_slug):
+                continue
+            exact_dir = pdir / candidate_slug
+            mfile = exact_dir / "manifest.yaml"
+            if exact_dir.is_dir() and mfile.is_file():
+                return _read_manifest_name(mfile) or exact_dir.name
 
         multi_matches = sorted(
             d
