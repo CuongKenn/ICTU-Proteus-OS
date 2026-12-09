@@ -10,7 +10,7 @@ import pytest
 
 from app.core.domain.entities import AICommandStatus
 from app.core.use_cases.action_catalog import FALLBACK_PROMPT_ACTIONS
-from app.core.use_cases.ai_chat import AIChatDTO, AIChatUseCase, MAX_PLAN_STEPS
+from app.core.use_cases.ai_chat import MAX_PLAN_STEPS, AIChatDTO, AIChatUseCase
 from app.core.use_cases.ai_command import AICommandDTO
 
 
@@ -82,9 +82,7 @@ def test_parse_plan_invalid_json(chat):
 def test_parse_plan_truncates(chat):
     import json
 
-    steps = [
-        {"action": f"a.{i}", "effect": "read", "parameters": {}} for i in range(6)
-    ]
+    steps = [{"action": f"a.{i}", "effect": "read", "parameters": {}} for i in range(6)]
     plan = chat._parse_plan(json.dumps({"goal": "g", "steps": steps}), _dto())
     assert len(plan) == MAX_PLAN_STEPS
 
@@ -130,8 +128,13 @@ def test_parse_react(chat):
 
 def _outcome(i, action, status, msg="ok", result=None):
     return {
-        "index": i, "command_id": str(uuid.uuid4()), "action": action,
-        "effect": "read", "status": status, "message": msg, "result": result,
+        "index": i,
+        "command_id": str(uuid.uuid4()),
+        "action": action,
+        "effect": "read",
+        "status": status,
+        "message": msg,
+        "result": result,
     }
 
 
@@ -289,10 +292,14 @@ async def test_execute_no_llm(uc_mock):
 
 @pytest.mark.asyncio
 async def test_execute_success_single(chat, uc_mock):
-    chat.llm_port = _llm('{"action": "core.chat.reply", "effect": "read", '
-                         '"parameters": {"reply": "Chào bạn!"}}')
+    chat.llm_port = _llm(
+        '{"action": "core.chat.reply", "effect": "read", '
+        '"parameters": {"reply": "Chào bạn!"}}'
+    )
     uc_mock.execute.return_value = (
-        AICommandStatus.COMPLETED, "ok", "Chào bạn!",
+        AICommandStatus.COMPLETED,
+        "ok",
+        "Chào bạn!",
     )
     st, msg, res = await chat.execute(_dto(), {"tenant_id": "t", "user_id": "u"})
     assert st == AICommandStatus.COMPLETED and msg == "Chào bạn!"
@@ -331,9 +338,7 @@ async def test_run_plan_failed_with_callbacks(chat, uc_mock):
     async def on_step(i, step, status, message):
         calls.append(i)
 
-    st, _, _ = await chat._run_plan(
-        [_cmd("a.1")], _dto(), {}, on_step=on_step
-    )
+    st, _, _ = await chat._run_plan([_cmd("a.1")], _dto(), {}, on_step=on_step)
     assert st == AICommandStatus.FAILED and calls == [0]
     # sync callback variant
     st2, _, _ = await chat._run_plan(
@@ -383,7 +388,9 @@ async def test_run_react_next_step_pending(chat, uc_mock):
     chat.llm_port = _llm('{"thought": "retry", "next_action": {"action": "a.2"}}')
     events = []
     st, _, _ = await chat._run_react(
-        [_cmd("a.1")], _dto(), {},
+        [_cmd("a.1")],
+        _dto(),
+        {},
         on_event=lambda e, p: events.append(e),
     )
     assert st == AICommandStatus.PENDING_APPROVAL
@@ -417,8 +424,12 @@ async def test_stream_no_llm(uc_mock):
 
 @pytest.mark.asyncio
 async def test_stream_astream_success(uc_mock):
-    llm = _StreamLLM(['{"action": "core.chat.reply", "effect": "read",',
-                      ' "parameters": {"reply": "hi"}}'])
+    llm = _StreamLLM(
+        [
+            '{"action": "core.chat.reply", "effect": "read",',
+            ' "parameters": {"reply": "hi"}}',
+        ]
+    )
     uc_mock.execute.return_value = (AICommandStatus.COMPLETED, "ok", "hi")
     c = AIChatUseCase(llm_port=llm, ai_command_use_case=uc_mock)
     events = [e async for e in c.execute_stream(_dto(), {"tenant_id": "t"})]
@@ -464,3 +475,40 @@ async def test_stream_exec_error_wrapped(uc_mock):
     c = AIChatUseCase(llm_port=llm, ai_command_use_case=uc_mock)
     events = [e async for e in c.execute_stream(_dto(), {})]
     assert events[-1]["status"] == "FAILED"
+
+
+@pytest.mark.asyncio
+async def test_stream_emits_live_ping_heartbeat_while_react_running(
+    uc_mock, monkeypatch
+):
+    import asyncio as _asyncio
+
+    monkeypatch.setattr("app.core.use_cases.ai_chat.STREAM_HEARTBEAT_INTERVAL_S", 0.02)
+
+    async def _slow_execute(step, ctx):
+        await _asyncio.sleep(0.06)
+        return (AICommandStatus.COMPLETED, "ok", {"data": [{"days": 12}]})
+
+    uc_mock.execute.side_effect = _slow_execute
+    llm = _StreamLLM(['{"action": "hr.wf_record_read", "effect": "read"}'])
+    c = AIChatUseCase(llm_port=llm, ai_command_use_case=uc_mock)
+
+    events = [e async for e in c.execute_stream(_dto("tra cứu nghỉ phép năm"), {})]
+    kinds = [e["event"] for e in events]
+    assert "ping" in kinds
+    assert "step" in kinds
+    assert kinds[-1] == "result"
+    assert events[-1]["status"] == "COMPLETED"
+
+
+@pytest.mark.asyncio
+async def test_build_messages_includes_leave_routing_guidance(uc_mock):
+    c = AIChatUseCase(
+        llm_port=_llm('{"action": "core.chat.reply"}'), ai_command_use_case=uc_mock
+    )
+    msgs = await c._build_messages({}, "tra cứu nghỉ phép năm")
+    sys_prompt = msgs[0]["content"]
+    assert "hr_leave_balances" in sys_prompt
+    assert "hr_leave_requests" in sys_prompt
+    assert "core.knowledge.search" in sys_prompt
+    assert "hr.wf_leave_request" in sys_prompt

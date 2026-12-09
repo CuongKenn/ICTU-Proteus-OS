@@ -111,3 +111,81 @@ async def test_delete_by_tenant_success(adapter, mock_client):
     assert isinstance(points_selector, Filter)
     assert points_selector.must[0].key == "tenant_id"
     assert points_selector.must[0].match.value == "tenant-1"
+
+
+@pytest.mark.asyncio
+async def test_ensure_models_async_runs_in_thread_and_honors_timeout(
+    adapter, monkeypatch
+):
+    import asyncio as _asyncio
+
+    called_in_thread = []
+    orig_to_thread = _asyncio.to_thread
+
+    async def _tracking_to_thread(fn, *args, **kwargs):
+        called_in_thread.append(getattr(fn, "__name__", str(fn)))
+        return await orig_to_thread(fn, *args, **kwargs)
+
+    monkeypatch.setattr(
+        "app.adapters.external.qdrant_adapter.asyncio.to_thread", _tracking_to_thread
+    )
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/var/cache/fastembed")
+
+    await adapter._ensure_models_async()
+    assert "_ensure_models" in called_in_thread
+    assert adapter._models_ensured is True
+
+
+@pytest.mark.asyncio
+async def test_ensure_models_async_timeout_raises_adapter_error(adapter, monkeypatch):
+    import asyncio as _asyncio
+
+    async def _slow_to_thread(fn, *args, **kwargs):
+        await _asyncio.sleep(0.05)
+
+    adapter.model_init_timeout = 0.005
+    monkeypatch.setattr(
+        "app.adapters.external.qdrant_adapter.asyncio.to_thread", _slow_to_thread
+    )
+
+    with pytest.raises(QdrantAdapterError, match="quá thời gian"):
+        await adapter._ensure_models_async()
+
+
+@pytest.mark.asyncio
+async def test_search_hybrid_offloads_to_sync_client_in_thread(
+    mock_client, monkeypatch
+):
+    with patch("app.adapters.external.qdrant_adapter.settings") as mock_settings:
+        mock_settings.QDRANT_URL = "http://qdrant.local"
+        mock_settings.QDRANT_DENSE_MODEL = (
+            "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
+        )
+        mock_settings.RAG_MIN_SCORE = 0.35
+        real_looking_adapter = QdrantAdapter(qdrant_client=mock_client)
+
+    real_looking_adapter._collection_ensured = True
+    real_looking_adapter._models_ensured = True
+    real_looking_adapter._hybrid = True
+
+    sync_client = MagicMock()
+    hit = MagicMock()
+    hit.id = "sync-1"
+    hit.score = 0.91
+    hit.document = "Quy chế nghỉ phép"
+    hit.metadata = {
+        "tenant_id": "tenant-1",
+        "doc_title": "HR",
+        "source_url": "/hr",
+        "chunk_index": 0,
+    }
+    sync_client.query.return_value = [hit]
+
+    monkeypatch.setattr(real_looking_adapter, "_can_use_sync_fastembed", lambda: True)
+    monkeypatch.setattr(real_looking_adapter, "_get_sync_client", lambda: sync_client)
+
+    results = await real_looking_adapter.search("tenant-1", "nghỉ phép", limit=3)
+    assert len(results) == 1
+    assert results[0]["id"] == "sync-1"
+    sync_client.query.assert_called_once()
+    mock_client.query.assert_not_called()

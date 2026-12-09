@@ -7,6 +7,7 @@
 import json
 import logging
 import re
+from contextlib import asynccontextmanager
 
 import httpx
 
@@ -133,19 +134,48 @@ def extract_json_object(text: str) -> str:
 
 
 class LocalLLMProvider(AbstractLLMPort):
-    def __init__(self, base_url: str, model_name: str, api_key: str = "dummy"):
+    def __init__(
+        self,
+        base_url: str,
+        model_name: str,
+        api_key: str = "dummy",
+        *,
+        http_client: httpx.AsyncClient | None = None,
+    ):
         self.base_url = base_url.rstrip("/")
         self.model_name = model_name
         self.api_key = api_key
+        self._http_client = http_client
 
-    async def ainvoke(self, messages: list[dict[str, str]]) -> LLMResponse:
+    @asynccontextmanager
+    async def _acquire_client(self):
+        """Tái sử dụng shared httpx.AsyncClient nếu có, ngược lại tạo client ngắn hạn."""
+        if self._http_client is not None and not getattr(
+            self._http_client, "is_closed", False
+        ):
+            yield self._http_client
+            return
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            yield client
+
+    async def ainvoke(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_tokens: int | None = None,
+    ) -> LLMResponse:
         """
         Gọi endpoint /chat/completions chuẩn OpenAI.
         messages = [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]
         """
-        return await self._post_chat(messages, extra={})
+        return await self._post_chat(messages, extra={}, max_tokens=max_tokens)
 
-    async def ainvoke_json(self, messages: list[dict[str, str]]) -> LLMResponse:
+    async def ainvoke_json(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_tokens: int | None = None,
+    ) -> LLMResponse:
         """Gọi LLM yêu cầu trả về JSON object (structured output).
 
         Gửi response_format json_object; server cũ không hỗ trợ (400) thì
@@ -153,14 +183,16 @@ class LocalLLMProvider(AbstractLLMPort):
         """
         try:
             return await self._post_chat(
-                messages, extra={"response_format": {"type": "json_object"}}
+                messages,
+                extra={"response_format": {"type": "json_object"}},
+                max_tokens=max_tokens,
             )
         except httpx.HTTPStatusError as e:
             if e.response is not None and e.response.status_code == 400:
                 logger.warning(
                     "LLM server không hỗ trợ response_format, fallback gọi thường."
                 )
-                return await self._post_chat(messages, extra={})
+                return await self._post_chat(messages, extra={}, max_tokens=max_tokens)
             raise
 
     def _build_payload(
@@ -168,15 +200,20 @@ class LocalLLMProvider(AbstractLLMPort):
         messages: list[dict[str, str]],
         stream: bool = False,
         extra: dict | None = None,
+        max_tokens: int | None = None,
     ) -> dict:
+        is_reasoning = _is_openai_reasoning_model(self.model_name)
         payload: dict = {
             "model": self.model_name,
             "messages": _prepare_messages(messages, self.model_name),
         }
-        if not _is_openai_reasoning_model(self.model_name):
+        if not is_reasoning:
             payload["temperature"] = 0.0
         if stream:
             payload["stream"] = True
+        if max_tokens is not None and max_tokens > 0:
+            token_key = "max_completion_tokens" if is_reasoning else "max_tokens"
+            payload[token_key] = int(max_tokens)
         if _is_qwen3_model(self.model_name):
             payload["think"] = False
             payload["chat_template_kwargs"] = {"enable_thinking": False}
@@ -184,18 +221,22 @@ class LocalLLMProvider(AbstractLLMPort):
             payload.update(extra)
         return payload
 
-    async def astream(self, messages: list[dict[str, str]]):
-        """Stream tokens SSE OpenAI-compatible (delta content từng chunk).
-
-        Async generator yield str. Server không hỗ trợ stream thì raise.
-        """
+    async def _stream_once(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        extra: dict | None = None,
+        max_tokens: int | None = None,
+    ):
         url = f"{self.base_url}/chat/completions"
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
-        payload = self._build_payload(messages, stream=True)
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        payload = self._build_payload(
+            messages, stream=True, extra=extra, max_tokens=max_tokens
+        )
+        async with self._acquire_client() as client:
             async with client.stream(
                 "POST", url, headers=headers, json=payload
             ) as response:
@@ -232,8 +273,49 @@ class LocalLLMProvider(AbstractLLMPort):
                     if delta:
                         yield delta
 
+    async def astream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        json_mode: bool = False,
+        max_tokens: int | None = None,
+    ):
+        """Stream tokens SSE OpenAI-compatible (delta content từng chunk).
+
+        Khi `json_mode=True`, gửi `response_format={"type": "json_object"}` và
+        tự fallback gọi thường nếu server trả HTTP 400.
+        """
+        extra = {"response_format": {"type": "json_object"}} if json_mode else {}
+        yielded_any = False
+        try:
+            async for delta in self._stream_once(
+                messages, extra=extra, max_tokens=max_tokens
+            ):
+                yielded_any = True
+                yield delta
+        except httpx.HTTPStatusError as e:
+            if (
+                json_mode
+                and not yielded_any
+                and e.response is not None
+                and e.response.status_code == 400
+            ):
+                logger.warning(
+                    "LLM stream server không hỗ trợ response_format, fallback gọi thường."
+                )
+                async for delta in self._stream_once(
+                    messages, extra={}, max_tokens=max_tokens
+                ):
+                    yield delta
+                return
+            raise
+
     async def _post_chat(
-        self, messages: list[dict[str, str]], extra: dict
+        self,
+        messages: list[dict[str, str]],
+        extra: dict,
+        *,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         """POST /chat/completions (dùng chung cho ainvoke/ainvoke_json)."""
         url = f"{self.base_url}/chat/completions"
@@ -241,11 +323,13 @@ class LocalLLMProvider(AbstractLLMPort):
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
-        payload = self._build_payload(messages, stream=False, extra=extra)
+        payload = self._build_payload(
+            messages, stream=False, extra=extra, max_tokens=max_tokens
+        )
 
         logger.info(f"Sending request to LLM at {url} with model {self.model_name}")
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with self._acquire_client() as client:
             try:
                 response = await client.post(url, headers=headers, json=payload)
                 response.raise_for_status()

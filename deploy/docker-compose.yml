@@ -524,8 +524,8 @@ services:
       target: backend
     container_name: proteus-backend
     restart: unless-stopped
-    mem_limit: 1g
-    cpus: 1.0
+    mem_limit: ${BACKEND_MEM_LIMIT:-2g}
+    cpus: ${BACKEND_CPUS:-2.0}
     read_only: true
     cap_drop:
       - ALL
@@ -536,6 +536,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      FASTEMBED_CACHE_PATH: /var/cache/fastembed
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-proteus}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proteus}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       KEYCLOAK_URL: http://keycloak:8080
@@ -588,6 +589,7 @@ services:
       - ../plugins:/plugins:ro
       - runtime-plugins-data:/runtime-plugins
       - exports-data:/app/data/exports
+      - fastembed-cache:/var/cache/fastembed
     depends_on:
       postgres:
         condition: service_healthy
@@ -831,3 +833,4 @@ volumes:
   mongo-data:
   runtime-plugins-data:
   exports-data:
+  fastembed-cache:

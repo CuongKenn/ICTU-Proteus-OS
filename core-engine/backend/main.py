@@ -99,6 +99,10 @@ async def lifespan(app: FastAPI):
     )
     # Khởi tạo các global clients
     app.state.http_client = httpx.AsyncClient(timeout=10.0)
+    app.state.llm_http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(120.0, connect=10.0),
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+    )
     app.state.qdrant_client = AsyncQdrantClient(url=settings.QDRANT_URL)
     app.state.redis_event_bus = RedisEventBusPublisher()
     app.state.redis_client = aioredis.from_url(
@@ -573,6 +577,7 @@ async def lifespan(app: FastAPI):
         pass
 
     await app.state.http_client.aclose()
+    await app.state.llm_http_client.aclose()
     await app.state.qdrant_client.close()
     await app.state.redis_event_bus.aclose()
     await app.state.redis_client.aclose()

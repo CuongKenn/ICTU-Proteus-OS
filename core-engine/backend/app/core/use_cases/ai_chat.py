@@ -8,6 +8,7 @@
 # - Persist memory server-side (best-effort, không chặn chat khi lỗi).
 # - execute_stream: SSE pipeline events (started/token/dsl/result).
 
+import asyncio
 import json
 import logging
 import re
@@ -62,6 +63,8 @@ MAX_PLAN_STEPS = 4
 # Tổng ≤ 1 (plan) + MAX_REACT_ITERS calls để vừa 4 steps tối đa (#792).
 MAX_REACT_ITERS = 3
 REACT_TIME_BUDGET_S = 75
+STREAM_HEARTBEAT_INTERVAL_S = 10.0
+PLAN_MAX_TOKENS = 1024
 
 # Chitchat và hỏi khả năng do LLM xử lý trực tiếp qua tool core.chat.reply
 # (catalog đã nằm trong prompt) — không fast-path regex để model quyết định.
@@ -443,6 +446,15 @@ class AIChatUseCase:
             "mô tả action nếu phân hệ có nhiều bảng) hoặc action `*_read` tương ứng "
             'của phân hệ đó (VD: "hr.wf_hr_employees_read") để lấy dữ liệu thật, '
             "KHÔNG từ chối.\n"
+            "Quy tắc phân biệt tra cứu NGHỈ PHÉP NĂM:\n"
+            "- Hỏi về QUY ĐỊNH, CHÍNH SÁCH, SỐ CẤP DUYỆT, NỘI QUY nghỉ phép "
+            '(VD: "quy định nghỉ phép năm thế nào", "nghỉ phép cần duyệt mấy cấp"): '
+            'CHỌN "core.knowledge.search".\n'
+            "- Hỏi về SỐ NGÀY PHÉP CÒN LẠI, SỐ DƯ PHÉP NĂM, hoặc DANH SÁCH ĐƠN NGHỈ PHÉP "
+            'của nhân viên/công ty (VD: "tra cứu nghỉ phép năm", "xem phép năm còn lại", '
+            '"danh sách đơn nghỉ phép"): CHỌN "hr.wf_record_read" với `parameters.table` '
+            'là `"hr_leave_balances"` (số dư phép) hoặc `"hr_leave_requests"` (đơn nghỉ phép); '
+            'TUYỆT ĐỐI KHÔNG chọn `"hr.wf_leave_request"` (chỉ dùng để tạo/duyệt đơn mới).\n'
             '- Chào/cảm ơn/tạm biệt ("xin chào", "hello", "cảm ơn", "bye"...): '
             'dùng "core.chat.reply" (parameters.reply TIẾNG VIỆT, xưng "tôi"), '
             "chào lại thân thiện + gợi ý 1-2 việc có thể làm.\n"
@@ -680,8 +692,37 @@ class AIChatUseCase:
 
     async def _llm_text(self, messages: list[dict[str, str]]) -> str:
         if hasattr(self.llm_port, "ainvoke_json"):
-            return (await self.llm_port.ainvoke_json(messages)).content
-        return (await self.llm_port.ainvoke(messages)).content
+            try:
+                res = await self.llm_port.ainvoke_json(
+                    messages, max_tokens=PLAN_MAX_TOKENS
+                )
+            except TypeError:
+                res = await self.llm_port.ainvoke_json(messages)
+            return res.content
+        try:
+            res = await self.llm_port.ainvoke(messages, max_tokens=PLAN_MAX_TOKENS)
+        except TypeError:
+            res = await self.llm_port.ainvoke(messages)
+        return res.content
+
+    async def _stream_json_plan(
+        self, messages: list[dict[str, str]]
+    ) -> AsyncIterator[str]:
+        """Stream JSON kế hoạch từ LLM có ép `json_mode=True` và giới hạn token."""
+        yielded = False
+        try:
+            stream_iter = self.llm_port.astream(
+                messages, json_mode=True, max_tokens=PLAN_MAX_TOKENS
+            )
+            async for delta in stream_iter:
+                yielded = True
+                yield delta
+            return
+        except TypeError:
+            if yielded:
+                raise
+        async for delta in self.llm_port.astream(messages):
+            yield delta
 
     async def _pending_preview(
         self, outcomes: list[dict[str, Any]]
@@ -1294,11 +1335,8 @@ class AIChatUseCase:
         try:
             # Mọi input đều qua LLM (kể cả chào hỏi — prompt đã dạy tool
             # core.chat.reply). Chỉ parse-rớt mới dùng fallback an toàn.
-            if hasattr(self.llm_port, "ainvoke_json"):
-                llm_response = await self.llm_port.ainvoke_json(messages)
-            else:
-                llm_response = await self.llm_port.ainvoke(messages)
-            plan = self._parse_plan(llm_response.content, dto)
+            plan_content = await self._llm_text(messages)
+            plan = self._parse_plan(plan_content, dto)
             await self._persist_turn(
                 ctx, dto.session_id, "user", dto.natural_language_input
             )
@@ -1343,15 +1381,13 @@ class AIChatUseCase:
         full_text: list[str] = []
         try:
             if hasattr(self.llm_port, "astream"):
-                async for delta in self.llm_port.astream(messages):
+                async for delta in self._stream_json_plan(messages):
                     if delta:
                         full_text.append(delta)
                         yield {"event": "token", "delta": delta}
                 content = "".join(full_text)
-            elif hasattr(self.llm_port, "ainvoke_json"):
-                content = (await self.llm_port.ainvoke_json(messages)).content
             else:
-                content = (await self.llm_port.ainvoke(messages)).content
+                content = await self._llm_text(messages)
         except Exception as e:
             logger.error(f"LLM stream error: {e}")
             yield {
@@ -1370,18 +1406,34 @@ class AIChatUseCase:
         await self._persist_turn(
             ctx, dto.session_id, "user", dto.natural_language_input
         )
-        step_events: list[dict[str, Any]] = []
+        event_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
         async def _emit(etype: str, payload: dict[str, Any]) -> None:
-            if etype == "thought":
-                step_events.append({"thought": True, **payload})
-            else:
-                step_events.append(payload)
+            event_name = "thought" if etype == "thought" else "step"
+            event_queue.put_nowait({"event": event_name, **payload})
 
+        async def _run_react_bg() -> tuple[AICommandStatus, str, dict]:
+            try:
+                return await self._run_react(
+                    command_dtos, dto, ctx, on_event=_emit, template=template
+                )
+            finally:
+                event_queue.put_nowait(None)
+
+        react_task = asyncio.create_task(_run_react_bg())
         try:
-            overall, message, result = await self._run_react(
-                command_dtos, dto, ctx, on_event=_emit, template=template
-            )
+            while True:
+                try:
+                    queued_event = await asyncio.wait_for(
+                        event_queue.get(), timeout=STREAM_HEARTBEAT_INTERVAL_S
+                    )
+                except TimeoutError:
+                    yield {"event": "ping"}
+                    continue
+                if queued_event is None:
+                    break
+                yield queued_event
+            overall, message, result = await react_task
         except Exception as e:
             logger.error(f"Error in AIChatUseCase stream: {e}")
             overall, message, result = (
@@ -1389,8 +1441,15 @@ class AIChatUseCase:
                 f"Lỗi hệ thống: {e}",
                 {"detail": str(e)},
             )
-        for se in step_events:
-            yield {"event": "thought" if se.pop("thought", False) else "step", **se}
+        finally:
+            if not react_task.done():
+                react_task.cancel()
+                try:
+                    await react_task
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    pass
         first_cmd = command_dtos[0].command_id if command_dtos else None
         await self._persist_turn(ctx, dto.session_id, "assistant", message, first_cmd)
         res_event: dict[str, Any] = {
