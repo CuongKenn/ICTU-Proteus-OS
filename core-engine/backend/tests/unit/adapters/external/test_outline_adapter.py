@@ -88,3 +88,36 @@ async def test_outline_adapter_accepts_client_in_init():
         mock_client.post.assert_called_once()
         await adapter.aclose()
         mock_client.aclose.assert_called_once()
+
+
+def test_outline_adapter_sets_x_forwarded_proto_when_public_url_is_https():
+    with patch("app.adapters.external.outline_adapter.settings") as mock_settings:
+        mock_settings.OUTLINE_URL = "http://outline:3000"
+        mock_settings.outline_public_base = "https://wiki.nttspace.online"
+        mock_settings.OUTLINE_API_KEY = "test-key"
+        adapter = OutlineAdapter()
+        assert adapter.headers.get("X-Forwarded-Proto") == "https"
+
+
+@pytest.mark.asyncio
+async def test_outline_adapter_retries_405_with_x_forwarded_proto_https():
+    req = httpx.Request("POST", "http://outline:3000/api/collections.list")
+    resp_405 = httpx.Response(405, request=req)
+    resp_200 = httpx.Response(200, json={"data": [{"id": "c-1"}]}, request=req)
+
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_client.post = AsyncMock(side_effect=[resp_405, resp_200])
+
+    with patch("app.adapters.external.outline_adapter.settings") as mock_settings:
+        mock_settings.OUTLINE_URL = "http://outline:3000"
+        mock_settings.outline_public_base = "http://outline:3000"
+        mock_settings.OUTLINE_API_KEY = "test-key"
+        adapter = OutlineAdapter(client=mock_client)
+        assert "X-Forwarded-Proto" not in adapter.headers
+
+        colls = await adapter.list_collections()
+        assert colls == [{"id": "c-1"}]
+        assert mock_client.post.await_count == 2
+        assert adapter.headers.get("X-Forwarded-Proto") == "https"
+        second_headers = mock_client.post.await_args_list[1].kwargs["headers"]
+        assert second_headers.get("X-Forwarded-Proto") == "https"

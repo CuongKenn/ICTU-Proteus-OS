@@ -48,34 +48,66 @@ class OutlineAdapter(AbstractDocumentSourcePort):
 
     def __init__(self, client: httpx.AsyncClient | None = None):
         self._client = client
-        self.base_url = settings.OUTLINE_URL.rstrip("/")
-        self.public_base_url = getattr(settings, "outline_public_base", self.base_url)
+        self.base_url = str(getattr(settings, "OUTLINE_URL", "") or "").rstrip("/")
+        raw_public = getattr(settings, "outline_public_base", self.base_url)
+        self.public_base_url = (
+            raw_public.rstrip("/")
+            if isinstance(raw_public, str) and raw_public
+            else self.base_url
+        )
         self.api_key = settings.OUTLINE_API_KEY
         self.headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
+        if self.base_url.startswith("http://") and self.public_base_url.startswith(
+            "https://"
+        ):
+            # Outline production chạy FORCE_HTTPS=true (koa-sslify): gọi nội bộ qua HTTP
+            # cần X-Forwarded-Proto=https để tránh bị từ chối 405 Method Not Allowed.
+            self.headers["X-Forwarded-Proto"] = "https"
 
     async def aclose(self) -> None:
         if self._client:
             await self._client.aclose()
+
+    async def _post_with_client(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        payload: dict[str, Any],
+        *,
+        timeout: float,
+    ) -> httpx.Response:
+        response = await client.post(
+            url, headers=self.headers, json=payload, timeout=timeout
+        )
+        if (
+            response.status_code == 405
+            and self.base_url.startswith("http://")
+            and "X-Forwarded-Proto" not in self.headers
+        ):
+            self.headers["X-Forwarded-Proto"] = "https"
+            response = await client.post(
+                url, headers=self.headers, json=payload, timeout=timeout
+            )
+        response.raise_for_status()
+        return response
 
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         """POST tới Outline API, trả JSON gốc (đã raise nếu lỗi)."""
         url = f"{self.base_url}{path}"
         try:
             if self._client is not None:
-                response = await self._client.post(
-                    url, headers=self.headers, json=payload, timeout=15.0
+                response = await self._post_with_client(
+                    self._client, url, payload, timeout=15.0
                 )
-                response.raise_for_status()
                 return response.json()
             async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    url, headers=self.headers, json=payload, timeout=15.0
+                response = await self._post_with_client(
+                    client, url, payload, timeout=15.0
                 )
-                response.raise_for_status()
                 return response.json()
         except httpx.HTTPError as e:
             logger.error("Outline API error (%s): %s", path, e)
@@ -342,10 +374,9 @@ class OutlineAdapter(AbstractDocumentSourcePort):
 
         if self._client is not None:
             try:
-                response = await self._client.post(
-                    url, headers=self.headers, json=payload, timeout=10.0
+                response = await self._post_with_client(
+                    self._client, url, payload, timeout=10.0
                 )
-                response.raise_for_status()
                 data = response.json().get("data", [])
                 for doc in data:
                     url_id = doc.get("urlId", "")
@@ -359,10 +390,9 @@ class OutlineAdapter(AbstractDocumentSourcePort):
 
         async with httpx.AsyncClient() as client:
             try:
-                response = await client.post(
-                    url, headers=self.headers, json=payload, timeout=10.0
+                response = await self._post_with_client(
+                    client, url, payload, timeout=10.0
                 )
-                response.raise_for_status()
                 data = response.json().get("data", [])
                 for doc in data:
                     url_id = doc.get("urlId", "")
