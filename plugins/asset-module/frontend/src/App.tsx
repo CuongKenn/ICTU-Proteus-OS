@@ -52,7 +52,7 @@ export function AssetModuleApp(props: { subPath: string; navigate: (sub: string)
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'assets' && <AssetsPage />}
       {route === 'maintenance' && <MaintenancePage />}
       {route === 'disposals' && <DisposalsPage />}

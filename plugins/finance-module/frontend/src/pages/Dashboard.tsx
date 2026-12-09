@@ -1,16 +1,32 @@
 // Copyright (c) 2026 CuongKenn & ICTU Team
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Finance Module — Tổng quan: KPI thu/chi + chờ duyệt + hóa đơn sắp hạn.
+// Finance Module — Tổng quan: KPI thu/chi + Donut hóa đơn + Ngân sách vs Thực chi + giao dịch gần đây.
 import React, { useEffect, useState } from 'react';
-import { INVOICE_STATUS_LABEL, formatVND, type ExpenseRequest, type FinanceInvoice, type FinanceTransaction } from '../types';
+import { ArrowDownRight, ArrowUpRight, Clock, Scale } from 'lucide-react';
+import {
+  DeadlineBadge,
+  DonutStatusChart,
+  MetricKpiCard,
+  TrendBarAreaChart,
+  formatCompactNumber,
+} from '@shared/charts';
+import {
+  INVOICE_STATUS_LABEL,
+  formatVND,
+  type ExpenseRequest,
+  type FinanceBudget,
+  type FinanceInvoice,
+  type FinanceTransaction,
+} from '../types';
 import { errText, reasonText, useStore } from '../lib/useStore';
-import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, SimpleBadge, StatCard, TableWrap, td, th } from '../components/ui';
+import { C, DataSourceBar, EmptyRow, InlineError, LoadingSkeleton, SimpleBadge, TableWrap, td, th } from '../components/ui';
 
-export function Dashboard() {
+export function Dashboard(props?: { onNavigate?: (sub: string) => void }) {
   const { mode, store, reason, message } = useStore();
   const [txns, setTxns] = useState<FinanceTransaction[]>([]);
   const [invoices, setInvoices] = useState<FinanceInvoice[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRequest[]>([]);
+  const [budgets, setBudgets] = useState<FinanceBudget[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,15 +37,17 @@ export function Dashboard() {
       setLoading(true);
       setError(null);
       try {
-        const [t, iv, ex] = await Promise.all([
+        const [t, iv, ex, bg] = await Promise.all([
           store.listTransactions(),
           store.listInvoices(),
           store.listExpenses(),
+          store.listBudgets().catch(() => [] as FinanceBudget[]),
         ]);
         if (!cancelled) {
           setTxns(t);
           setInvoices(iv);
           setExpenses(ex);
+          setBudgets(bg);
         }
       } catch (e) {
         if (!cancelled) setError(errText(e));
@@ -49,6 +67,57 @@ export function Dashboard() {
   const pendingExpenses = expenses.filter((e) => e.status === 'PENDING');
   const pendingExpenseSum = pendingExpenses.reduce((s, e) => s + e.amount, 0);
   const overdue = invoices.filter((i) => i.status === 'OVERDUE');
+
+  const invoiceStatusCounts = invoices.reduce<Record<string, number>>((acc, inv) => {
+    acc[inv.status] = (acc[inv.status] ?? 0) + 1;
+    return acc;
+  }, {});
+  const invoiceDonut = (Object.keys(INVOICE_STATUS_LABEL) as Array<keyof typeof INVOICE_STATUS_LABEL>).map(
+    (st) => ({
+      key: st,
+      label: INVOICE_STATUS_LABEL[st],
+      value: invoiceStatusCounts[st] ?? 0,
+    }),
+  );
+
+  // Ngân sách dự toán vs Thực chi theo hạng mục (fallback Thu/Chi theo danh mục)
+  const budgetChart = (() => {
+    if (budgets.length > 0) {
+      const grouped = new Map<string, { allocated: number; spent: number }>();
+      for (const b of budgets) {
+        const key = b.category || b.month || 'Khác';
+        const cur = grouped.get(key) ?? { allocated: 0, spent: 0 };
+        cur.allocated += Number(b.allocated_amount || 0);
+        cur.spent += Number(b.spent_amount || 0);
+        grouped.set(key, cur);
+      }
+      return {
+        isBudget: true,
+        data: Array.from(grouped.entries()).map(([name, v]) => ({
+          name,
+          allocated: v.allocated,
+          spent: v.spent,
+        })),
+      };
+    }
+    const grouped = new Map<string, { credit: number; debit: number }>();
+    for (const t of txns) {
+      const key = t.category || 'Khác';
+      const cur = grouped.get(key) ?? { credit: 0, debit: 0 };
+      if (t.type === 'CREDIT') cur.credit += t.amount;
+      else cur.debit += t.amount;
+      grouped.set(key, cur);
+    }
+    return {
+      isBudget: false,
+      data: Array.from(grouped.entries()).map(([name, v]) => ({
+        name,
+        credit: v.credit,
+        debit: v.debit,
+      })),
+    };
+  })();
+
   const recent = [...txns].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)).slice(0, 5);
   const upcomingInvoices = [...invoices]
     .filter((i) => i.status === 'PENDING' || i.status === 'OVERDUE')
@@ -60,10 +129,71 @@ export function Dashboard() {
       <DataSourceBar mode={mode} reasonText={reasonText(reason)} message={message} />
       <InlineError text={error} onClose={() => setError(null)} />
       <div className="mfe-kpi-grid">
-        <StatCard label="Tổng thu" value={formatVND(totalIn)} sub={`${txns.filter((t) => t.type === 'CREDIT').length} giao dịch`} />
-        <StatCard label="Tổng chi" value={formatVND(totalOut)} sub={`${txns.filter((t) => t.type === 'DEBIT').length} giao dịch`} />
-        <StatCard label="Số dư (thu − chi)" value={formatVND(totalIn - totalOut)} />
-        <StatCard label="Chờ duyệt chi" value={String(pendingExpenses.length)} sub={formatVND(pendingExpenseSum)} />
+        <MetricKpiCard
+          label="Tổng thu"
+          value={formatCompactNumber(totalIn, true)}
+          sub={`${txns.filter((t) => t.type === 'CREDIT').length} giao dịch · ${formatVND(totalIn)}`}
+          tone="success"
+          icon={<ArrowUpRight size={16} />}
+          onClick={props?.onNavigate ? () => props.onNavigate!('/transactions') : undefined}
+        />
+        <MetricKpiCard
+          label="Tổng chi"
+          value={formatCompactNumber(totalOut, true)}
+          sub={`${txns.filter((t) => t.type === 'DEBIT').length} giao dịch · ${formatVND(totalOut)}`}
+          tone="danger"
+          icon={<ArrowDownRight size={16} />}
+          onClick={props?.onNavigate ? () => props.onNavigate!('/transactions') : undefined}
+        />
+        <MetricKpiCard
+          label="Số dư (thu − chi)"
+          value={formatCompactNumber(totalIn - totalOut, true)}
+          sub={formatVND(totalIn - totalOut)}
+          tone="accent"
+          icon={<Scale size={16} />}
+        />
+        <MetricKpiCard
+          label="Chờ duyệt chi"
+          value={pendingExpenses.length}
+          sub={`${formatVND(pendingExpenseSum)} · ${overdue.length} HĐ quá hạn`}
+          tone="warning"
+          alert={pendingExpenses.length > 0 || overdue.length > 0}
+          icon={<Clock size={16} />}
+          onClick={props?.onNavigate ? () => props.onNavigate!('/expenses') : undefined}
+        />
+      </div>
+
+      <div className="mfe-panel-grid" style={{ marginBottom: '1.15rem' }}>
+        <div className="mfe-panel">
+          <h4 className="mfe-panel-title">Phân bổ trạng thái hóa đơn</h4>
+          <DonutStatusChart
+            data={invoiceDonut}
+            totalLabel="Hóa đơn"
+            onSelectStatus={props?.onNavigate ? () => props.onNavigate!('/invoices') : undefined}
+          />
+        </div>
+
+        <div className="mfe-panel">
+          <h4 className="mfe-panel-title">
+            {budgetChart.isBudget ? 'Ngân sách dự toán vs Thực chi' : 'Thu / Chi theo hạng mục'}
+          </h4>
+          <TrendBarAreaChart
+            data={budgetChart.data}
+            xKey="name"
+            currency
+            series={
+              budgetChart.isBudget
+                ? [
+                    { dataKey: 'allocated', label: 'Dự toán', color: 'var(--mfe-accent)' },
+                    { dataKey: 'spent', label: 'Thực chi', color: 'var(--mfe-warning)' },
+                  ]
+                : [
+                    { dataKey: 'credit', label: 'Thu', color: 'var(--mfe-success)' },
+                    { dataKey: 'debit', label: 'Chi', color: 'var(--mfe-danger)' },
+                  ]
+            }
+          />
+        </div>
       </div>
 
       <div className="mfe-panel-grid">
@@ -115,7 +245,9 @@ export function Dashboard() {
                       <b style={{ color: C.text }}>{i.invoice_number}</b>
                       <div style={{ color: C.muted, fontSize: '.78rem' }}>{i.vendor_name}</div>
                     </td>
-                    <td style={{ ...td, whiteSpace: 'nowrap' }}>{i.due_date}</td>
+                    <td style={td}>
+                      <DeadlineBadge date={i.due_date} completed={i.status === 'PAID'} />
+                    </td>
                     <td style={td}>
                       <SimpleBadge
                         text={INVOICE_STATUS_LABEL[i.status] ?? i.status}

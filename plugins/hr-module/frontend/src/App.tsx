@@ -53,7 +53,7 @@ export function HrModuleApp(props: { subPath: string; navigate: (sub: string) =>
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'employees' && <EmployeesPage />}
       {route === 'leaves' && <LeavesPage />}
       {route === 'departments' && <DepartmentsPage />}
