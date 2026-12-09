@@ -475,9 +475,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       if (!res.ok) {
         get().addToast(
           "error",
-          data?.detail || data?.message || "Không thể xử lý yêu cầu phê duyệt."
+          data?.detail ||
+            data?.message ||
+            data?.error ||
+            "Không thể xử lý yêu cầu phê duyệt."
         );
-        if (res.status === 409) {
+        if (res.status === 400 || res.status === 409 || res.status === 502) {
           void get().fetchServerNotifications();
         }
         return false;

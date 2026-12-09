@@ -240,6 +240,9 @@ export const KnowledgeTab: React.FC = () => {
   // P.A.R.A Knowledge Space ([H] Human Space — Issue #875)
   const [paraSpaces, setParaSpaces] =
     useState<ParaSpaceItem[]>(DEFAULT_PARA_SPACES);
+  const [paraMode, setParaMode] = useState<"outline" | "local_para" | null>(
+    null
+  );
   const [selectedParaSpace, setSelectedParaSpace] = useState<
     ParaSpaceKey | "ALL"
   >("ALL");
@@ -294,6 +297,10 @@ export const KnowledgeTab: React.FC = () => {
     try {
       const res = await api.get("/v1/ai/knowledge/para/spaces");
       setParaSpaces(mergeParaSpaces(res.data));
+      const modeVal = res.data?.mode;
+      if (modeVal === "outline" || modeVal === "local_para") {
+        setParaMode(modeVal);
+      }
     } catch (err) {
       logger.debug("P.A.R.A spaces using local defaults", err);
     }
@@ -316,12 +323,24 @@ export const KnowledgeTab: React.FC = () => {
       const res = await api.post("/v1/ai/knowledge/para/bootstrap", {});
       if (res.data) {
         setParaSpaces(mergeParaSpaces(res.data));
+        const modeVal = res.data?.mode;
+        if (modeVal === "outline" || modeVal === "local_para") {
+          setParaMode(modeVal);
+        }
       }
       await fetchParaSpaces();
-      setParaNotice({
-        kind: "success",
-        text: "Đã khởi tạo chuẩn không gian tri thức P.A.R.A (1. Projects, 2. Areas, 3. Resources, 4. Archives) trên Outline Wiki!",
-      });
+      const resolvedMode = res.data?.mode;
+      setParaNotice(
+        resolvedMode === "local_para"
+          ? {
+              kind: "info",
+              text: "Hệ thống đang dùng không gian P.A.R.A cục bộ (Outline Wiki chưa sẵn sàng hoặc chưa cấu hình OUTLINE_API_KEY).",
+            }
+          : {
+              kind: "success",
+              text: "Đã khởi tạo chuẩn không gian tri thức P.A.R.A (1. Projects, 2. Areas, 3. Resources, 4. Archives) trên Outline Wiki!",
+            }
+      );
     } catch (err: any) {
       logger.error("Failed to bootstrap P.A.R.A spaces", err);
       setParaNotice({
@@ -628,10 +647,20 @@ export const KnowledgeTab: React.FC = () => {
               variant="accent"
               onClick={() => void doBootstrapPara()}
               isLoading={bootstrappingPara}
+              disabled={paraMode === "outline"}
               className="btn-sm"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Khởi tạo chuẩn P.A.R.A
+              {paraMode === "outline" ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Đã khởi tạo P.A.R.A
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Khởi tạo chuẩn P.A.R.A
+                </>
+              )}
             </Button>
           </div>
         </div>

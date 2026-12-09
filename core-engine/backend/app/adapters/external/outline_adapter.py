@@ -114,14 +114,39 @@ class OutlineAdapter(AbstractDocumentSourcePort):
             raise OutlineAdapterError(f"Failed to call {path}: {str(e)}") from e
 
     async def list_collections(self) -> list[dict[str, Any]]:
-        """Lấy danh sách collections (để chọn nơi publish tài liệu)."""
+        """Lấy toàn bộ danh sách collections (hỗ trợ phân trang Outline API)."""
         if not self.api_key:
             return []
-        data = await self._post("/api/collections.list", {"limit": 100})
-        return data.get("data") or []
+        limit = 100
+        offset = 0
+        all_items: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for _ in range(10):
+            payload: dict[str, Any] = {"limit": limit}
+            if offset > 0:
+                payload["offset"] = offset
+            data = await self._post("/api/collections.list", payload)
+            batch = data.get("data") or []
+            if not batch:
+                break
+            for item in batch:
+                item_id = str(item.get("id") or "")
+                if item_id and item_id in seen_ids:
+                    continue
+                if item_id:
+                    seen_ids.add(item_id)
+                all_items.append(item)
+            next_path = (data.get("pagination") or {}).get("nextPath")
+            if len(batch) < limit or not next_path:
+                break
+            offset += limit
+        return all_items
 
     async def create_collection(
-        self, name: str, description: str = ""
+        self,
+        name: str,
+        description: str = "",
+        permission: str | None = "read_write",
     ) -> dict[str, Any]:
         """Tạo một collection mới trên Outline Wiki (`POST /api/collections.create`)."""
         if not self.api_key:
@@ -132,6 +157,8 @@ class OutlineAdapter(AbstractDocumentSourcePort):
         payload: dict[str, Any] = {"name": clean_name}
         if description:
             payload["description"] = description
+        if permission:
+            payload["permission"] = permission
         data = (await self._post("/api/collections.create", payload)).get("data") or {}
         raw_url = data.get("url", "")
         full_url = (
@@ -168,7 +195,19 @@ class OutlineAdapter(AbstractDocumentSourcePort):
         ]
 
     @staticmethod
+    def _unescape_markdown(raw: Any) -> str:
+        """Chuẩn hóa ký tự escape Markdown do Outline tự chèn (VD: `\\[tenant:...\\]`)."""
+        text = str(raw or "")
+        return (
+            text.replace(r"\[", "[")
+            .replace(r"\]", "]")
+            .replace(r"\_", "_")
+            .replace(r"\-", "-")
+        )
+
+    @classmethod
     def _match_tenant_para_collection(
+        cls,
         collections: list[dict[str, Any]],
         *,
         tenant_id: str,
@@ -177,8 +216,8 @@ class OutlineAdapter(AbstractDocumentSourcePort):
         tid = str(tenant_id or "").strip()
         if not tid:
             for coll in collections:
-                desc = str(coll.get("description") or "")
-                cname = str(coll.get("name") or "").strip()
+                desc = cls._unescape_markdown(coll.get("description")).strip()
+                cname = cls._unescape_markdown(coll.get("name")).strip()
                 if "[tenant:" not in desc and cname == space_name:
                     return coll
             return None
@@ -186,8 +225,8 @@ class OutlineAdapter(AbstractDocumentSourcePort):
         tenant_tag = f"[tenant:{tid}]"
         # Chỉ khớp collection mang định danh của đúng tenant (chống rò rỉ #883)
         for coll in collections:
-            desc = str(coll.get("description") or "")
-            cname = str(coll.get("name") or "").strip()
+            desc = cls._unescape_markdown(coll.get("description")).strip()
+            cname = cls._unescape_markdown(coll.get("name")).strip()
             has_marker = tenant_tag in desc or tenant_tag in cname
             if not has_marker and len(tid) >= 4 and "[tenant:" not in desc:
                 has_marker = (
@@ -271,6 +310,18 @@ class OutlineAdapter(AbstractDocumentSourcePort):
                 )
                 if found and found.get("id"):
                     coll_id = str(found["id"])
+                    if "permission" in found and found.get("permission") is None:
+                        try:
+                            await self._post(
+                                "/api/collections.update",
+                                {"id": coll_id, "permission": "read_write"},
+                            )
+                        except Exception as perm_exc:
+                            logger.warning(
+                                "Không thể nâng cấp quyền read_write cho collection %s: %s",
+                                coll_id,
+                                perm_exc,
+                            )
                     raw_url = str(found.get("url") or "")
                     full_url = (
                         raw_url

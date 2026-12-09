@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Project Module — Dự án: search/filter + CRUD + đổi trạng thái.
 import React, { useCallback, useEffect, useState } from 'react';
-import { formatVND, PROJECT_STATUS_LABEL, type Project, type ProjectStatus, type ProjectTask } from '../types';
+import { formatVND, PROJECT_STATUS_LABEL, type DirectoryMember, type Project, type ProjectStatus, type ProjectTask } from '../types';
 import { bffBase } from '../lib/api';
 import { errText, reasonText, useStore } from '../lib/useStore';
 import { Badge, Btn, C, DataSourceBar, InlineError, Input, Modal, Select, TableWrap, Toolbar, td, th } from '../components/ui';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface ProcessTransitionRule {
   from: string;
@@ -51,6 +53,7 @@ export function ProjectsPage() {
   const { mode, store, reason, message } = useStore();
   const [rows, setRows] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
+  const [members, setMembers] = useState<DirectoryMember[]>([]);
   const [transitions, setTransitions] = useState<ProcessTransitionRule[]>(DEFAULT_PROJECT_TRANSITIONS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,12 +68,14 @@ export function ProjectsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [projList, taskList] = await Promise.all([
+      const [projList, taskList, memberList] = await Promise.all([
         store.listProjects(),
         store.listTasks().catch(() => [] as ProjectTask[]),
+        store.listMembers().catch(() => [] as DirectoryMember[]),
       ]);
       setRows(projList);
       setTasks(taskList);
+      setMembers(memberList);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -113,13 +118,18 @@ export function ProjectsPage() {
     }
   };
 
+  const memberLabel = (id: string | null, fallbackName: string) =>
+    members.find((m) => m.id === id)?.name ||
+    (fallbackName && !UUID_RE.test(fallbackName) ? fallbackName : id || '—');
+
   const filtered = rows.filter((p) => {
     const q = search.trim().toLowerCase();
     const hit =
       !q ||
       p.code.toLowerCase().includes(q) ||
       p.name.toLowerCase().includes(q) ||
-      p.manager_name.toLowerCase().includes(q);
+      p.manager_name.toLowerCase().includes(q) ||
+      memberLabel(p.manager_id, p.manager_name).toLowerCase().includes(q);
     return hit && (status === ALL || p.status === status);
   });
 
@@ -159,7 +169,7 @@ export function ProjectsPage() {
                 <div>{p.name}</div>
               </td>
               <td style={td}>
-                {p.manager_name || '—'}
+                {memberLabel(p.manager_id, p.manager_name)}
                 <div style={{ color: C.muted, fontSize: '.78rem' }}>{p.start_date} → {p.end_date}</div>
               </td>
               <td style={{ ...td, whiteSpace: 'nowrap' }}>{formatVND(p.budget)}</td>
@@ -196,6 +206,7 @@ export function ProjectsPage() {
       {showCreate && (
         <ProjectForm
           title="Thêm dự án"
+          members={members}
           transitions={transitions}
           openTaskCount={0}
           onClose={() => setShowCreate(false)}
@@ -206,6 +217,7 @@ export function ProjectsPage() {
         <ProjectForm
           title={`Sửa ${editing.code}`}
           initial={editing}
+          members={members}
           transitions={transitions}
           openTaskCount={tasks.filter((t) => t.project_id === editing.id && t.status !== 'DONE').length}
           onClose={() => setEditing(null)}
@@ -228,6 +240,7 @@ const link: React.CSSProperties = {
 function ProjectForm(props: {
   title: string;
   initial?: Project;
+  members: DirectoryMember[];
   transitions: ProcessTransitionRule[];
   openTaskCount: number;
   onClose: () => void;
@@ -235,7 +248,16 @@ function ProjectForm(props: {
 }) {
   const [code, setCode] = useState(props.initial?.code ?? '');
   const [name, setName] = useState(props.initial?.name ?? '');
-  const [manager_name, setManager] = useState(props.initial?.manager_name ?? '');
+  const [manager_id, setManagerId] = useState<string>(() => {
+    const initId = props.initial?.manager_id ?? '';
+    if (initId) return initId;
+    const initName = (props.initial?.manager_name ?? '').trim().toLowerCase();
+    if (initName) {
+      const hit = props.members.find((m) => m.name.trim().toLowerCase() === initName);
+      if (hit) return hit.id;
+    }
+    return '';
+  });
   const [start_date, setStart] = useState(props.initial?.start_date ?? new Date().toISOString().slice(0, 10));
   const [end_date, setEnd] = useState(props.initial?.end_date ?? '');
   const [budget, setBudget] = useState(String(props.initial?.budget ?? 0));
@@ -270,7 +292,7 @@ function ProjectForm(props: {
     ]),
   );
 
-  const hasManager = !!(props.initial?.manager_id || manager_name.trim());
+  const hasManager = Boolean(manager_id.trim());
   const missingFields = requiredFields.filter((f) => {
     if (f === 'manager_id') return !hasManager;
     if (f === 'start_date') return !start_date.trim();
@@ -294,11 +316,14 @@ function ProjectForm(props: {
     setSaving(true);
     setFormErr(null);
     try {
+      const selectedMember = props.members.find((m) => m.id === manager_id);
       await props.onSubmit({
         code: code.trim() || `PRJ-${Date.now() % 10000}`,
         name: name.trim() || 'Dự án mới',
-        manager_id: props.initial?.manager_id ?? null,
-        manager_name: manager_name.trim(),
+        manager_id: manager_id.trim() || null,
+        manager_name:
+          selectedMember?.name ||
+          (manager_id && manager_id === props.initial?.manager_id ? (props.initial?.manager_name ?? '') : ''),
         start_date,
         end_date,
         budget: Number(budget) || 0,
@@ -330,7 +355,22 @@ function ProjectForm(props: {
         </label>
         <label style={{ color: C.muted, fontSize: '.8rem' }}>
           Quản lý dự án{reqMark('manager_id')}
-          <Input placeholder="Quản lý (VD Trần Thị Bình)" value={manager_name} onChange={(e) => setManager(e.target.value)} />
+          <Select value={manager_id} onChange={(e) => setManagerId(e.target.value)}>
+            <option value="">-- Chọn quản lý dự án --</option>
+            {props.initial?.manager_id &&
+              !props.members.some((m) => m.id === props.initial?.manager_id) && (
+                <option value={props.initial.manager_id}>
+                  {props.initial.manager_name && !UUID_RE.test(props.initial.manager_name)
+                    ? props.initial.manager_name
+                    : props.initial.manager_id}
+                </option>
+              )}
+            {props.members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}{m.email ? ` (${m.email})` : ''}
+              </option>
+            ))}
+          </Select>
         </label>
         <label style={{ color: C.muted, fontSize: '.8rem' }}>
           Bắt đầu{reqMark('start_date')}
