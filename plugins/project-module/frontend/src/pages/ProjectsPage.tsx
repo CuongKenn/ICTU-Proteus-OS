@@ -101,7 +101,7 @@ export function ProjectsPage() {
     };
   }, []);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -109,6 +109,7 @@ export function ProjectsPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -198,7 +199,7 @@ export function ProjectsPage() {
           transitions={transitions}
           openTaskCount={0}
           onClose={() => setShowCreate(false)}
-          onSubmit={(v) => mutate(async () => { await store!.createProject(v); setShowCreate(false); })}
+          onSubmit={(v) => mutate(async () => { await store!.createProject(v); setShowCreate(false); }, true)}
         />
       )}
       {editing && (
@@ -208,7 +209,7 @@ export function ProjectsPage() {
           transitions={transitions}
           openTaskCount={tasks.filter((t) => t.project_id === editing.id && t.status !== 'DONE').length}
           onClose={() => setEditing(null)}
-          onSubmit={(v) => mutate(async () => { await store!.updateProject(editing.id, v); setEditing(null); })}
+          onSubmit={(v) => mutate(async () => { await store!.updateProject(editing.id, v); setEditing(null); }, true)}
         />
       )}
     </div>
@@ -285,6 +286,32 @@ function ProjectForm(props: {
     props.openTaskCount > 0;
 
   const pokaYokeBlocked = isTransitioning && (missingFields.length > 0 || blocksByOpenChildren);
+  const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (saving || pokaYokeBlocked) return;
+    setSaving(true);
+    setFormErr(null);
+    try {
+      await props.onSubmit({
+        code: code.trim() || `PRJ-${Date.now() % 10000}`,
+        name: name.trim() || 'Dự án mới',
+        manager_id: props.initial?.manager_id ?? null,
+        manager_name: manager_name.trim(),
+        start_date,
+        end_date,
+        budget: Number(budget) || 0,
+        status,
+        acceptance_report_url: acceptanceReportUrl.trim() || null,
+        cancel_reason: cancelReason.trim() || null,
+      });
+    } catch (e) {
+      setFormErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const reqMark = (field: string) =>
     requiredFields.includes(field) ? <span style={{ color: 'var(--mfe-danger)' }}> *</span> : null;
@@ -292,6 +319,7 @@ function ProjectForm(props: {
   return (
     <Modal title={props.title} onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.6rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <label style={{ color: C.muted, fontSize: '.8rem' }}>
           Mã dự án
           <Input placeholder="Mã (VD PRJ-006)" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -372,23 +400,10 @@ function ProjectForm(props: {
 
         <Btn
           primary
-          disabled={pokaYokeBlocked}
-          onClick={() =>
-            props.onSubmit({
-              code: code.trim() || `PRJ-${Date.now() % 10000}`,
-              name: name.trim() || 'Dự án mới',
-              manager_id: props.initial?.manager_id ?? null,
-              manager_name: manager_name.trim(),
-              start_date,
-              end_date,
-              budget: Number(budget) || 0,
-              status,
-              acceptance_report_url: acceptanceReportUrl.trim() || null,
-              cancel_reason: cancelReason.trim() || null,
-            })
-          }
+          disabled={pokaYokeBlocked || saving}
+          onClick={submit}
         >
-          Lưu
+          {saving ? 'Đang lưu...' : 'Lưu'}
         </Btn>
       </div>
     </Modal>

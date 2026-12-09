@@ -72,11 +72,13 @@ class PluginListUseCase:
         return plugins, total
 
     async def list_installed(
-        self, tenant_id: uuid.UUID
+        self, tenant_id: uuid.UUID, include_inactive: bool = False
     ) -> tuple[list[PluginEntity], int]:
         """Liệt kê Plugin đã cài đặt của một Tenant."""
         logger.info("Listing installed plugins for tenant %s", tenant_id)
-        plugins, total = await self.plugin_repo.list_installed(tenant_id=tenant_id)
+        plugins, total = await self.plugin_repo.list_installed(
+            tenant_id=tenant_id, include_inactive=include_inactive
+        )
         self._enrich_with_manifest(plugins)
         return plugins, total
 

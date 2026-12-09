@@ -584,6 +584,7 @@ services:
     volumes:
       - ../plugins:/plugins:ro
       - runtime-plugins-data:/runtime-plugins
+      - exports-data:/app/data/exports
     depends_on:
       postgres:
         condition: service_healthy
@@ -826,3 +827,4 @@ volumes:
   vllm-data:
   mongo-data:
   runtime-plugins-data:
+  exports-data:

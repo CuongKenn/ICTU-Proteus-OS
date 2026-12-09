@@ -121,7 +121,7 @@ export function RecruitmentPage() {
     load();
   }, [load]);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -129,6 +129,7 @@ export function RecruitmentPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -497,7 +498,7 @@ export function RecruitmentPage() {
             mutate(async () => {
               await store!.createPosting(v);
               setShowPosting(false);
-            })
+            }, true)
           }
         />
       )}
@@ -509,7 +510,7 @@ export function RecruitmentPage() {
             mutate(async () => {
               await store!.createApplication(v);
               setShowApp(false);
-            })
+            }, true)
           }
         />
       )}
@@ -522,7 +523,7 @@ export function RecruitmentPage() {
               await store!.scheduleInterview({ ...v, application_id: schedulingFor.id });
               await store!.moveApplication(schedulingFor.id, 'INTERVIEW');
               setSchedulingFor(null);
-            })
+            }, true)
           }
         />
       )}
@@ -535,7 +536,7 @@ export function RecruitmentPage() {
               await store!.createOffer({ ...v, application_id: offeringFor.id });
               await store!.moveApplication(offeringFor.id, 'OFFER');
               setOfferingFor(null);
-            })
+            }, true)
           }
         />
       )}
@@ -766,12 +767,14 @@ function PostingForm(props: {
   const [max, setMax] = useState('25000000');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
 
   const canSubmit = title.trim().length > 0 && Number(max) >= Number(min) && !saving;
 
   const submit = async () => {
     if (!canSubmit) return;
     setSaving(true);
+    setFormErr(null);
     try {
       await props.onSubmit({
         title: title.trim(),
@@ -785,6 +788,8 @@ function PostingForm(props: {
         // Chỉ gửi department_id khi có — tránh gửi '' làm backend lỗi UUID.
         ...(deptId ? { department_id: deptId } : {}),
       } as Omit<JobPosting, 'id'>);
+    } catch (e) {
+      setFormErr(errText(e));
     } finally {
       setSaving(false);
     }
@@ -793,6 +798,7 @@ function PostingForm(props: {
   return (
     <Modal title="Tin tuyển dụng mới" onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.7rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Field label="Vị trí *">
           <Input
             placeholder="VD: Backend Developer (Python)"
@@ -895,6 +901,7 @@ function ApplicationForm(props: {
   const [source, setSource] = useState('WEBSITE');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
 
   const canSubmit =
     !!postingId && fullName.trim().length > 0 && /.+@.+\..+/.test(email) && !saving;
@@ -902,6 +909,7 @@ function ApplicationForm(props: {
   const submit = async () => {
     if (!canSubmit) return;
     setSaving(true);
+    setFormErr(null);
     try {
       await props.onSubmit({
         posting_id: postingId,
@@ -912,6 +920,8 @@ function ApplicationForm(props: {
         cover_note: note.trim(),
         cv_file_url: '',
       });
+    } catch (e) {
+      setFormErr(errText(e));
     } finally {
       setSaving(false);
     }
@@ -920,6 +930,7 @@ function ApplicationForm(props: {
   return (
     <Modal title="Hồ sơ ứng viên mới" onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.7rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Field label="Ứng tuyển vị trí *">
           <Select value={postingId} onChange={(e) => setPostingId(e.target.value)} style={{ width: '100%' }}>
             {props.postings.map((p) => (
@@ -981,12 +992,14 @@ function InterviewForm(props: {
   const [location, setLocation] = useState('');
   const [link, setLink] = useState('');
   const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
 
   const canSubmit = !!when && !saving;
 
   const submit = async () => {
     if (!canSubmit) return;
     setSaving(true);
+    setFormErr(null);
     try {
       await props.onSubmit({
         interviewers: interviewers.trim(),
@@ -995,6 +1008,8 @@ function InterviewForm(props: {
         meeting_link: link.trim(),
         notes: '',
       });
+    } catch (e) {
+      setFormErr(errText(e));
     } finally {
       setSaving(false);
     }
@@ -1003,6 +1018,7 @@ function InterviewForm(props: {
   return (
     <Modal title={`Hẹn phỏng vấn — ${props.name}`} onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.7rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Field label="Hội đồng phỏng vấn">
           <Input
             placeholder="VD: Trần Văn B, Lê Thị C"
@@ -1038,14 +1054,18 @@ function OfferForm(props: {
   const [salary, setSalary] = useState('20000000');
   const [start, setStart] = useState(new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
 
   const canSubmit = Number(salary) > 0 && !!start && !saving;
 
   const submit = async () => {
     if (!canSubmit) return;
     setSaving(true);
+    setFormErr(null);
     try {
       await props.onSubmit({ salary_offered: Number(salary) || 0, start_date: start });
+    } catch (e) {
+      setFormErr(errText(e));
     } finally {
       setSaving(false);
     }
@@ -1054,6 +1074,7 @@ function OfferForm(props: {
   return (
     <Modal title={`Offer — ${props.name}`} onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.7rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Field label="Lương offer (VND) *">
           <Input inputMode="numeric" value={salary} onChange={(e) => setSalary(e.target.value)} />
         </Field>

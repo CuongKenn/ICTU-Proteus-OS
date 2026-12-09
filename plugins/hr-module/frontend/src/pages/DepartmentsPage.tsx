@@ -34,7 +34,7 @@ export function DepartmentsPage() {
     load();
   }, [load]);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -42,6 +42,7 @@ export function DepartmentsPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -101,7 +102,7 @@ export function DepartmentsPage() {
             mutate(async () => {
               await store!.createDepartment(v);
               setShowCreate(false);
-            })
+            }, true)
           }
         />
       )}
@@ -121,17 +122,32 @@ const link: React.CSSProperties = {
 function DeptForm(props: { onClose: () => void; onSubmit: (v: { code: string; name: string }) => Promise<void> }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const submit = async () => {
+    if (saving || !code.trim() || !name.trim()) return;
+    setSaving(true);
+    setFormErr(null);
+    try {
+      await props.onSubmit({ code: code.trim().toUpperCase(), name: name.trim() });
+    } catch (e) {
+      setFormErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <Modal title="Thêm phòng ban" onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.6rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Input placeholder="Mã (VD MKT)" value={code} onChange={(e) => setCode(e.target.value)} />
         <Input placeholder="Tên phòng ban" value={name} onChange={(e) => setName(e.target.value)} />
         <Btn
           primary
-          disabled={!code.trim() || !name.trim()}
-          onClick={() => props.onSubmit({ code: code.trim().toUpperCase(), name: name.trim() })}
+          disabled={!code.trim() || !name.trim() || saving}
+          onClick={submit}
         >
-          Lưu
+          {saving ? 'Đang lưu...' : 'Lưu'}
         </Btn>
       </div>
     </Modal>

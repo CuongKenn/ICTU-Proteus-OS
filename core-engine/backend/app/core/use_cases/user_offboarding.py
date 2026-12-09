@@ -92,19 +92,49 @@ class UserOffboardingUseCase:
 
         audit_logged = False
         if self.audit_log_repo is not None:
+            resolved_actor_id: uuid.UUID | None = actor_context.user_id
             try:
-                await self.audit_log_repo.insert_log(
-                    tenant_id=actor_context.tenant_id,
-                    user_id=actor_context.user_id,
-                    actor_type="user",
-                    action="user.offboard.one_click",
-                    resource_type="user",
-                    resource_id=target.id,
-                    status="success",
-                    payload={"target_email": target.email, "reason": reason},
-                    result=report_summary,
-                    ip_address=ip_address,
+                actor_db = await self.user_repo.get(actor_context.user_id)
+                if actor_db is None and hasattr(self.user_repo, "get_by_keycloak_id"):
+                    actor_db = await self.user_repo.get_by_keycloak_id(
+                        actor_context.user_id
+                    )
+                resolved_actor_id = (
+                    getattr(actor_db, "id", None) if actor_db is not None else None
                 )
+            except Exception:
+                resolved_actor_id = None
+            try:
+                is_real_sess = self.session is not None and type(
+                    self.session
+                ).__module__.startswith("sqlalchemy")
+                if is_real_sess:
+                    async with self.session.begin_nested():
+                        await self.audit_log_repo.insert_log(
+                            tenant_id=actor_context.tenant_id,
+                            user_id=resolved_actor_id,
+                            actor_type="user",
+                            action="user.offboard.one_click",
+                            resource_type="user",
+                            resource_id=target.id,
+                            status="success",
+                            payload={"target_email": target.email, "reason": reason},
+                            result=report_summary,
+                            ip_address=ip_address,
+                        )
+                else:
+                    await self.audit_log_repo.insert_log(
+                        tenant_id=actor_context.tenant_id,
+                        user_id=resolved_actor_id,
+                        actor_type="user",
+                        action="user.offboard.one_click",
+                        resource_type="user",
+                        resource_id=target.id,
+                        status="success",
+                        payload={"target_email": target.email, "reason": reason},
+                        result=report_summary,
+                        ip_address=ip_address,
+                    )
                 audit_logged = True
             except Exception as exc:
                 logger.warning(

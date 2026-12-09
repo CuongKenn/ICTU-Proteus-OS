@@ -118,6 +118,7 @@ export interface HrRepo {
   listLeaveRequests(): LeaveRequest[];
   createLeaveRequest(input: {
     employee_id: string;
+    employee_name?: string;
     start_date: string;
     end_date: string;
     duration_days: number;
@@ -321,6 +322,7 @@ export interface HrStore {
   listLeaveRequests(): Promise<LeaveRequest[]>;
   createLeaveRequest(input: {
     employee_id: string;
+    employee_name?: string;
     start_date: string;
     end_date: string;
     duration_days: number;
@@ -539,8 +541,18 @@ export function createLiveStore(client: BffClient): HrStore {
       });
       const leave = toLeave(created);
       try {
+        let employeeName = input.employee_name;
+        if (!employeeName) {
+          const emps = await rows<Record<string, unknown>>('hr_employees');
+          const match = emps.find((e) => String(e.id ?? '') === input.employee_id);
+          if (match?.full_name) employeeName = String(match.full_name);
+        }
         await client.post<Record<string, unknown>>(`${A}/wf_leave_request`, {
-          payload: { ...input, request_id: leave.id },
+          payload: {
+            ...input,
+            ...(employeeName ? { employee_name: employeeName } : {}),
+            request_id: leave.id,
+          },
         });
       } catch {
         // best-effort notification

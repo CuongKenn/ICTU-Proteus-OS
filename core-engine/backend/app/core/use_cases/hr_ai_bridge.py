@@ -230,67 +230,89 @@ async def lookup_employee_leave_balance(
         return None
 
     schema = _tenant_schema(tenant_uuid)
+    is_real_sess = type(session).__module__.startswith("sqlalchemy")
     try:
-        await _set_tenant_rls(session, tenant_uuid)
-        employees = await _list_employees(session, schema, tenant_uuid)
-        emp = _match_employee(employees, params, approver_email=user_email)
-        if emp is None:
-            return None
-
-        raw_balance = emp.get("annual_leave_balance")
-        balance_float = float(raw_balance or 0)
-        balance: int | float = (
-            int(balance_float) if balance_float.is_integer() else balance_float
+        if is_real_sess:
+            async with session.begin_nested():
+                return await _lookup_leave_balance_inner(
+                    session, schema, tenant_uuid, params, mode, user_email=user_email
+                )
+        return await _lookup_leave_balance_inner(
+            session, schema, tenant_uuid, params, mode, user_email=user_email
         )
-
-        requested_days: int | None = None
-        if params.get("duration_days") is None and params.get("days") is None:
-            _, _, parsed_days = _parse_leave_dates(params)
-            requested_days = parsed_days
-            if mode == "APPROVE":
-                emp_uuid = _to_uuid(emp.get("id"))
-                req_id = _to_uuid(params.get("request_id"))
-                row = None
-                if req_id is not None:
-                    q = text(
-                        f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
-                        f"WHERE id = :rid AND tenant_id = :tid "
-                        f"AND status = 'PENDING_APPROVAL' LIMIT 1"
-                    )
-                    row = (
-                        (await session.execute(q, {"rid": req_id, "tid": tenant_uuid}))
-                        .mappings()
-                        .first()
-                    )
-                elif emp_uuid is not None:
-                    q = text(
-                        f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
-                        f"WHERE employee_id = :eid AND tenant_id = :tid "
-                        f"AND status = 'PENDING_APPROVAL' "
-                        f"ORDER BY created_at DESC LIMIT 1"
-                    )
-                    row = (
-                        (
-                            await session.execute(
-                                q, {"eid": emp_uuid, "tid": tenant_uuid}
-                            )
-                        )
-                        .mappings()
-                        .first()
-                    )
-                if row is not None and row.get("duration_days") is not None:
-                    requested_days = int(row["duration_days"])
-
-        return {
-            "employee_id": str(emp["id"]),
-            "employee_code": str(emp.get("employee_code") or ""),
-            "employee_name": str(emp.get("full_name") or ""),
-            "annual_leave_balance": balance,
-            "duration_days": requested_days,
-            "mode": mode,
-        }
     except Exception:
         return None
+
+
+async def _lookup_leave_balance_inner(
+    session: AsyncSession,
+    schema: str,
+    tenant_uuid: uuid.UUID,
+    params: dict[str, Any],
+    mode: str,
+    *,
+    user_email: str | None = None,
+) -> dict[str, Any] | None:
+    await _set_tenant_rls(session, tenant_uuid)
+    employees = await _list_employees(session, schema, tenant_uuid)
+    emp = _match_employee(employees, params, approver_email=user_email)
+    if emp is None:
+        return None
+
+    raw_balance = emp.get("annual_leave_balance")
+    balance_float = float(raw_balance or 0)
+    balance: int | float = (
+        int(balance_float) if balance_float.is_integer() else balance_float
+    )
+
+    requested_days: int | None = None
+    if mode == "APPROVE":
+        # Khi duyệt đơn nghỉ phép, luôn ưu tiên duration_days thực của đơn PENDING trong DB
+        emp_uuid = _to_uuid(emp.get("id"))
+        req_id = _to_uuid(params.get("request_id"))
+        row = None
+        if req_id is not None:
+            q = text(
+                f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
+                f"WHERE id = :rid AND tenant_id = :tid "
+                f"AND status = 'PENDING_APPROVAL' LIMIT 1"
+            )
+            row = (
+                (await session.execute(q, {"rid": req_id, "tid": tenant_uuid}))
+                .mappings()
+                .first()
+            )
+        elif emp_uuid is not None:
+            q = text(
+                f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
+                f"WHERE employee_id = :eid AND tenant_id = :tid "
+                f"AND status = 'PENDING_APPROVAL' "
+                f"ORDER BY created_at DESC LIMIT 1"
+            )
+            row = (
+                (await session.execute(q, {"eid": emp_uuid, "tid": tenant_uuid}))
+                .mappings()
+                .first()
+            )
+        if row is not None and row.get("duration_days") is not None:
+            requested_days = int(row["duration_days"])
+
+    if (
+        requested_days is None
+        and params.get("duration_days") is None
+        and params.get("days") is None
+    ):
+        _, _, parsed_days = _parse_leave_dates(params)
+        requested_days = parsed_days
+
+    return {
+        "employee_id": str(emp["id"]),
+        "employee_code": str(emp.get("employee_code") or ""),
+        "employee_name": str(emp.get("full_name") or ""),
+        "annual_leave_balance": balance,
+        "duration_days": requested_days,
+        "mode": mode,
+    }
 
 
 def _detect_leave_mode(params: dict[str, Any]) -> str:
@@ -470,6 +492,9 @@ async def _handle_leave_request(
                     f"{updated['duration_days']} ngày) {verdict}."
                 ),
             }
+        raise ValueError(
+            f"Không tìm thấy đơn nghỉ phép đang chờ duyệt của {emp_name} ({emp_code})."
+        )
 
     if (
         mode in {"CREATE", "APPROVE"}
@@ -691,7 +716,7 @@ async def _handle_onboarding(
     dept_hint = _fold_text(str(params.get("department") or ""))
     search_ctx = dept_hint or folded_raw
 
-    chosen_dept = depts[0] if depts else None
+    chosen_dept = None
     for d in depts:
         d_code = _fold_text(str(d.get("code") or ""))
         d_name = _fold_text(str(d.get("name") or ""))
@@ -714,8 +739,18 @@ async def _handle_onboarding(
                 (d for d in depts if "acc" in _fold_text(str(d.get("code") or ""))),
                 depts[0],
             )
+        else:
+            chosen_dept = depts[0]
 
-    existing = _match_employee(employees, {"full_name": full_name})
+    folded_new_name = _fold_text(full_name)
+    existing = next(
+        (
+            e
+            for e in employees
+            if _fold_text(str(e.get("full_name") or "")) == folded_new_name
+        ),
+        None,
+    )
     if existing is not None:
         emp_uuid = _to_uuid(existing["id"])
         emp_code = str(existing.get("employee_code") or "")
@@ -724,19 +759,26 @@ async def _handle_onboarding(
     else:
         max_num = 0
         used_emails = {str(e.get("email") or "").strip().lower() for e in employees}
+        used_codes = {
+            str(e.get("employee_code") or "").strip().upper() for e in employees
+        }
         for e in employees:
             m = re.match(r"^NV(\d+)$", str(e.get("employee_code") or "").strip(), re.I)
             if m:
                 max_num = max(max_num, int(m.group(1)))
-        emp_code = (
-            str(params.get("employee_code") or "").strip().upper()
-            or f"NV{max_num + 1:03d}"
-        )
+        explicit_code = str(params.get("employee_code") or "").strip().upper()
+        if explicit_code and explicit_code in used_codes:
+            raise ValueError(f"Mã nhân viên '{explicit_code}' đã tồn tại trong HR.")
+        emp_code = explicit_code or f"NV{max_num + 1:03d}"
 
         email_match = _EMAIL_RE.search(raw_input)
         candidate_email = str(params.get("email") or "").strip().lower() or (
             email_match.group(1).lower() if email_match else ""
         )
+        if candidate_email and candidate_email in used_emails:
+            raise ValueError(
+                f"Email '{candidate_email}' đã được sử dụng bởi nhân viên khác."
+            )
         if not candidate_email:
             slug = _slugify_ascii(full_name)
             candidate_email = f"{slug}@company.local"

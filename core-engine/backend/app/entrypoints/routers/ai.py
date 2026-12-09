@@ -1085,6 +1085,8 @@ async def upload_knowledge(
             if req_collection_id and req_collection_id.startswith(local_para_prefix)
             else f"{ctx.tenant_id}:para:{resolved_para_space}"
         )
+        doc_id = f"local:{local_coll}:{doc_title}"
+        para_url = f"para://{resolved_para_space}/{doc_id}"
         upserted_chunks = 0
         try:
             chunker = RAGIngestionUseCase(
@@ -1092,12 +1094,11 @@ async def upload_knowledge(
             )
             chunks = chunker._chunk_text(extracted)
             if chunks:
-                doc_id = f"local:{local_coll}:{doc_title}"
                 metadatas = [
                     {
                         "doc_title": doc_title,
                         "title": doc_title,
-                        "source_url": "",
+                        "source_url": para_url,
                         "document_id": doc_id,
                         "chunk_index": idx,
                         "para_space": resolved_para_space,
@@ -1121,7 +1122,7 @@ async def upload_knowledge(
             "mode": "local_para",
             "filename": file.filename or "tai-lieu",
             "title": doc_title,
-            "url": "",
+            "url": para_url,
             "chars": len(extracted),
             "upserted_chunks": upserted_chunks,
             "para_space": resolved_para_space,

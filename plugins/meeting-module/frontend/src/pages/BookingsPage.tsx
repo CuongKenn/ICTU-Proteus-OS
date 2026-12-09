@@ -84,7 +84,7 @@ export function BookingsPage() {
     load();
   }, [load]);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -92,6 +92,7 @@ export function BookingsPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -182,7 +183,7 @@ export function BookingsPage() {
         <BookingForm
           rooms={rooms.filter((r) => r.is_active)}
           onClose={() => setShowCreate(false)}
-          onSubmit={(v) => mutate(async () => { await store!.createBooking(v); setShowCreate(false); })}
+          onSubmit={(v) => mutate(async () => { await store!.createBooking(v); setShowCreate(false); }, true)}
         />
       )}
       {transitioning && (
@@ -213,7 +214,7 @@ export function BookingsPage() {
                 vals,
               );
               setTransitioning(null);
-            });
+            }, true);
           }}
         />
       )}
@@ -232,9 +233,31 @@ function BookingForm(props: {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [description, setDesc] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const submit = async () => {
+    if (saving || !title.trim() || !room_id || !start || !end) return;
+    setSaving(true);
+    setFormErr(null);
+    try {
+      await props.onSubmit({
+        title: title.trim(),
+        room_id,
+        organizer_id: organizer_id.trim() || '—',
+        start_time: new Date(start).toISOString(),
+        end_time: new Date(end).toISOString(),
+        description: description.trim(),
+      });
+    } catch (e) {
+      setFormErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <Modal title="Đặt phòng họp" onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.6rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Input placeholder="Tên cuộc họp" value={title} onChange={(e) => setTitle(e.target.value)} />
         <Select value={room_id} onChange={(e) => setRoomId(e.target.value)}>
           {props.rooms.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.capacity} chỗ)</option>)}
@@ -249,19 +272,10 @@ function BookingForm(props: {
         <Input placeholder="Nội dung / ghi chú" value={description} onChange={(e) => setDesc(e.target.value)} />
         <Btn
           primary
-          disabled={!title.trim() || !room_id || !start || !end}
-          onClick={() =>
-            props.onSubmit({
-              title: title.trim(),
-              room_id,
-              organizer_id: organizer_id.trim() || '—',
-              start_time: new Date(start).toISOString(),
-              end_time: new Date(end).toISOString(),
-              description: description.trim(),
-            })
-          }
+          disabled={!title.trim() || !room_id || !start || !end || saving}
+          onClick={submit}
         >
-          Đặt phòng
+          {saving ? 'Đang đặt...' : 'Đặt phòng'}
         </Btn>
       </div>
     </Modal>

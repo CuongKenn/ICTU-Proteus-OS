@@ -250,6 +250,7 @@ export function PokaYokeTransitionModal(props: {
   });
   const [saving, setSaving] = useState(false);
   const [serverBlockedReason, setServerBlockedReason] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -278,8 +279,29 @@ export function PokaYokeTransitionModal(props: {
       .then((r) => (r.ok ? r.json() : null))
       .then((preview) => {
         if (!active || !preview) return;
-        const openChild = preview.open_children_violations?.[0];
-        if (openChild && openChild.open_count > 0) {
+        const childrenList = Array.isArray(preview.open_children)
+          ? preview.open_children
+          : Array.isArray(preview.open_children_violations)
+            ? preview.open_children_violations
+            : [];
+        const openChild = childrenList.find(
+          (c: { open_count?: number }) => Number(c?.open_count ?? 0) > 0,
+        );
+        if (preview.transition_allowed === false) {
+          setServerBlockedReason(
+            preview.error_message ||
+              `Không cho phép chuyển trạng thái sang '${targetState}'.`,
+          );
+        } else if (preview.role_allowed === false) {
+          const allowedRoles =
+            Array.isArray(preview.allowed_roles) && preview.allowed_roles.length > 0
+              ? ` (${preview.allowed_roles.join(', ')})`
+              : '';
+          setServerBlockedReason(
+            preview.error_message ||
+              `Bạn không có quyền thực hiện chuyển trạng thái này${allowedRoles}.`,
+          );
+        } else if (openChild && openChild.open_count > 0) {
           setServerBlockedReason(
             `Còn ${openChild.open_count} bản ghi con trong '${openChild.table}' chưa đóng.`,
           );
@@ -355,8 +377,17 @@ export function PokaYokeTransitionModal(props: {
   const handleConfirm = async () => {
     if (blocked) return;
     setSaving(true);
+    setSubmitError(null);
     try {
       await props.onConfirm(targetState, values);
+    } catch (e) {
+      const msg =
+        e instanceof Error
+          ? e.message
+          : typeof e === 'string'
+            ? e
+            : 'Không thể cập nhật trạng thái.';
+      setSubmitError(msg || 'Không thể cập nhật trạng thái.');
     } finally {
       setSaving(false);
     }
@@ -402,7 +433,10 @@ export function PokaYokeTransitionModal(props: {
             <select
               className="mfe-select"
               value={targetState}
-              onChange={(e) => setTargetState(e.target.value)}
+              onChange={(e) => {
+                setTargetState(e.target.value);
+                setSubmitError(null);
+              }}
             >
               {validTargets.length === 0 ? (
                 <option value={props.currentState}>
@@ -441,9 +475,10 @@ export function PokaYokeTransitionModal(props: {
                   readOnly={cfg.readOnly}
                   placeholder={cfg.placeholder ?? `Nhập ${cfg.label.toLowerCase()}...`}
                   value={values[fieldKey] ?? ''}
-                  onChange={(e) =>
-                    setValues((prev) => ({ ...prev, [fieldKey]: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setValues((prev) => ({ ...prev, [fieldKey]: e.target.value }));
+                    setSubmitError(null);
+                  }}
                 />
               </label>
             );
@@ -456,6 +491,23 @@ export function PokaYokeTransitionModal(props: {
               errorMessage={evalRes.errorMessage}
               openChildrenWarning={openChildrenWarning}
             />
+          )}
+
+          {submitError && (
+            <div
+              role="alert"
+              style={{
+                background: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid var(--mfe-danger)',
+                color: 'var(--mfe-danger)',
+                borderRadius: 8,
+                padding: '.55rem .75rem',
+                fontSize: '.8rem',
+                lineHeight: 1.45,
+              }}
+            >
+              <strong>Lỗi cập nhật:</strong> {submitError}
+            </div>
           )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.5rem', marginTop: '.25rem' }}>

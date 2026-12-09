@@ -167,11 +167,17 @@ async def list_marketplace_plugins(
     "/installed", response_model=PluginListResponse, summary="Liệt kê Plugin đã cài"
 )
 async def list_installed_plugins(
+    include_inactive: bool = Query(
+        default=False,
+        description="Bao gồm cả plugin tạm dừng/đang cài/lỗi (không gồm DELETED)",
+    ),
     ctx: TenantContext = Depends(get_current_tenant_context),
     use_case: PluginListUseCase = Depends(get_plugin_list_use_case),
 ) -> PluginListResponse:
-    """Lấy danh sách Plugin đang ACTIVE của Tenant hiện tại."""
-    plugins, total = await use_case.list_installed(tenant_id=ctx.tenant_id)
+    """Lấy danh sách Plugin đã cài của Tenant hiện tại."""
+    plugins, total = await use_case.list_installed(
+        tenant_id=ctx.tenant_id, include_inactive=include_inactive
+    )
     return PluginListResponse(
         items=[_entity_to_response(p) for p in plugins],
         total=total,

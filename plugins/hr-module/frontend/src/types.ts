@@ -34,7 +34,7 @@ export interface LeaveBalance {
 
 // DB default là 'PENDING_APPROVAL' (workflow wf_leave_request); UI gom
 // 'PENDING' + 'PENDING_APPROVAL' thành "Chờ duyệt" (xem isPendingLeave).
-export type LeaveStatus = 'PENDING' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+export type LeaveStatus = 'PENDING' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export interface LeaveRequest {
   id: string;
@@ -75,6 +75,7 @@ export const LEAVE_STATUS_LABEL: Record<LeaveStatus, string> = {
   PENDING_APPROVAL: 'Chờ duyệt',
   APPROVED: 'Đã duyệt',
   REJECTED: 'Từ chối',
+  CANCELLED: 'Đã hủy',
 };
 
 export const LEAVE_STATUS_COLOR: Record<LeaveStatus, string> = {
@@ -82,6 +83,7 @@ export const LEAVE_STATUS_COLOR: Record<LeaveStatus, string> = {
   PENDING_APPROVAL: 'var(--mfe-warning)',
   APPROVED: 'var(--mfe-success)',
   REJECTED: 'var(--mfe-danger)',
+  CANCELLED: 'var(--mfe-muted)',
 };
 
 export function isPendingLeave(s: LeaveStatus): boolean {

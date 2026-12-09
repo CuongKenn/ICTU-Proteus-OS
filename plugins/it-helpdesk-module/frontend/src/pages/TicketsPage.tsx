@@ -91,7 +91,7 @@ export function TicketsPage() {
     load();
   }, [load]);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -99,6 +99,7 @@ export function TicketsPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -242,7 +243,7 @@ export function TicketsPage() {
             mutate(async () => {
               await store!.createTicket(v);
               setShowCreate(false);
-            })
+            }, true)
           }
         />
       )}
@@ -272,7 +273,7 @@ export function TicketsPage() {
                 vals,
               );
               setMovingTicket(null);
-            });
+            }, true);
           }}
         />
       )}
@@ -296,9 +297,30 @@ function CreateTicket(props: {
   const [description, setDesc] = useState('');
   const [priority, setPriority] = useState<'P1' | 'P2' | 'P3' | 'P4'>('P3');
   const [requester_name, setRequester] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const submit = async () => {
+    if (saving || !title.trim()) return;
+    setSaving(true);
+    setFormErr(null);
+    try {
+      await props.onSubmit({
+        category_id,
+        title: title.trim(),
+        description: description.trim() || title.trim(),
+        priority,
+        requester_name: requester_name.trim() || 'Chưa rõ',
+      });
+    } catch (e) {
+      setFormErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <Modal title="Tạo ticket" onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.6rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Input
           placeholder="Người yêu cầu (VD Nguyễn Văn An · Phòng Kỹ thuật)"
           value={requester_name}
@@ -316,18 +338,10 @@ function CreateTicket(props: {
         </Select>
         <Btn
           primary
-          disabled={!title.trim()}
-          onClick={() =>
-            props.onSubmit({
-              category_id,
-              title: title.trim(),
-              description: description.trim() || title.trim(),
-              priority,
-              requester_name: requester_name.trim() || 'Chưa rõ',
-            })
-          }
+          disabled={!title.trim() || saving}
+          onClick={submit}
         >
-          Gửi
+          {saving ? 'Đang gửi...' : 'Gửi'}
         </Btn>
       </div>
     </Modal>

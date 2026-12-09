@@ -79,14 +79,17 @@ class SQLAlchemyPluginRepository(AbstractPluginRepository):
         return plugins, total
 
     async def list_installed(
-        self, tenant_id: uuid.UUID
+        self, tenant_id: uuid.UUID, include_inactive: bool = False
     ) -> tuple[list[PluginEntity], int]:
+        status_filter = (
+            "tp.status != 'DELETED'" if include_inactive else "tp.status = 'ACTIVE'"
+        )
         count_result = await self._session.execute(
             text(
-                "SELECT COUNT(*) FROM tenant_plugins tp "
-                "JOIN plugins p ON p.id = tp.plugin_id "
-                "WHERE tp.tenant_id = :tenant_id AND tp.status = 'ACTIVE' "
-                "AND p.deleted_at IS NULL"
+                f"SELECT COUNT(*) FROM tenant_plugins tp "  # nosec B608
+                f"JOIN plugins p ON p.id = tp.plugin_id "
+                f"WHERE tp.tenant_id = :tenant_id AND {status_filter} "
+                f"AND p.deleted_at IS NULL"
             ),
             {"tenant_id": tenant_id},
         )
@@ -94,11 +97,11 @@ class SQLAlchemyPluginRepository(AbstractPluginRepository):
 
         result = await self._session.execute(
             text(
-                "SELECT p.*, tp.status, tp.installed_version "
-                "FROM plugins p "
-                "JOIN tenant_plugins tp ON tp.plugin_id = p.id "
-                "WHERE tp.tenant_id = :tenant_id AND tp.status = 'ACTIVE' "
-                "AND p.deleted_at IS NULL"
+                f"SELECT p.*, tp.status, tp.installed_version "  # nosec B608
+                f"FROM plugins p "
+                f"JOIN tenant_plugins tp ON tp.plugin_id = p.id "
+                f"WHERE tp.tenant_id = :tenant_id AND {status_filter} "
+                f"AND p.deleted_at IS NULL"
             ),
             {"tenant_id": tenant_id},
         )

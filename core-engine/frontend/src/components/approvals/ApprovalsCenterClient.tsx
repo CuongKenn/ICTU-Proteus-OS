@@ -218,6 +218,19 @@ export function ApprovalsCenterClient() {
     selectedPayload.href.startsWith("/")
       ? selectedPayload.href
       : null;
+  const round1Approved =
+    selectedItem?.action_status === "PENDING" &&
+    selectedPayload.approval_round === 1;
+  const round1ApproverName =
+    typeof selectedPayload.first_approver_name === "string"
+      ? selectedPayload.first_approver_name
+      : null;
+  const alreadyApprovedRound1ByMe = Boolean(
+    round1Approved &&
+      currentUserId &&
+      selectedItem?.acted_by &&
+      String(selectedItem.acted_by) === String(currentUserId)
+  );
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-5">
@@ -452,6 +465,20 @@ export function ApprovalsCenterClient() {
                         Mức Critical · Cần 2 người duyệt
                       </span>
                     )}
+                    {round1Approved && (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                        style={{
+                          background: "rgba(245, 158, 11, 0.14)",
+                          color: "var(--amber)",
+                        }}
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        {round1ApproverName
+                          ? `Đã duyệt lượt 1 (${round1ApproverName}) · Chờ lượt 2`
+                          : "Đã duyệt lượt 1 · Chờ lượt 2"}
+                      </span>
+                    )}
                     {selectedPayload.z3_status === "SAT" && (
                       <span
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
@@ -639,7 +666,7 @@ export function ApprovalsCenterClient() {
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <button
                         type="button"
-                        disabled={selectedActing}
+                        disabled={selectedActing || alreadyApprovedRound1ByMe}
                         onClick={() =>
                           void actOnNotification(selectedItem.id, "approve")
                         }
@@ -647,7 +674,13 @@ export function ApprovalsCenterClient() {
                         style={{ background: "var(--emerald)" }}
                       >
                         <CheckCircle2 className="w-4 h-4" />
-                        {selectedActing ? "Đang phê duyệt..." : "Phê duyệt & Thực thi"}
+                        {alreadyApprovedRound1ByMe
+                          ? "Bạn đã duyệt lượt 1 — chờ người khác duyệt lượt 2"
+                          : selectedActing
+                          ? "Đang phê duyệt..."
+                          : round1Approved
+                          ? "Phê duyệt lượt 2 & Thực thi"
+                          : "Phê duyệt & Thực thi"}
                       </button>
                       <button
                         type="button"
