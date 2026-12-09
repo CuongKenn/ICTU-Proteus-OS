@@ -320,11 +320,17 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
   const [schemaReady, setSchemaReady] = useState<boolean>(true);
 
   const inFlightRef = useRef<boolean>(false);
+  const pendingRefreshRef = useRef<boolean>(false);
   const wsConnectedRef = useRef<boolean>(false);
 
   const fetchSnapshot = useCallback(
     async (silent = false) => {
-      if (inFlightRef.current) return;
+      if (inFlightRef.current) {
+        if (!silent) {
+          pendingRefreshRef.current = true;
+        }
+        return;
+      }
       inFlightRef.current = true;
 
       if (!silent) {
@@ -389,6 +395,10 @@ export function useDigitalTwinLive(): UseDigitalTwinLiveReturn {
         inFlightRef.current = false;
         setIsLoading(false);
         setIsRefreshing(false);
+        if (pendingRefreshRef.current) {
+          pendingRefreshRef.current = false;
+          void fetchSnapshot(false);
+        }
       }
     },
     [liveEnabled, tenantId]
