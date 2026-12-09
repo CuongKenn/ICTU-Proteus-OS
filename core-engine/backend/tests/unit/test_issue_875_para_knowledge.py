@@ -300,3 +300,112 @@ async def test_ai_router_para_spaces_bootstrap_and_upload_with_para_space():
                 assert bad_resp.status_code == 400
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_outline_para_matches_markdown_escaped_tenant_tag_idempotently():
+    """Outline escape `\\[tenant:<uuid>\\]` vẫn khớp đúng tenant và không tạo trùng."""
+    tid = str(uuid.uuid4())
+    other_tid = str(uuid.uuid4())
+    escaped_existing = [
+        {
+            "id": "c-proj",
+            "name": "1. Projects (QTech)",
+            "description": f"Dự án — QTech \\[tenant:{tid}\\]",
+            "url": "/collection/1-projects",
+        },
+        {
+            "id": "c-areas",
+            "name": "2. Areas (QTech)",
+            "description": f"Quy trình — QTech \\[tenant:{tid}\\]",
+            "url": "/collection/2-areas",
+        },
+        {
+            "id": "c-res",
+            "name": "3. Resources (QTech)",
+            "description": f"Tài liệu — QTech \\[tenant:{tid}\\]",
+            "url": "/collection/3-resources",
+        },
+        {
+            "id": "c-arch",
+            "name": "4. Archives (QTech)",
+            "description": f"Lưu trữ — QTech \\[tenant:{tid}\\]",
+            "url": "/collection/4-archives",
+        },
+    ]
+
+    assert (
+        OutlineAdapter._match_tenant_para_collection(
+            escaped_existing, tenant_id=other_tid, space_name="1. Projects"
+        )
+        is None
+    )
+
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    create_calls = []
+
+    async def _fake_post(url: str, *, headers=None, json=None, timeout=None):
+        req = httpx.Request("POST", url)
+        if url.endswith("/api/collections.list"):
+            return httpx.Response(200, json={"data": escaped_existing}, request=req)
+        if url.endswith("/api/collections.create"):
+            create_calls.append(json)
+        raise AssertionError(f"Unexpected POST {url}")
+
+    mock_client.post.side_effect = _fake_post
+
+    with patch("app.adapters.external.outline_adapter.settings") as mock_settings:
+        mock_settings.OUTLINE_URL = "http://outline.local"
+        mock_settings.outline_public_base = "https://wiki.test"
+        mock_settings.OUTLINE_API_KEY = "valid-token"
+
+        adapter = OutlineAdapter(client=mock_client)
+        spaces = await adapter.bootstrap_para_collections(
+            tenant_id=tid, tenant_name="QTech"
+        )
+
+    assert len(create_calls) == 0
+    assert [s["collection_id"] for s in spaces] == [
+        "c-proj",
+        "c-areas",
+        "c-res",
+        "c-arch",
+    ]
+    assert all(s["mode"] == "outline" for s in spaces)
+
+
+@pytest.mark.asyncio
+async def test_outline_list_collections_paginates_when_next_path_present():
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    page1 = [{"id": f"id-{i}", "name": f"C{i}"} for i in range(100)]
+    page2 = [{"id": "id-100", "name": "C100"}]
+
+    async def _fake_post(url: str, *, headers=None, json=None, timeout=None):
+        req = httpx.Request("POST", url)
+        offset = (json or {}).get("offset", 0)
+        if offset == 0:
+            return httpx.Response(
+                200,
+                json={
+                    "data": page1,
+                    "pagination": {"nextPath": "/api/collections.list?offset=100"},
+                },
+                request=req,
+            )
+        return httpx.Response(
+            200,
+            json={"data": page2, "pagination": {}},
+            request=req,
+        )
+
+    mock_client.post.side_effect = _fake_post
+
+    with patch("app.adapters.external.outline_adapter.settings") as mock_settings:
+        mock_settings.OUTLINE_URL = "http://outline.local"
+        mock_settings.outline_public_base = "https://wiki.test"
+        mock_settings.OUTLINE_API_KEY = "valid-token"
+        adapter = OutlineAdapter(client=mock_client)
+        items = await adapter.list_collections()
+
+    assert len(items) == 101
+    assert mock_client.post.await_count == 2
