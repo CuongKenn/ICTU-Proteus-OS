@@ -297,7 +297,15 @@ class AICommandUseCase:
         if body.action == "core.chat.reply":
             # Trả thẳng text (string, không bọc dict) để mọi UI — kể cả bản
             # cũ còn cache — đều render sạch, không dump JSON.
-            reply = ((body.parameters or {}).get("reply") or "").strip()
+            params = body.parameters or {}
+            reply = ""
+            for key in ("reply", "message", "text", "response", "answer", "content"):
+                val = params.get(key)
+                if isinstance(val, str) and val.strip():
+                    reply = val.strip()
+                    break
+            if not reply and isinstance(body.approval_message, str):
+                reply = body.approval_message.strip()
             return True, reply or "Xin chào! Tôi có thể giúp gì cho bạn?"
         if body.action == "core.plugins.list":
             plugins, total = await self.plugin_repo.list_installed(
