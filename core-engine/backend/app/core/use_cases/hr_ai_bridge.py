@@ -58,6 +58,32 @@ def _slugify_ascii(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", folded) or "member"
 
 
+_DEFER_PLACEHOLDER_TOKENS: frozenset[str] = frozenset(
+    {
+        "bo sung sau",
+        "cap nhat sau",
+        "chua co",
+        "chua biet",
+        "chua xac dinh",
+        "de trong",
+        "dien sau",
+        "them sau",
+        "tbd",
+        "n/a",
+        "na",
+        "none",
+        "null",
+    }
+)
+
+
+def _is_defer_placeholder(value: Any) -> bool:
+    folded = _fold_text(str(value or ""))
+    if not folded:
+        return False
+    return folded in _DEFER_PLACEHOLDER_TOKENS or "bo sung sau" in folded
+
+
 def _to_uuid(value: Any) -> uuid.UUID | None:
     if value is None or value == "":
         return None
@@ -882,10 +908,13 @@ async def _handle_onboarding(
         for r in (await session.execute(dept_q, {"tid": tenant_uuid})).mappings().all()
     ]
     deferred = set(params.get("_deferred_fields") or [])
-    dept_hint = _fold_text(str(params.get("department") or ""))
-    search_ctx = (
-        "" if "department" in deferred and not dept_hint else (dept_hint or folded_raw)
+    raw_dept_hint = str(params.get("department") or "").strip()
+    dept_hint = (
+        ""
+        if ("department" in deferred or _is_defer_placeholder(raw_dept_hint))
+        else _fold_text(raw_dept_hint)
     )
+    search_ctx = "" if "department" in deferred else (dept_hint or folded_raw)
 
     chosen_dept = None
     if search_ctx:
@@ -940,22 +969,37 @@ async def _handle_onboarding(
             m = re.match(r"^NV(\d+)$", str(e.get("employee_code") or "").strip(), re.I)
             if m:
                 max_num = max(max_num, int(m.group(1)))
-        explicit_code = str(params.get("employee_code") or "").strip().upper()
+        raw_code = str(params.get("employee_code") or "").strip()
+        explicit_code = (
+            ""
+            if ("employee_code" in deferred or _is_defer_placeholder(raw_code))
+            else raw_code.upper()
+        )
         if explicit_code and explicit_code in used_codes:
             raise ValueError(f"Mã nhân viên '{explicit_code}' đã tồn tại trong HR.")
         emp_code = explicit_code or f"NV{max_num + 1:03d}"
 
         email_match = _EMAIL_RE.search(raw_input)
-        candidate_email = str(params.get("email") or "").strip().lower() or (
-            email_match.group(1).lower() if email_match else ""
-        )
+        raw_email = str(params.get("email") or "").strip().lower()
+        is_deferred_email = "email" in deferred or _is_defer_placeholder(raw_email)
+        if is_deferred_email:
+            candidate_email = ""
+        elif _EMAIL_RE.fullmatch(raw_email):
+            candidate_email = raw_email
+        else:
+            m_param = _EMAIL_RE.search(raw_email)
+            candidate_email = (
+                m_param.group(1).lower()
+                if m_param
+                else (email_match.group(1).lower() if email_match else "")
+            )
         if candidate_email and candidate_email in used_emails:
             raise ValueError(
                 f"Email '{candidate_email}' đã được sử dụng bởi nhân viên khác."
             )
         if not candidate_email:
             slug = _slugify_ascii(full_name)
-            if "email" in deferred:
+            if is_deferred_email:
                 candidate_email = f"bo-sung-sau.{slug}@pending.local"
                 suffix = 2
                 while candidate_email in used_emails:
@@ -969,13 +1013,9 @@ async def _handle_onboarding(
                     suffix += 1
         emp_email = candidate_email
         raw_pos = str(params.get("position") or "").strip()
-        if raw_pos and _fold_text(raw_pos) not in {
-            "bo sung sau",
-            "chua co",
-            "cap nhat sau",
-        }:
+        if raw_pos and not _is_defer_placeholder(raw_pos):
             position = raw_pos
-        elif "position" in deferred:
+        elif "position" in deferred or _is_defer_placeholder(raw_pos):
             position = "Bổ sung sau"
         else:
             position = "Nhân viên"
