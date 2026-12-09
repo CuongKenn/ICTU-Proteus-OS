@@ -51,6 +51,12 @@ export default function RootLayout({
                     document.documentElement.classList.add('dark');
                   }
                 }
+                if (
+                  (window.name && window.name.indexOf('proteus-win11-') === 0) ||
+                  window.location.search.indexOf('osWindow=1') !== -1
+                ) {
+                  document.documentElement.classList.add('os-window-embed');
+                }
               } catch (e) {}
             `,
           }}

@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { clsx } from "clsx";
 import {
   LayoutDashboard,
+  Monitor,
   Bot,
   ClipboardCheck,
   Network,
@@ -40,6 +41,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Không gian làm việc",
     items: [
       { id: "launchpad", label: "Dashboard", icon: LayoutDashboard, href: "/launchpad" },
+      { id: "desktop", label: "Windows 11 OS", icon: Monitor, href: "/desktop" },
       { id: "approvals", label: "Phê duyệt", icon: ClipboardCheck, href: "/approvals" },
       { id: "digital-twin", label: "Bản sao số (Digital Twin)", icon: Network, href: "/digital-twin" },
       { id: "ai", label: "Proteus AI", icon: Bot, href: "/ai" },

@@ -4,6 +4,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
 import { usePathname } from "next/navigation";
 import { Bell, LogOut, ChevronDown, Menu, ChevronRight } from "lucide-react";
@@ -82,6 +83,26 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
 
       {/* Right: Utility Controls */}
       <div className="flex items-center gap-1.5 sm:gap-2">
+        <Link
+          href="/desktop"
+          title="Chuyển sang Giao diện Hệ điều hành Windows 11"
+          className="h-8 px-2.5 rounded-lg border border-blue-500/35 bg-blue-600/10 hover:bg-blue-600 hover:text-white text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            className="shrink-0"
+          >
+            <rect x="2.5" y="2.5" width="8.5" height="8.5" rx="1.5" fill="currentColor" />
+            <rect x="13" y="2.5" width="8.5" height="8.5" rx="1.5" fill="currentColor" />
+            <rect x="2.5" y="13" width="8.5" height="8.5" rx="1.5" fill="currentColor" />
+            <rect x="13" y="13" width="8.5" height="8.5" rx="1.5" fill="currentColor" />
+          </svg>
+          <span className="hidden sm:inline">Windows 11 OS</span>
+        </Link>
         <LanguageToggle />
         <ThemeToggle />
 

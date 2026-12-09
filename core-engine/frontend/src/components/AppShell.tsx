@@ -3,7 +3,7 @@
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import { Topbar } from "@/components/Topbar";
 import { AIChatWidget } from "@/components/AIChatWidget";
@@ -15,26 +15,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: session } = useSession();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isOsWindow, setIsOsWindow] = useState(false);
+
+  useEffect(() => {
+    try {
+      const embeddedByName =
+        typeof window.name === "string" &&
+        window.name.startsWith("proteus-win11-");
+      const embeddedByQuery =
+        new URLSearchParams(window.location.search).get("osWindow") === "1";
+      if (embeddedByName || embeddedByQuery) {
+        document.documentElement.classList.add("os-window-embed");
+        setIsOsWindow(true);
+      }
+    } catch {
+      // Ignore browser context restrictions
+    }
+  }, []);
 
   const currentUserId =
     (session?.user as { id?: string } | undefined)?.id ?? null;
   const currentUserEmail = session?.user?.email ?? null;
 
-  useNotifications(Boolean(session), currentUserId, currentUserEmail);
+  useNotifications(
+    Boolean(session) && !isOsWindow,
+    currentUserId,
+    currentUserEmail
+  );
+
+  if (isOsWindow) {
+    return (
+      <div className="h-screen w-full overflow-y-auto bg-paper text-ink">
+        <main className="min-h-full bg-paper">{children}</main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-paper text-ink">
-      <Sidebar
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-      />
+      <div data-appshell-chrome="true" className="flex h-full shrink-0">
+        <Sidebar
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
+      </div>
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <Topbar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
+        <div data-appshell-chrome="true" className="shrink-0">
+          <Topbar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
+        </div>
         <main className="relative z-0 flex-1 overflow-y-auto bg-paper">
           {children}
         </main>
       </div>
-      {session && pathname !== "/ai" && <AIChatWidget mode="floating" />}
+      {session && pathname !== "/ai" && (
+        <div data-appshell-chrome="true">
+          <AIChatWidget mode="floating" />
+        </div>
+      )}
     </div>
   );
 }

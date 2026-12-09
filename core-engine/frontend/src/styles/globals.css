@@ -609,4 +609,11 @@
   .tabular-nums { font-variant-numeric: tabular-nums; }
   .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
   .scrollbar-hide::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+/* Chromeless mode when a page renders inside a Windows 11 OS window iframe */
+html.os-window-embed [data-appshell-chrome="true"] {
+  display: none !important;
 }
