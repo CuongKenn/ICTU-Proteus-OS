@@ -153,9 +153,11 @@ async def test_ensure_models_async_timeout_raises_adapter_error(adapter, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_search_hybrid_offloads_to_sync_client_in_thread(
+async def test_real_client_uses_single_embedder_without_set_model_on_search_and_upsert(
     mock_client, monkeypatch
 ):
+    from qdrant_client.models import PointStruct
+
     with patch("app.adapters.external.qdrant_adapter.settings") as mock_settings:
         mock_settings.QDRANT_URL = "http://qdrant.local"
         mock_settings.QDRANT_DENSE_MODEL = (
@@ -164,28 +166,100 @@ async def test_search_hybrid_offloads_to_sync_client_in_thread(
         mock_settings.RAG_MIN_SCORE = 0.35
         real_looking_adapter = QdrantAdapter(qdrant_client=mock_client)
 
-    real_looking_adapter._collection_ensured = True
-    real_looking_adapter._models_ensured = True
-    real_looking_adapter._hybrid = True
-
-    sync_client = MagicMock()
+    mock_client.collection_exists = AsyncMock(return_value=True)
+    mock_client.get_collection = AsyncMock(
+        return_value=MagicMock(
+            config=MagicMock(
+                params=MagicMock(
+                    vectors={"fast-paraphrase-multilingual-mpnet-base-v2": MagicMock()}
+                )
+            )
+        )
+    )
+    mock_client.upsert = AsyncMock()
     hit = MagicMock()
-    hit.id = "sync-1"
+    hit.id = "p-1"
     hit.score = 0.91
-    hit.document = "Quy chế nghỉ phép"
-    hit.metadata = {
+    hit.payload = {
+        "document": "Quy chế nghỉ phép",
         "tenant_id": "tenant-1",
         "doc_title": "HR",
         "source_url": "/hr",
         "chunk_index": 0,
     }
-    sync_client.query.return_value = [hit]
+    mock_client.search = AsyncMock(return_value=[hit])
 
-    monkeypatch.setattr(real_looking_adapter, "_can_use_sync_fastembed", lambda: True)
-    monkeypatch.setattr(real_looking_adapter, "_get_sync_client", lambda: sync_client)
+    monkeypatch.setattr(real_looking_adapter, "_is_real_client", lambda: True)
+    monkeypatch.setattr(
+        real_looking_adapter, "_dense_vector", AsyncMock(return_value=[0.1, 0.2, 0.3])
+    )
+    monkeypatch.setattr(
+        real_looking_adapter,
+        "_dense_vectors_batch",
+        AsyncMock(return_value=[[0.4, 0.5, 0.6]]),
+    )
+
+    await real_looking_adapter.upsert_vectors(
+        "tenant-1",
+        ["Nội dung phép năm"],
+        [{"doc_title": "HR", "source_url": "/hr", "chunk_index": 0}],
+    )
+    mock_client.set_model.assert_not_called()
+    mock_client.set_sparse_model.assert_not_called()
+    mock_client.add.assert_not_called()
+    mock_client.upsert.assert_awaited_once()
+    upserted_points = mock_client.upsert.call_args.kwargs["points"]
+    assert len(upserted_points) == 1
+    assert isinstance(upserted_points[0], PointStruct)
+    assert upserted_points[0].vector == {
+        "fast-paraphrase-multilingual-mpnet-base-v2": [0.4, 0.5, 0.6]
+    }
+    assert upserted_points[0].payload["document"] == "Nội dung phép năm"
 
     results = await real_looking_adapter.search("tenant-1", "nghỉ phép", limit=3)
     assert len(results) == 1
-    assert results[0]["id"] == "sync-1"
-    sync_client.query.assert_called_once()
+    assert results[0]["id"] == "p-1"
+    mock_client.search.assert_awaited_once()
     mock_client.query.assert_not_called()
+
+
+def test_get_embedder_sync_passes_threads_and_cache_dir_and_caches_singleton(
+    mock_client, monkeypatch
+):
+    import sys
+    from types import SimpleNamespace
+
+    from app.adapters.external.qdrant_adapter import _EMBEDDER_CACHE
+
+    _EMBEDDER_CACHE.clear()
+    init_calls = []
+
+    class _FakeTextEmbedding:
+        def __init__(self, model_name, **kwargs):
+            init_calls.append((model_name, kwargs))
+
+    monkeypatch.setitem(
+        sys.modules, "fastembed", SimpleNamespace(TextEmbedding=_FakeTextEmbedding)
+    )
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/var/cache/fastembed")
+    monkeypatch.setenv("FASTEMBED_THREADS", "2")
+
+    try:
+        with patch("app.adapters.external.qdrant_adapter.settings") as mock_settings:
+            mock_settings.QDRANT_URL = "http://qdrant.local"
+            mock_settings.QDRANT_DENSE_MODEL = (
+                "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
+            )
+            adapter_a = QdrantAdapter(qdrant_client=mock_client)
+            adapter_b = QdrantAdapter(qdrant_client=mock_client)
+
+        emb1 = adapter_a._get_embedder_sync()
+        emb2 = adapter_b._get_embedder_sync()
+        assert emb1 is emb2
+        assert len(init_calls) == 1
+        assert init_calls[0][1] == {
+            "threads": 2,
+            "cache_dir": "/var/cache/fastembed",
+        }
+    finally:
+        _EMBEDDER_CACHE.clear()
