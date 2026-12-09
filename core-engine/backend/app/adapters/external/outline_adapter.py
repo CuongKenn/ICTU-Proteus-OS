@@ -143,7 +143,10 @@ class OutlineAdapter(AbstractDocumentSourcePort):
         return all_items
 
     async def create_collection(
-        self, name: str, description: str = ""
+        self,
+        name: str,
+        description: str = "",
+        permission: str | None = "read_write",
     ) -> dict[str, Any]:
         """Tạo một collection mới trên Outline Wiki (`POST /api/collections.create`)."""
         if not self.api_key:
@@ -154,6 +157,8 @@ class OutlineAdapter(AbstractDocumentSourcePort):
         payload: dict[str, Any] = {"name": clean_name}
         if description:
             payload["description"] = description
+        if permission:
+            payload["permission"] = permission
         data = (await self._post("/api/collections.create", payload)).get("data") or {}
         raw_url = data.get("url", "")
         full_url = (
@@ -305,6 +310,18 @@ class OutlineAdapter(AbstractDocumentSourcePort):
                 )
                 if found and found.get("id"):
                     coll_id = str(found["id"])
+                    if "permission" in found and found.get("permission") is None:
+                        try:
+                            await self._post(
+                                "/api/collections.update",
+                                {"id": coll_id, "permission": "read_write"},
+                            )
+                        except Exception as perm_exc:
+                            logger.warning(
+                                "Không thể nâng cấp quyền read_write cho collection %s: %s",
+                                coll_id,
+                                perm_exc,
+                            )
                     raw_url = str(found.get("url") or "")
                     full_url = (
                         raw_url

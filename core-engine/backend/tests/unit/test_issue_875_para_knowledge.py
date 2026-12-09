@@ -78,6 +78,7 @@ async def test_outline_adapter_create_collection_and_bootstrap_para_online():
     assert spaces[0]["collection_id"] == "outline-coll-1"
     assert spaces[0]["url"] == "http://wiki.ictu.local/collection/para-1"
     assert len(created_payloads) == 4
+    assert all(p.get("permission") == "read_write" for p in created_payloads)
 
 
 @pytest.mark.asyncio
@@ -409,3 +410,48 @@ async def test_outline_list_collections_paginates_when_next_path_present():
 
     assert len(items) == 101
     assert mock_client.post.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_outline_bootstrap_para_upgrades_private_collections_to_read_write():
+    """Collection P.A.R.A có sẵn ở chế độ Private (permission=None) phải được nâng lên read_write."""
+    tid = str(uuid.uuid4())
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    existing_cols = [
+        {
+            "id": f"c-{idx}",
+            "name": f"{prefix} (QTech)",
+            "description": f"Mô tả [tenant:{tid}]",
+            "permission": None,
+            "url": f"/collection/{idx}",
+        }
+        for idx, prefix in enumerate(
+            ("1. Projects", "2. Areas", "3. Resources", "4. Archives"), start=1
+        )
+    ]
+    update_payloads: list[dict] = []
+
+    async def _fake_post(url: str, *, headers=None, json=None, timeout=None):
+        req = httpx.Request("POST", url)
+        if url.endswith("/api/collections.list"):
+            return httpx.Response(200, json={"data": existing_cols}, request=req)
+        if url.endswith("/api/collections.update"):
+            update_payloads.append(json)
+            return httpx.Response(200, json={"data": {"id": json["id"]}}, request=req)
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    mock_client.post.side_effect = _fake_post
+
+    with patch("app.adapters.external.outline_adapter.settings") as mock_settings:
+        mock_settings.OUTLINE_URL = "http://outline.local"
+        mock_settings.outline_public_base = "https://wiki.test"
+        mock_settings.OUTLINE_API_KEY = "valid-token"
+        adapter = OutlineAdapter(client=mock_client)
+        spaces = await adapter.bootstrap_para_collections(
+            tenant_id=tid, tenant_name="QTech"
+        )
+
+    assert len(spaces) == 4
+    assert all(s["mode"] == "outline" for s in spaces)
+    assert len(update_payloads) == 4
+    assert all(u.get("permission") == "read_write" for u in update_payloads)
