@@ -19,6 +19,7 @@ from app.adapters.external.n8n_adapter import N8nAdapterError
 from app.adapters.repositories.base import AbstractAuditLogRepository
 from app.adapters.repositories.notification_repo import (
     APPROVAL_CATEGORIES,
+    BELL_EXCLUDED_CATEGORIES,
     SQLAlchemyNotificationRepository,
     is_notification_visible_to_user,
 )
@@ -249,10 +250,18 @@ async def mark_notification_read(
 )
 async def mark_all_notifications_read(
     exclude_approvals: bool = Query(default=False),
+    bell_only: bool = Query(default=False),
     ctx: TenantContext = Depends(get_current_tenant_context),
     repo: SQLAlchemyNotificationRepository = Depends(get_notification_repo_write),
 ) -> dict[str, Any]:
-    if exclude_approvals:
+    if bell_only:
+        count = await repo.mark_all_read(
+            ctx.tenant_id,
+            ctx.user_id,
+            ctx.roles,
+            exclude_categories=BELL_EXCLUDED_CATEGORIES,
+        )
+    elif exclude_approvals:
         count = await repo.mark_all_read(
             ctx.tenant_id,
             ctx.user_id,

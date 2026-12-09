@@ -152,6 +152,16 @@ export function isApprovalNotification(n: ServerNotification): boolean {
   );
 }
 
+export function isExcludedFromBell(n: ServerNotification): boolean {
+  return (
+    isApprovalNotification(n) ||
+    n.category === "AI_RESULT" ||
+    n.category === "SLA_WARNING" ||
+    n.category === "SLA_BREACH" ||
+    n.action_type === "ai_command_result"
+  );
+}
+
 export function isCountableUnread(
   n: ServerNotification,
   userId?: string | null,
@@ -168,7 +178,7 @@ export function isBellUnread(
   userId?: string | null,
   userEmail?: string | null
 ): boolean {
-  if (isApprovalNotification(n)) return false;
+  if (isExcludedFromBell(n)) return false;
   return isCountableUnread(n, userId, userEmail);
 }
 
