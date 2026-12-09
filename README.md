@@ -15,7 +15,7 @@
   <br>
 
   [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blueviolet.svg?style=flat-square&logo=gnu)](./LICENSE)
-  [![Release: v1.3.2](https://img.shields.io/badge/Release-v1.3.2-0ea5e9.svg?style=flat-square&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/releases/tag/v1.3.2)
+  [![Release: v1.4.0](https://img.shields.io/badge/Release-v1.4.0-0ea5e9.svg?style=flat-square&logo=github)](https://github.com/CuongKenn/ICTU-Proteus-OS/releases/tag/v1.4.0)
   [![Live Demo](https://img.shields.io/badge/Live_Demo-nttspace.online-10b981.svg?style=flat-square&logo=googlechrome&logoColor=white)](https://nttspace.online)
   [![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
   [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?style=flat-square&logo=fastapi&logoColor=white)](./core-engine/backend)
@@ -78,7 +78,7 @@ Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường học và b�
 | **3. Điều phối AI & Kiểm soát HITL** | **OpenAI API** (`gpt-5.1` qua `AbstractLLMPort`) + **Qdrant RAG Grounding** (bắt buộc trích dẫn nguồn Outline Wiki) + **Human-in-the-Loop** duyệt 1 lần qua Chat/Notification. | Trả lời có trích dẫn nguồn, kiểm chứng Z3 SMT & chốt chặn trường bắt buộc trước khi gửi duyệt; AI không thể tự ý thực thi thao tác ghi/nhạy cảm (`write`/`critical`) nếu chưa có người có thẩm quyền phê duyệt. |
 | **4. Bản sao số & Chủ quyền Dữ liệu** | **FIWARE Orion-LD** (ETSI NGSI-LD) + **PostgreSQL 16 PostGIS FORCE RLS** + **Transactional Outbox** + **Hasura GraphQL WebSocket** + **NĐ 13/2023**. | Bản sao số **100% dữ liệu thật** theo tenant; tuân thủ **Nghị định 13/2023/NĐ-CP** (Consent, DSAR, 4 mức mật) và kết xuất dữ liệu chủ quyền **JSON/CSV + SHA-256**. |
 
-### Điểm nhấn Kỹ thuật Mới nhất (`v1.3.2`)
+### Điểm nhấn Kỹ thuật Mới nhất (`v1.4.0`)
 * **Poka-Yoke + Z3 Formal Guard & Generic SLA Watchdog:** Kiểm chứng quy tắc phê duyệt bằng **Z3 SMT Solver**; rào chắn liên bảng `no_open_children` (cấm đóng dự án khi còn công việc chưa `DONE`); cảnh báo sớm SLA (`80%`) và vi phạm SLA (`100%`) cho 9/9 phân hệ về cả **Mattermost** lẫn **Notification Center (In-App HITL)**.
 * **Public Intake Form (`/intake/[tenantSlug]`):** Cổng tiếp nhận yêu cầu hỗ trợ công khai cho khách ngoài không cần đăng nhập, bảo vệ rate-limit bằng `SlowAPI` và tự động đối khớp hồ sơ CRM.
 * **Chấm điểm Trưởng thành Số HPDI (`maturity-assessment`):** Bộ 20 câu hỏi chuẩn hóa trên 4 trục H-P-D-I, tính điểm tổng hợp và trực quan hóa biểu đồ radar.
@@ -111,7 +111,7 @@ Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường học và b�
 Toàn bộ hệ thống **Proteus OS** được module hóa thành **5 phân vùng kiến trúc** rõ ràng, kết nối qua các giao thức mở và ranh giới cô lập **Multi-Tenant RLS**:
 
 <div align="center">
-  <img src="./docs/images/architecture_flow_v3.svg" alt="Proteus OS System Architecture Diagram" width="100%">
+  <img src="./docs/images/architecture_flow_v4.svg" alt="Proteus OS System Architecture Diagram" width="100%">
   <p><em>Sơ đồ Kiến trúc Công nghệ &amp; 4 Luồng Ngữ nghĩa Hệ thống Proteus OS</em></p>
 </div>
 
