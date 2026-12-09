@@ -6,11 +6,12 @@
 import React, { useState } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { usePathname } from "next/navigation";
-import { Bell, LogOut, ChevronDown, Menu, ChevronRight } from "lucide-react";
+import { Bell, LogOut, ChevronDown, Menu, ChevronRight, Download } from "lucide-react";
 import { NotificationPanel } from "@/components/NotificationPanel";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { LanguageToggle } from "@/components/i18n/LanguageToggle";
 import { useNotificationStore } from "@/store/notificationStore";
+import { usePwaStore } from "@/store/pwaStore";
 import { getPluginDisplayName } from "@/lib/pluginMeta";
 
 interface TopbarProps {
@@ -26,8 +27,17 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const fetchServerNotifications = useNotificationStore(
     (s) => s.fetchServerNotifications
   );
+  const canInstallPwa = usePwaStore((s) => s.canInstall);
+  const isPwaInstalled = usePwaStore((s) => s.isInstalled);
+  const promptPwaInstall = usePwaStore((s) => s.promptInstall);
+  const cleanupPwaOnLogout = usePwaStore((s) => s.cleanupOnLogout);
 
   const handleLogout = async () => {
+    try {
+      await cleanupPwaOnLogout();
+    } catch {
+      // Best-effort SW cache cleanup
+    }
     try {
       const res = await fetch("/api/auth/federated-logout");
       const data = await res.json();
@@ -82,6 +92,18 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
 
       {/* Right: Utility Controls */}
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {canInstallPwa && !isPwaInstalled && (
+          <button
+            type="button"
+            onClick={() => void promptPwaInstall()}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-line bg-paper hover:bg-paper-subtle text-ink transition-colors cursor-pointer"
+            title="Cài đặt Proteus OS thành ứng dụng PWA"
+            aria-label="Cài đặt ứng dụng"
+          >
+            <Download className="w-3.5 h-3.5 text-accent" />
+            <span>Cài App</span>
+          </button>
+        )}
         <LanguageToggle />
         <ThemeToggle />
 
