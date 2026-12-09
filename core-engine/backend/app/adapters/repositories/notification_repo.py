@@ -283,7 +283,10 @@ class SQLAlchemyNotificationRepository:
         except Exception:
             db_user = None
 
-        if not has_admin_role(clean_roles):
+        if has_admin_role(clean_roles):
+            if "tenant_admin" not in clean_roles:
+                clean_roles.append("tenant_admin")
+        else:
             try:
                 from app.adapters.repositories.role_repo import RoleRepository
 

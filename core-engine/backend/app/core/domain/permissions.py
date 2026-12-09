@@ -7,23 +7,54 @@
 
 from __future__ import annotations
 
-ADMIN_ROLES: tuple[str, ...] = ("superadmin", "tenant_admin")
+DIRECTOR_ROLES: frozenset[str] = frozenset(
+    {
+        "general_manager",
+        "director",
+        "principal",
+        "giam_doc",
+        "ban_giam_doc",
+        "ceo",
+    }
+)
+"""Các vai trò Ban Giám đốc mặc định mang quyền Super Admin."""
+
+SUPERADMIN_ROLES: frozenset[str] = (
+    frozenset({"superadmin", "super_admin"}) | DIRECTOR_ROLES
+)
+"""Các vai trò Super Admin cấp cao (bao gồm Ban Giám đốc)."""
+
+ADMIN_ROLES: tuple[str, ...] = (
+    "superadmin",
+    "super_admin",
+    "tenant_admin",
+    "general_manager",
+    "director",
+    "principal",
+    "giam_doc",
+    "ban_giam_doc",
+    "ceo",
+)
 """Role được bypass mọi kiểm tra permission chi tiết."""
+
+_ADMIN_ROLES_SET: frozenset[str] = frozenset(ADMIN_ROLES)
 
 _WILDCARDS: frozenset[str] = frozenset({"*", "*:*"})
 """Wildcard liệt kê mọi quyền (dạng list ["*"] hoặc dict {"*": ["*"]})."""
 
 
+def _normalize_role(role: str) -> str:
+    return str(role or "").strip().lower().replace("-", "_")
+
+
 def has_admin_role(roles: list[str] | tuple[str, ...]) -> bool:
     """True nếu user mang role quản trị (bypass permission chi tiết)."""
-    return any(r in ADMIN_ROLES for r in roles)
+    return any(_normalize_role(r) in _ADMIN_ROLES_SET for r in (roles or ()))
 
 
 def has_superadmin_role(roles: list[str] | tuple[str, ...]) -> bool:
-    """True chỉ khi user mang role superadmin cấp hệ thống."""
-    return any(
-        str(r).strip().lower() in {"superadmin", "super_admin"} for r in (roles or ())
-    )
+    """True nếu user mang role superadmin hoặc vai trò Ban Giám đốc."""
+    return any(_normalize_role(r) in SUPERADMIN_ROLES for r in (roles or ()))
 
 
 def has_wildcard_permission(permissions: list[str]) -> bool:

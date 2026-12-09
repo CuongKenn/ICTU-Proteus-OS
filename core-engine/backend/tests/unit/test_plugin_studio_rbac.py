@@ -130,3 +130,47 @@ async def test_director_admin_and_studio_role_can_synthesize_blueprint(
 
     assert resp.status_code == 200
     assert resp.json()["code_name"] == "demo-module"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("roles", "permissions"),
+    [
+        (["tenant_admin"], ["*"]),
+        (["architect"], ["plugins.studio"]),
+        (["staff"], ["hr:leave_requests:read"]),
+    ],
+)
+async def test_non_director_is_blocked_403_on_delete_studio_plugin(
+    roles: list[str], permissions: list[str]
+):
+    with _override_user(roles=roles, permissions=permissions):
+        async with _client() as client:
+            resp = await client.delete("/api/v1/plugins/studio/demo-module")
+
+    assert resp.status_code == 403
+    assert "Super Admin" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "role",
+    ["general_manager", "director", "giam_doc", "superadmin"],
+)
+async def test_director_and_superadmin_can_delete_studio_plugin(role: str):
+    with _override_user(roles=[role], permissions=[]):
+        with patch(
+            "app.ai.studio_blueprint.delete_studio_plugin",
+            new=AsyncMock(
+                return_value={
+                    "status": "deleted",
+                    "code_name": "demo-module",
+                    "message": "Đã xóa phân hệ.",
+                }
+            ),
+        ):
+            async with _client() as client:
+                resp = await client.delete("/api/v1/plugins/studio/demo-module")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "deleted"

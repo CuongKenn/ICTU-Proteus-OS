@@ -42,7 +42,11 @@ from app.adapters.repositories.user_repo import SQLAlchemyUserRepository
 from app.ai.llm_provider import LocalLLMProvider
 from app.core.domain.entities import TenantContext
 from app.core.domain.exceptions import InsufficientPermissionsError
-from app.core.domain.permissions import has_admin_role, has_wildcard_permission
+from app.core.domain.permissions import (
+    has_admin_role,
+    has_superadmin_role,
+    has_wildcard_permission,
+)
 from app.core.domain.ports import AbstractLLMPort
 from app.core.use_cases.ai_chat import AIChatUseCase
 from app.core.use_cases.ai_command import AICommandUseCase
@@ -638,6 +642,22 @@ def require_plugin_studio_permission():
             "AI Plugin Studio để tạo hoặc chỉnh sửa phân hệ."
         ),
     )
+
+
+def require_studio_delete_permission():
+    """Chỉ cho phép Ban Giám đốc / Super Admin gỡ hoàn toàn phân hệ khỏi Marketplace."""
+
+    async def check_director_superadmin(
+        context: TenantContext = Depends(get_current_tenant_context),
+    ) -> TenantContext:
+        if not has_superadmin_role(context.roles):
+            raise InsufficientPermissionsError(
+                "Chỉ Ban Giám đốc (Super Admin) mới có quyền gỡ hoàn toàn "
+                "phân hệ khỏi Marketplace."
+            )
+        return context
+
+    return check_director_superadmin
 
 
 async def get_llm_port() -> AbstractLLMPort | None:

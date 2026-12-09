@@ -55,6 +55,7 @@ from app.entrypoints.dependencies import (
     get_role_repo,
     require_permission,
     require_plugin_studio_permission,
+    require_studio_delete_permission,
 )
 from app.entrypoints.schemas.plugin import (
     CredentialFieldSchemaOut,
@@ -1513,7 +1514,7 @@ async def get_studio_plugin_draft_endpoint(
 )
 async def delete_studio_plugin_endpoint(
     code_name: str,
-    ctx: TenantContext = Depends(require_plugin_studio_permission()),
+    ctx: TenantContext = Depends(require_studio_delete_permission()),
 ) -> dict[str, Any]:
     """Xóa sạch plugin tùy chỉnh do AI Studio tạo khỏi RUNTIME_PLUGINS_DIR và Marketplace."""
     from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
