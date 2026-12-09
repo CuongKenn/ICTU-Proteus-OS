@@ -36,6 +36,8 @@ COPY --from=builder /build/plugins/mfe-gateway/dist /usr/share/nginx/html
 RUN echo 'server { \
     listen 3001; \
     server_name _; \
+    client_header_buffer_size 16k; \
+    large_client_header_buffers 4 64k; \
     root /usr/share/nginx/html; \
     index index.html index.htm; \
     location /plugins-mfe/ { \
