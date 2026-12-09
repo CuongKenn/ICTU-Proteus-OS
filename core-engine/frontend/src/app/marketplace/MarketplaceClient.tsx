@@ -22,8 +22,12 @@ const CATEGORIES = ["HR", "CRM", "Finance", "IT", "Operations", "Utilities", "An
 
 export const MarketplaceClient: React.FC = () => {
   useSession();
-  const { hasPermission, canAccessPlugin, canManagePlugin } = useRBAC();
+  const { isAdmin, hasPermission, canAccessPlugin, canManagePlugin, canUsePluginStudio } = useRBAC();
   const canInstall = hasPermission("plugins:install");
+  const canUseStudio =
+    typeof canUsePluginStudio === "boolean"
+      ? canUsePluginStudio
+      : Boolean(isAdmin) || hasPermission("plugins.studio");
 
   const canManageForPlugin = (plugin: PluginData) =>
     typeof canManagePlugin === "function" ? canManagePlugin(plugin) : canInstall;
@@ -230,7 +234,7 @@ export const MarketplaceClient: React.FC = () => {
   };
 
   const handleConfirmDeleteStudio = async () => {
-    if (!deleteStudioTarget?.codeName || !canInstall) return;
+    if (!canUseStudio || !deleteStudioTarget?.codeName) return;
     setIsDeletingStudio(true);
     try {
       await deleteStudioPlugin(deleteStudioTarget.codeName);
@@ -273,18 +277,20 @@ export const MarketplaceClient: React.FC = () => {
                 </span>
               </div>
             )}
-            <button
-              id="marketplace-ai-plugin-studio-btn"
-              type="button"
-              onClick={() => {
-                setEditingStudioCode(null);
-                setIsStudioOpen(true);
-              }}
-              className="btn-accent text-xs px-3.5 py-2"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              AI Plugin Studio
-            </button>
+            {canUseStudio && (
+              <button
+                id="marketplace-ai-plugin-studio-btn"
+                type="button"
+                onClick={() => {
+                  setEditingStudioCode(null);
+                  setIsStudioOpen(true);
+                }}
+                className="btn-accent text-xs px-3.5 py-2"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                AI Plugin Studio
+              </button>
+            )}
           </div>
         </div>
 
@@ -363,11 +369,17 @@ export const MarketplaceClient: React.FC = () => {
                   onRetry={handleRetryClick}
                   onEnable={handleEnableClick}
                   onUpdate={handleUpdateClick}
-                  onEditStudio={(code) => {
-                    setEditingStudioCode(code);
-                    setIsStudioOpen(true);
-                  }}
-                  onDeleteStudio={(target) => setDeleteStudioTarget(target)}
+                  onEditStudio={
+                    canUseStudio
+                      ? (code) => {
+                          setEditingStudioCode(code);
+                          setIsStudioOpen(true);
+                        }
+                      : undefined
+                  }
+                  onDeleteStudio={
+                    canUseStudio ? (target) => setDeleteStudioTarget(target) : undefined
+                  }
                 />
               );
             })}
@@ -453,28 +465,30 @@ export const MarketplaceClient: React.FC = () => {
       </Modal>
 
       {/* AI Plugin Studio Modal (#876) */}
-      <AIPluginStudioModal
-        isOpen={isStudioOpen}
-        onClose={() => {
-          setIsStudioOpen(false);
-          setEditingStudioCode(null);
-        }}
-        canInstall={canInstall}
-        editCodeName={editingStudioCode}
-        existingCodeNames={allPlugins
-          .map((p) => p.data.codeName)
-          .filter((c): c is string => Boolean(c))}
-        onPublished={async ({ displayName, pluginId, autoInstall }) => {
-          refetchMarketplace();
-          refetchInstalled();
-          notifyPluginsChanged?.();
-          setSelectedCategory("All");
-          setSearchQuery(displayName);
-          if (autoInstall && pluginId) {
-            await installPlugin(pluginId, []);
-          }
-        }}
-      />
+      {canUseStudio && (
+        <AIPluginStudioModal
+          isOpen={isStudioOpen}
+          onClose={() => {
+            setIsStudioOpen(false);
+            setEditingStudioCode(null);
+          }}
+          canInstall={canUseStudio && canInstall}
+          editCodeName={editingStudioCode}
+          existingCodeNames={allPlugins
+            .map((p) => p.data.codeName)
+            .filter((c): c is string => Boolean(c))}
+          onPublished={async ({ displayName, pluginId, autoInstall }) => {
+            refetchMarketplace();
+            refetchInstalled();
+            notifyPluginsChanged?.();
+            setSelectedCategory("All");
+            setSearchQuery(displayName);
+            if (autoInstall && pluginId) {
+              await installPlugin(pluginId, []);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

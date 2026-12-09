@@ -592,7 +592,7 @@ async def get_ai_command_use_case(
     )
 
 
-def require_permission(permission: str):
+def require_permission(permission: str, *, detail: str | None = None):
     """
     Middleware kiểm tra quyền hạn (RBAC) dựa trên Permission String.
     Bypass kiểm tra nếu user có role 'superadmin' hoặc 'tenant_admin'.
@@ -622,11 +622,22 @@ def require_permission(permission: str):
             and perm_colon not in user_perms_set
         ):
             raise InsufficientPermissionsError(
-                f"Cần quyền '{permission}' để thực hiện hành động này."
+                detail or f"Cần quyền '{permission}' để thực hiện hành động này."
             )
         return context
 
     return check_permission
+
+
+def require_plugin_studio_permission():
+    """Chỉ cho phép Quản trị viên, Ban Giám đốc (`*`) hoặc vai trò được cấp `plugins.studio`."""
+    return require_permission(
+        "plugins.studio",
+        detail=(
+            "Chỉ Quản trị viên hoặc Ban Giám đốc mới có quyền sử dụng "
+            "AI Plugin Studio để tạo hoặc chỉnh sửa phân hệ."
+        ),
+    )
 
 
 async def get_llm_port() -> AbstractLLMPort | None:

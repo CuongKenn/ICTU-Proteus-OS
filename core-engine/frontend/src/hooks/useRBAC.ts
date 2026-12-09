@@ -8,11 +8,15 @@ import { logger } from '@/lib/logger';
 
 const ADMIN_ROLES = new Set([
   'admin',
+  'superadmin',
+  'super_admin',
   'tenant_admin',
   'system_admin',
   'Admin',
+  'SuperAdmin',
   'Tenant_Admin',
   'System_Admin',
+  'SUPERADMIN',
   'TENANT_ADMIN',
   'SYSTEM_ADMIN',
 ]);
@@ -213,6 +217,8 @@ export const useRBAC = () => {
     [isAdmin, hasPermission, canAccessPlugin]
   );
 
+  const canUsePluginStudio = Boolean(isAdmin || hasPermission('plugins.studio'));
+
   return {
     roles: user?.roles || [],
     permissions,
@@ -221,6 +227,7 @@ export const useRBAC = () => {
     hasPermission,
     canAccessPlugin,
     canManagePlugin,
+    canUsePluginStudio,
     isLoading,
   };
 };

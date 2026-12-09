@@ -54,6 +54,7 @@ from app.entrypoints.dependencies import (
     get_plugin_upgrade_use_case,
     get_role_repo,
     require_permission,
+    require_plugin_studio_permission,
 )
 from app.entrypoints.schemas.plugin import (
     CredentialFieldSchemaOut,
@@ -1310,7 +1311,7 @@ async def reload_plugins(
 async def synthesize_plugin(
     request: Request,
     body: PluginSynthesizeRequest,
-    ctx: TenantContext = Depends(require_permission("plugins.install")),
+    ctx: TenantContext = Depends(require_plugin_studio_permission()),
     llm: AbstractLLMPort | None = Depends(get_llm_port),
 ) -> dict[str, str]:
     """
@@ -1373,7 +1374,7 @@ async def synthesize_plugin(
 async def studio_synthesize_plugin(
     request: Request,
     body: PluginSynthesizeRequest,
-    ctx: TenantContext = Depends(require_permission("plugins.install")),
+    ctx: TenantContext = Depends(require_plugin_studio_permission()),
     llm: AbstractLLMPort | None = Depends(get_llm_port),
 ) -> dict[str, Any]:
     """
@@ -1428,7 +1429,7 @@ async def studio_synthesize_plugin(
 )
 async def publish_studio_plugin_endpoint(
     body: PluginStudioPublishRequest,
-    ctx: TenantContext = Depends(require_permission("plugins.install")),
+    ctx: TenantContext = Depends(require_plugin_studio_permission()),
 ) -> PluginStudioPublishResponse:
     """Kiểm định ManifestValidator + C4 SQL Sandbox, lưu vào RUNTIME_PLUGINS_DIR & upsert DB."""
     from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
@@ -1437,7 +1438,6 @@ async def publish_studio_plugin_endpoint(
     from app.core.use_cases.plugin_install import PluginInstallError
     from app.infrastructure.database import AsyncSessionLocal
 
-    _ = ctx
     try:
         async with AsyncSessionLocal() as session:
             repo = SQLAlchemyPluginRepository(session=session)
@@ -1452,6 +1452,12 @@ async def publish_studio_plugin_endpoint(
                 plugin_repo=repo,
             )
             await session.commit()
+        logger.info(
+            "Studio plugin published: code=%s tenant_id=%s user_id=%s",
+            body.code_name.strip(),
+            ctx.tenant_id,
+            ctx.user_id,
+        )
         return PluginStudioPublishResponse(**result)
     except (ValueError, PluginInstallError, DSLInvalidParametersError) as e:
         raise HTTPException(
@@ -1473,7 +1479,7 @@ async def publish_studio_plugin_endpoint(
 )
 async def get_studio_plugin_draft_endpoint(
     code_name: str,
-    ctx: TenantContext = Depends(require_permission("plugins.install")),
+    ctx: TenantContext = Depends(require_plugin_studio_permission()),
 ) -> dict[str, Any]:
     """Đọc manifest, seed_sql và ui_schema của Studio runtime plugin để sửa trên UI Designer."""
     from app.ai.studio_blueprint import load_studio_plugin_draft
@@ -1506,19 +1512,24 @@ async def get_studio_plugin_draft_endpoint(
 )
 async def delete_studio_plugin_endpoint(
     code_name: str,
-    ctx: TenantContext = Depends(require_permission("plugins.install")),
+    ctx: TenantContext = Depends(require_plugin_studio_permission()),
 ) -> dict[str, Any]:
     """Xóa sạch plugin tùy chỉnh do AI Studio tạo khỏi RUNTIME_PLUGINS_DIR và Marketplace."""
     from app.adapters.repositories.plugin_repo import SQLAlchemyPluginRepository
     from app.ai.studio_blueprint import StudioPluginInUseError, delete_studio_plugin
     from app.infrastructure.database import AsyncSessionLocal
 
-    _ = ctx
     try:
         async with AsyncSessionLocal() as session:
             repo = SQLAlchemyPluginRepository(session=session)
             result = await delete_studio_plugin(code_name=code_name, plugin_repo=repo)
             await session.commit()
+        logger.info(
+            "Studio plugin deleted: code=%s tenant_id=%s user_id=%s",
+            code_name,
+            ctx.tenant_id,
+            ctx.user_id,
+        )
         return result
     except StudioPluginInUseError as e:
         raise HTTPException(

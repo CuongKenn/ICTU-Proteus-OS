@@ -156,33 +156,77 @@ describe("MarketplaceClient", () => {
     }
   });
 
-  it("generates SDK-compliant local blueprint without calling /synthesize when user lacks plugins:install (#880)", async () => {
-    const fetchSpy = vi.fn();
-    global.fetch = fetchSpy;
-
+  it("hides AI Plugin Studio button and Studio edit/delete controls for regular employees", () => {
     (useSession as any).mockReturnValue({
-      user: { name: "Viewer", roles: ["hr_manager"] },
+      user: { name: "Staff", roles: ["staff"] },
       status: "authenticated",
       isLoading: false,
       hasRole: () => false,
     });
     (useRBAC as any).mockReturnValue({
+      isAdmin: false,
       hasPermission: () => false,
+      canUsePluginStudio: false,
+      canAccessPlugin: () => true,
+      canManagePlugin: () => false,
+      isLoading: false,
+    });
+    (useMarketplace as any).mockReturnValue({
+      plugins: [
+        {
+          id: "studio-1",
+          code_name: "kho-test-module",
+          display_name: "Kho Vật Tư Studio",
+          description: "Custom studio plugin",
+          version: "1.0.0",
+          author: "Proteus AI Studio",
+          is_official: false,
+          download_count: 0,
+          category: "Operations",
+          tags: ["ai-synthesized"],
+          credentials_schema: [],
+        },
+      ],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      installingId: null,
+      installingName: null,
+      installProgress: 0,
+      installSteps: [],
+      installStatus: null,
+      installPlugin: mockInstallPlugin,
+      uninstallPlugin: mockUninstallPlugin,
+      deleteStudioPlugin: mockDeleteStudioPlugin,
+      closeProgress: vi.fn(),
+    });
+
+    render(<MarketplaceClient />);
+
+    expect(screen.queryByText("AI Plugin Studio")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Chỉnh sửa Kho Vật Tư Studio trong AI Studio")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Xóa Kho Vật Tư Studio khỏi Marketplace")).not.toBeInTheDocument();
+  });
+
+  it("hides AI Plugin Studio button for non-admin user who only has plugins:install", () => {
+    (useSession as any).mockReturnValue({
+      user: { name: "IT Support", roles: ["it_support"] },
+      status: "authenticated",
+      isLoading: false,
+      hasRole: () => false,
+    });
+    (useRBAC as any).mockReturnValue({
+      isAdmin: false,
+      hasPermission: (perm: string) => perm === "plugins:install",
+      canUsePluginStudio: false,
+      canAccessPlugin: () => true,
+      canManagePlugin: () => true,
       isLoading: false,
     });
 
     render(<MarketplaceClient />);
 
-    fireEvent.click(screen.getByText("AI Plugin Studio"));
-    fireEvent.click(screen.getByText("Tổng hợp Blueprint Plugin"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/plugins\.install/)).toBeInTheDocument();
-    });
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(screen.getByText(/quan_items/)).toBeInTheDocument();
-    expect(screen.getByText(/items-sync/)).toBeInTheDocument();
+    expect(screen.queryByText("AI Plugin Studio")).not.toBeInTheDocument();
   });
 
   it("allows picking an enterprise preset and 1-click Publish & Install Now", async () => {
