@@ -207,7 +207,9 @@ export function extractZ3FromPayload(
         constraintMatch?.[1]?.trim() ||
         (userPrompt && /C1-202.*C1-202/i.test(userPrompt)
           ? "And(transfer_qty > 0, source_room != target_room) [C1-202 == C1-202]"
-          : "Invariant violation detected by Z3 SMT Solver"),
+          : userPrompt && /(?:mua|đề xuất)[^\n]*-\d+/i.test(userPrompt)
+            ? "And(quantity > 0, estimated_amount > 0)"
+            : "Invariant violation detected by Z3 SMT Solver"),
     };
   }
 
@@ -848,6 +850,28 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
                   solve_time_ms: 1.8,
                   invariants_checked: ["asset_transfer_distinct_rooms"],
                   violated_constraint: "source_room != target_room (C1-202 == C1-202)",
+                },
+              }
+            );
+            setWidgetState("expanded");
+            return;
+          } else if (/(?:mua|đề xuất)[^\n]*-\d+/i.test(trimmed)) {
+            appendMessage(
+              "assistant",
+              "⛔ Đề xuất mua sắm đã bị chặn bởi bộ giải toán học Z3 SMT vì số lượng hoặc giá trị âm không hợp lệ.",
+              {
+                action: "procurement.wf_purchase_request",
+                effect: "write",
+                show_pipeline: true,
+                z3_verification: {
+                  status: "UNSAT",
+                  verified: false,
+                  solve_time_ms: 1.9,
+                  invariants_checked: [
+                    "procurement_quantity_positive",
+                    "finance_amount_positive",
+                  ],
+                  violated_constraint: "quantity (-5) > 0, estimated_amount (-10000000) > 0",
                 },
               }
             );

@@ -664,3 +664,50 @@ async def test_studio_contract_date_poka_yoke_and_missing_item_failclosed(
     assert st_m == AICommandStatus.FAILED
     assert res_m["z3_verification"]["verified"] is False
     repo_miss.create_approval_request.assert_not_awaited()
+
+
+def test_z3_formal_verifier_procurement_purchase_request_sat_and_unsat():
+    """Đảm bảo Z3FormalVerifier cho procurement.wf_purchase_request pass khi hợp lệ và UNSAT khi âm."""
+    from app.core.formal_verification.z3_adapter import Z3FormalVerifier
+
+    tid = uuid.uuid4()
+    verifier = Z3FormalVerifier(tenant_id=str(tid), user_id=str(uuid.uuid4()))
+
+    sat_proof = verifier.verify_with_proof(
+        {
+            "action": "procurement.wf_purchase_request",
+            "effect": "write",
+            "tenant_id": str(tid),
+            "parameters": {
+                "title": "5 màn hình văn phòng",
+                "quantity": 5,
+                "estimated_amount": 35_000_000,
+            },
+        },
+        context_tenant_id=str(tid),
+    )
+    assert sat_proof["status"] == "SAT"
+    assert sat_proof["verified"] is True
+
+    unsat_proof = verifier.verify_with_proof(
+        {
+            "action": "procurement.wf_purchase_request",
+            "effect": "write",
+            "tenant_id": str(tid),
+            "parameters": {
+                "title": "Màn hình văn phòng",
+                "quantity": -5,
+                "estimated_amount": -10_000_000,
+            },
+        },
+        context_tenant_id=str(tid),
+    )
+    assert unsat_proof["status"] == "UNSAT"
+    assert unsat_proof["verified"] is False
+    violated = str(unsat_proof.get("violated_constraint") or "")
+    checked = " ".join(unsat_proof.get("invariants_checked") or [])
+    assert (
+        "procurement_quantity_positive" in checked
+        or "finance_amount_positive" in checked
+    )
+    assert "quantity" in violated or "estimated_amount" in violated

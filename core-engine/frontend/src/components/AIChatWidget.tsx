@@ -46,27 +46,27 @@ export interface PromptStarterItem {
 export const PROMPT_STARTERS: PromptStarterItem[] = [
   {
     id: "starter-rag",
-    label: "Tra cứu quy định nghỉ phép năm",
+    label: "Quy định nghỉ phép năm và giờ làm việc của công ty thế nào?",
     tag: "RAG Tri thức",
-    prompt: "Tra cứu quy định nghỉ phép năm",
+    prompt: "Quy định nghỉ phép năm và giờ làm việc của công ty thế nào?",
   },
   {
     id: "starter-read",
-    label: "Thống kê nhân sự theo phòng ban",
+    label: "Thống kê danh sách nhân sự theo phòng ban",
     tag: "Truy vấn read",
-    prompt: "Thống kê nhân sự theo phòng ban",
+    prompt: "Thống kê danh sách nhân sự theo phòng ban",
   },
   {
     id: "starter-write",
-    label: "Tạo đề xuất mua 5 màn hình Lab giá 35 triệu",
+    label: "Tạo đề xuất mua 5 màn hình văn phòng giá 35 triệu đồng",
     tag: "Write + HITL",
-    prompt: "Tạo đề xuất mua 5 màn hình Lab giá 35 triệu",
+    prompt: "Tạo đề xuất mua 5 màn hình văn phòng giá 35 triệu đồng",
   },
   {
     id: "starter-z3-unsat",
-    label: "Chuyển thiết bị từ Phòng C1-202 sang Phòng C1-202",
+    label: "Tạo đề xuất mua -5 màn hình giá -10 triệu đồng",
     tag: "Poka-yoke Z3",
-    prompt: "Chuyển thiết bị từ Phòng C1-202 sang Phòng C1-202",
+    prompt: "Tạo đề xuất mua -5 màn hình giá -10 triệu đồng",
   },
 ];
 
