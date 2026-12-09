@@ -18,6 +18,7 @@ import {
   Users,
   BookOpen,
   Bot,
+  Smartphone,
 } from "lucide-react";
 import type { SettingsTabId } from "@/app/settings/SettingsClient";
 
@@ -35,6 +36,7 @@ const TAB_GROUPS: {
     tabs: [
       { id: "profile", label: "Hồ sơ cá nhân", icon: User },
       { id: "appearance", label: "Giao diện", icon: Palette },
+      { id: "pwa", label: "Ứng dụng & Thông báo đẩy", icon: Smartphone },
       { id: "security", label: "Bảo mật", icon: KeyRound },
       { id: "privacy", label: "Dữ liệu cá nhân (NĐ13)", icon: ShieldCheck },
       { id: "audit-logs", label: "Kiểm toán & Tuân thủ", icon: ScrollText },

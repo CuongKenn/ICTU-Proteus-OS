@@ -12,6 +12,7 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
+  Download,
   LogOut,
   Menu,
   Monitor,
@@ -22,6 +23,7 @@ import { NotificationPanel } from "@/components/NotificationPanel";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { LanguageToggle } from "@/components/i18n/LanguageToggle";
 import { useNotificationStore } from "@/store/notificationStore";
+import { usePwaStore } from "@/store/pwaStore";
 import { getPluginDisplayName } from "@/lib/pluginMeta";
 
 interface TopbarProps {
@@ -37,8 +39,17 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const fetchServerNotifications = useNotificationStore(
     (s) => s.fetchServerNotifications
   );
+  const canInstallPwa = usePwaStore((s) => s.canInstall);
+  const isPwaInstalled = usePwaStore((s) => s.isInstalled);
+  const promptPwaInstall = usePwaStore((s) => s.promptInstall);
+  const cleanupPwaOnLogout = usePwaStore((s) => s.cleanupOnLogout);
 
   const handleLogout = async () => {
+    try {
+      await cleanupPwaOnLogout();
+    } catch {
+      // Best-effort SW cache cleanup
+    }
     try {
       const res = await fetch("/api/auth/federated-logout");
       const data = await res.json();
@@ -120,6 +131,20 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
           <span>RLS Protected</span>
         </span>
 
+        {/* PWA Install Prompt Button */}
+        {canInstallPwa && !isPwaInstalled && (
+          <button
+            type="button"
+            onClick={() => void promptPwaInstall()}
+            className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold border border-line-hi bg-paper-subtle/70 hover:bg-accent-soft hover:border-accent/40 hover:text-accent text-ink-soft transition-colors cursor-pointer"
+            title="Cài đặt Proteus OS thành ứng dụng PWA"
+            aria-label="Cài đặt ứng dụng"
+          >
+            <Download className="w-3.5 h-3.5 text-accent" />
+            <span>Cài App</span>
+          </button>
+        )}
+
         {/* Proteus AI Quick Route */}
         {!pathname.startsWith("/ai") && (
           <Link
@@ -181,7 +206,6 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
           </svg>
           <span className="hidden sm:inline">Windows 11 OS</span>
         </Link>
-
         <LanguageToggle />
         <ThemeToggle />
 

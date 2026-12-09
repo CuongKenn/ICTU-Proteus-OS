@@ -60,6 +60,7 @@ from app.entrypoints.routers import (
     sla,
     tenants,
     users,
+    web_push,
 )
 from app.infrastructure.config import settings
 from app.infrastructure.database import (
@@ -541,6 +542,18 @@ async def lifespan(app: FastAPI):
         app.state.redis_event_bus.subscribe_and_listen(event_worker.handle_event)
     )
 
+    web_push_task: asyncio.Task | None = None
+    if settings.web_push_configured:
+        from app.workers.web_push_worker import WebPushDispatcherWorker
+
+        web_push_worker = WebPushDispatcherWorker(
+            session_factory=AsyncSessionLocal,
+            http_client=app.state.http_client,
+        )
+        web_push_task = asyncio.create_task(
+            web_push_worker.run_forever(getattr(app.state, "redis_client", None))
+        )
+
     logger.info(
         "Đã khởi động APScheduler, Plugin Cleanup Agent, AI Timeout Worker "
         "và Proactive Monitor Agent."
@@ -575,6 +588,12 @@ async def lifespan(app: FastAPI):
         await event_bus_task
     except asyncio.CancelledError:
         pass
+    if web_push_task is not None and not web_push_task.done():
+        web_push_task.cancel()
+        try:
+            await web_push_task
+        except asyncio.CancelledError:
+            pass
 
     await app.state.http_client.aclose()
     await app.state.llm_http_client.aclose()
@@ -676,4 +695,5 @@ app.include_router(public_intake.router, prefix="/api/v1", tags=["Public Intake"
 app.include_router(privacy.router, prefix="/api/v1", tags=["Privacy & Compliance"])
 app.include_router(audit_logs.router, prefix="/api/v1", tags=["Audit & Compliance"])
 app.include_router(notifications.router, prefix="/api/v1", tags=["Notifications"])
+app.include_router(web_push.router, prefix="/api/v1", tags=["Notifications"])
 app.include_router(sla.router, prefix="/api/v1", tags=["SLA Watchdog"])

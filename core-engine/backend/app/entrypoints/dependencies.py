@@ -839,3 +839,25 @@ async def get_notification_repo_write(
     )
 
     return SQLAlchemyNotificationRepository(session=db)
+
+
+async def get_push_subscription_repo(
+    db: AsyncSession = Depends(get_db_readonly),
+):
+    """Inject PushSubscriptionRepository (read-only)."""
+    from app.adapters.repositories.push_subscription_repo import (
+        SQLAlchemyPushSubscriptionRepository,
+    )
+
+    return SQLAlchemyPushSubscriptionRepository(session=db)
+
+
+async def get_push_subscription_repo_write(
+    db: AsyncSession = Depends(get_db_transactional),
+):
+    """Inject PushSubscriptionRepository (transactional)."""
+    from app.adapters.repositories.push_subscription_repo import (
+        SQLAlchemyPushSubscriptionRepository,
+    )
+
+    return SQLAlchemyPushSubscriptionRepository(session=db)
