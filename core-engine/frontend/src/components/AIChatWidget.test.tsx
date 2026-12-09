@@ -147,11 +147,11 @@ describe('AIChatWidget', () => {
     });
 
     render(<AIChatWidget />);
-    const pokaChip = screen.getByText(/Chuyển thiết bị từ Phòng C1-202 sang Phòng C1-202/i);
+    const pokaChip = screen.getByText(/Tạo đề xuất mua -5 màn hình giá -10 triệu đồng/i);
     expect(pokaChip).toBeInTheDocument();
     fireEvent.click(pokaChip);
     expect(mockSendCommand).toHaveBeenCalledWith(
-      'Chuyển thiết bị từ Phòng C1-202 sang Phòng C1-202'
+      'Tạo đề xuất mua -5 màn hình giá -10 triệu đồng'
     );
   });
 
