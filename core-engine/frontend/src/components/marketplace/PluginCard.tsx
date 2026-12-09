@@ -145,13 +145,22 @@ export const PluginCard: React.FC<PluginCardProps> = ({
   return (
     <div
       className={clsx(
-        "card-interactive h-full p-5 sm:p-6 flex flex-col gap-3.5",
+        "card-interactive relative overflow-hidden h-full p-5 flex flex-col gap-3.5 rounded-2xl transition-all duration-200 hover:-translate-y-0.5",
+        status === "active" && "border-emerald-500/30",
         isDisabled && "opacity-65 grayscale-[35%]"
       )}
     >
+      {status === "active" && (
+        <div
+          className="absolute inset-x-0 top-0 h-0.5"
+          style={{
+            background: "linear-gradient(90deg, #10B981 0%, #2563EB 100%)",
+          }}
+        />
+      )}
       {/* Header */}
       <div className="flex items-start gap-3.5">
-        <div className="plugin-icon w-12 h-12 rounded-xl">
+        <div className="plugin-icon w-12 h-12 rounded-2xl shadow-sm shrink-0">
           {hasRemoteIcon && !imgError ? (
             <Image
               src={plugin.iconUrl as string}

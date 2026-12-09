@@ -573,7 +573,9 @@ export function Win11CoreNativeSurface({
           key={`mp-${win.reloadNonce}`}
           className="w-full h-full flex-1 min-h-0 overflow-y-auto bg-paper [transform:translateZ(0)]"
         >
-          <MarketplaceClient />
+          <MarketplaceClient
+            onOpenPlugin={(codeName) => onNavigateHref(`/plugins/${codeName}`)}
+          />
         </div>
       );
 

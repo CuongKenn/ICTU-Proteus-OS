@@ -1731,19 +1731,28 @@ export const DigitalTwinClient: React.FC = () => {
     filteredEntities.length - topologyVisibleEntities.length;
 
   return (
-    <div className="p-4 md:p-5 pb-20 space-y-3.5 max-w-[1640px] mx-auto animate-fade-in">
+    <div className="p-3.5 md:p-5 pb-12 space-y-3.5 max-w-[1640px] mx-auto animate-fade-in">
       {/* ═══════════════════════════════════════════════════════════
           1. THANH ĐIỀU HÀNH TRUNG TÂM + DẢI 4 TRỤ CỘT H-P-D-I
          ═══════════════════════════════════════════════════════════ */}
-      <section className="card p-3.5 md:p-4 space-y-3.5 relative">
+      <section className="card overflow-hidden p-3.5 md:p-4 space-y-3.5 relative border border-line-hi shadow-card">
+        <div
+          className="absolute inset-x-0 top-0 h-1"
+          style={{
+            background: "linear-gradient(90deg, #0284C7 0%, #2563EB 50%, #10B981 100%)",
+          }}
+        />
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Trái: Định danh + Trạng thái kết nối + Tổng quan chỉ số */}
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-accent/25 bg-accent-soft text-accent"
+              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-md"
+              style={{
+                background: "linear-gradient(135deg, #06B6D4 0%, #2563EB 100%)",
+              }}
               aria-hidden="true"
             >
-              <Network className="w-4 h-4" />
+              <Network className="w-5 h-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2396,7 +2405,7 @@ export const DigitalTwinClient: React.FC = () => {
               </div>
 
               {/* KHUNG VẼ VECTOR ĐỘNG (AUTO-SCALING WORLD VIEWBOX, 0% CHỒNG LẤN) */}
-              <div className="relative w-full min-h-[480px] h-[580px] bg-paper select-none overflow-hidden">
+              <div className="relative w-full min-h-[420px] h-[min(560px,calc(100vh-260px))] bg-paper select-none overflow-hidden">
                 <svg
                   viewBox={`0 0 ${activeStage.worldW} ${activeStage.worldH}`}
                   preserveAspectRatio="xMidYMid meet"

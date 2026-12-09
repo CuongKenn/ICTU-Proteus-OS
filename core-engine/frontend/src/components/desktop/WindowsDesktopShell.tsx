@@ -90,7 +90,7 @@ import { useNotificationStore } from "@/store/notificationStore";
 import { getPluginDisplayName, getPluginVisual } from "@/lib/pluginMeta";
 import { useTheme } from "@/components/ui/ThemeToggleProvider";
 
-const PREFS_STORAGE_KEY = "proteus-win11-prefs-v3";
+const PREFS_STORAGE_KEY = "proteus-win11-prefs-v4";
 
 const DEFAULT_PINNED_IDS = [
   "this-pc",
@@ -159,7 +159,7 @@ export function WindowsDesktopShell() {
   );
 
   // ─── Preferences State ─────────────────────────────────────────────────────
-  const [wallpaperId, setWallpaperId] = useState<string>("bloom-cobalt");
+  const [wallpaperId, setWallpaperId] = useState<string>("ictu-royal");
   const [alignment, setAlignment] = useState<TaskbarAlignment>("center");
   const [iconSize, setIconSize] = useState<DesktopIconSize>("md");
   const [sortOrder, setSortOrder] = useState<DesktopSortOrder>("default");
@@ -220,8 +220,6 @@ export function WindowsDesktopShell() {
           WIN11_WALLPAPERS.some((w) => w.id === parsed.wallpaperId)
         ) {
           setWallpaperId(parsed.wallpaperId);
-        } else if (theme === "light") {
-          setWallpaperId("bloom-light");
         }
         if (parsed.alignment === "center" || parsed.alignment === "left") {
           setAlignment(parsed.alignment);
@@ -256,8 +254,6 @@ export function WindowsDesktopShell() {
         if (Array.isArray(parsed.pinnedIds) && parsed.pinnedIds.length > 0) {
           setPinnedIds(parsed.pinnedIds);
         }
-      } else if (theme === "light") {
-        setWallpaperId("bloom-light");
       }
     } catch {
       // Ignore storage errors
@@ -1248,7 +1244,7 @@ export function WindowsDesktopShell() {
                     className={clsx(
                       "pointer-events-auto relative flex flex-col items-center justify-start pt-2 pb-1.5 px-1.5 gap-1.5 rounded-xl border transition-all cursor-pointer group",
                       isSelected
-                        ? "bg-blue-500/28 border-blue-300/75 shadow-sm backdrop-blur-sm"
+                        ? "bg-blue-500/30 border-blue-300/75 shadow-sm backdrop-blur-sm"
                         : "border-transparent hover:bg-white/15 dark:hover:bg-white/10"
                     )}
                   >
@@ -1294,7 +1290,7 @@ export function WindowsDesktopShell() {
                 width: Math.abs(marquee.curX - marquee.startX),
                 height: Math.abs(marquee.curY - marquee.startY),
               }}
-              className="absolute z-[8] bg-blue-500/22 border border-blue-400/85 rounded-[3px] pointer-events-none"
+              className="absolute z-[8] bg-blue-500/20 border border-blue-400/85 rounded-[3px] pointer-events-none"
             />
           )}
 
@@ -1307,7 +1303,7 @@ export function WindowsDesktopShell() {
                 width: previewSnapBounds.width - 8,
                 height: previewSnapBounds.height - 8,
               }}
-              className="absolute z-[95] rounded-xl bg-blue-500/22 backdrop-blur-md border-2 border-blue-400/80 shadow-2xl pointer-events-none transition-all duration-100"
+              className="absolute z-[95] rounded-xl bg-blue-500/20 backdrop-blur-md border-2 border-blue-400/80 shadow-2xl pointer-events-none transition-all duration-100"
             />
           )}
 
@@ -1353,7 +1349,7 @@ export function WindowsDesktopShell() {
               aria-label="Desktop Context Menu"
               onMouseDown={(e) => e.stopPropagation()}
               style={{ left: contextMenu.x, top: contextMenu.y }}
-              className="absolute z-[130] w-[264px] p-1.5 rounded-xl bg-white/94 dark:bg-slate-900/94 backdrop-blur-2xl border border-slate-300/80 dark:border-slate-700 shadow-2xl text-xs animate-scale-in"
+              className="absolute z-[130] w-[264px] p-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-300/80 dark:border-slate-700 shadow-2xl text-xs animate-scale-in"
             >
               {contextMenu.appId ? (
                 (() => {
@@ -1698,51 +1694,43 @@ export function WindowsDesktopShell() {
           )}
         </div>
 
-        {/* ─── Windows 11 Copilot AI Docked Right Sidebar ──────────────────── */}
+        {/* ─── Proteus AI Docked Right Sidebar (Single Unified Header!) ───── */}
         {copilotOpen && (
           <aside
-            aria-label="Proteus Copilot Sidebar"
+            aria-label="Proteus AI Sidebar"
             style={{
               width: viewport.w >= 900 ? WIN11_COPILOT_WIDTH : "100%",
             }}
             className={clsx(
-              "h-full flex flex-col bg-paper-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border-l border-slate-300/80 dark:border-slate-800 z-[98]",
+              "h-full flex flex-col bg-paper-white border-l border-slate-300/90 dark:border-slate-800 z-[98] overflow-hidden",
               viewport.w < 900 &&
                 "absolute inset-y-0 right-0 max-w-md shadow-2xl"
             )}
           >
-            <div className="h-10 px-3.5 border-b border-line flex items-center justify-between shrink-0 bg-gradient-to-r from-blue-600/10 to-violet-600/10">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <span className="text-xs font-bold text-ink">
-                  Proteus Copilot
-                </span>
-                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-600/15 text-blue-700 dark:text-blue-300">
-                  Z3 + HITL
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openApp("mattermost")}
-                  title="Mở cửa sổ Mattermost để phê duyệt lệnh HITL"
-                  className="h-7 px-2 rounded-md text-[11px] font-semibold bg-blue-600/12 text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
-                >
-                  Mattermost
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCopilotOpen(false)}
-                  aria-label="Đóng Proteus Copilot"
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 min-h-0 overflow-hidden">
-              <AIChatWidget mode="inline" />
-            </div>
+            <AIChatWidget
+              mode="inline"
+              dockedFlat
+              headerActions={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openApp("mattermost")}
+                    title="Mở cửa sổ Mattermost để phê duyệt lệnh HITL"
+                    className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-blue-600/15 text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
+                  >
+                    Mattermost
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCopilotOpen(false)}
+                    aria-label="Đóng Proteus AI"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </>
+              }
+            />
           </aside>
         )}
       </div>
@@ -1755,7 +1743,7 @@ export function WindowsDesktopShell() {
         runningWindowsCount={windows.length}
         onClose={() => setWidgetsOpen(false)}
         onLaunchApp={(appId) => openApp(appId)}
-        onOpenCopilot={() => setCopilotOpen(true)}
+        onOpenProteusAI={() => setCopilotOpen(true)}
       />
 
       {/* ─── Floating PowerToys Run / Windows Search Launcher ──────────────── */}
@@ -1768,7 +1756,7 @@ export function WindowsDesktopShell() {
         onRunSplitDemo={runSplitScreenDemo}
         onToggleFullscreen={() => void toggleFullscreen()}
         onToggleTheme={toggleTheme}
-        onOpenCopilot={() => setCopilotOpen(true)}
+        onOpenProteusAI={() => setCopilotOpen(true)}
         onLockScreen={() => setLocked(true)}
         onSwitchToWebMode={switchToWebMode}
       />
@@ -1786,7 +1774,7 @@ export function WindowsDesktopShell() {
         onClose={() => setStartOpen(false)}
         onLaunchApp={(appId) => openApp(appId)}
         onTogglePin={togglePinApp}
-        onOpenCopilot={() => setCopilotOpen(true)}
+        onOpenProteusAI={() => setCopilotOpen(true)}
         onRunSplitDemo={runSplitScreenDemo}
         onToggleFullscreen={() => void toggleFullscreen()}
         onLockScreen={() => setLocked(true)}
@@ -1810,7 +1798,7 @@ export function WindowsDesktopShell() {
         startOpen={startOpen}
         widgetsOpen={widgetsOpen}
         commandOpen={commandOpen}
-        copilotOpen={copilotOpen}
+        proteusAiOpen={copilotOpen}
         isFullscreen={isFullscreen}
         nightLight={nightLight}
         brightness={brightness}
@@ -1841,7 +1829,7 @@ export function WindowsDesktopShell() {
           setSnapAssistZone(null);
           setActiveDesktop(desk);
         }}
-        onToggleCopilot={() => setCopilotOpen((v) => !v)}
+        onToggleProteusAI={() => setCopilotOpen((v) => !v)}
         onToggleFullscreen={() => void toggleFullscreen()}
         onToggleNightLight={() => setNightLight((v) => !v)}
         onChangeBrightness={setBrightness}

@@ -41,7 +41,7 @@ interface Win11StartMenuProps {
   onClose: () => void;
   onLaunchApp: (appId: string) => void;
   onTogglePin: (appId: string) => void;
-  onOpenCopilot: () => void;
+  onOpenProteusAI: () => void;
   onRunSplitDemo: () => void;
   onToggleFullscreen: () => void;
   onLockScreen: () => void;
@@ -64,7 +64,7 @@ export function Win11StartMenu({
   onClose,
   onLaunchApp,
   onTogglePin,
-  onOpenCopilot,
+  onOpenProteusAI,
   onRunSplitDemo,
   onToggleFullscreen,
   onLockScreen,
@@ -178,7 +178,7 @@ export function Win11StartMenu({
           onMouseDown={(e) => e.stopPropagation()}
           className={clsx(
             "pointer-events-auto w-[648px] max-w-full rounded-2xl overflow-hidden select-none",
-            "bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-white/60 dark:border-slate-700/85",
+            "bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/90",
             "shadow-[0_32px_78px_rgba(2,6,23,0.52),0_4px_16px_rgba(2,6,23,0.22)] animate-scale-in",
             alignment === "center" ? "origin-bottom" : "origin-bottom-left"
           )}
@@ -282,7 +282,7 @@ export function Win11StartMenu({
                                 "text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0",
                                 isPlugin
                                   ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                  : "bg-blue-500/12 text-blue-700 dark:text-blue-300"
+                                  : "bg-blue-500/15 text-blue-700 dark:text-blue-300"
                               )}
                             >
                               {isPlugin ? "Phân hệ MFE" : "Hệ thống"}
@@ -451,7 +451,7 @@ export function Win11StartMenu({
                     <button
                       type="button"
                       onClick={() => {
-                        onOpenCopilot();
+                        onOpenProteusAI();
                         onClose();
                       }}
                       className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-violet-500/10 border border-transparent hover:border-violet-500/25 transition-all text-left cursor-pointer"
@@ -467,7 +467,7 @@ export function Win11StartMenu({
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-ink truncate">
-                          Mở Proteus Copilot AI (Cạnh phải)
+                          Mở Trợ lý Proteus AI (Cạnh phải)
                         </div>
                         <div className="text-[10.5px] text-dim truncate">
                           Z3 Formal Proof + RAG + HITL
@@ -532,7 +532,7 @@ export function Win11StartMenu({
                   onClose();
                 }}
                 title="Bật/Tắt chế độ Toàn màn hình Hệ điều hành (F11)"
-                className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold bg-blue-600/12 hover:bg-blue-600 hover:text-white text-blue-700 dark:text-blue-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold bg-blue-600/15 hover:bg-blue-600 hover:text-white text-blue-700 dark:text-blue-300 flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">
@@ -561,7 +561,7 @@ export function Win11StartMenu({
               </button>
 
               {showPowerMenu && (
-                <div className="absolute right-0 bottom-11 w-56 p-1.5 rounded-xl bg-white/96 dark:bg-slate-900/96 backdrop-blur-xl border border-slate-300/80 dark:border-slate-700 shadow-2xl z-30">
+                <div className="absolute right-0 bottom-11 w-56 p-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-300/80 dark:border-slate-700 shadow-2xl z-30">
                   <button
                     type="button"
                     onClick={() => {

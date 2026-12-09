@@ -30,6 +30,34 @@ const PALETTES: Record<
     orbB: string;
   }
 > = {
+  "ictu-royal": {
+    bgStart: "#040B1C",
+    bgMid: "#0A1E46",
+    bgEnd: "#050F26",
+    petal1A: "#38BDF8",
+    petal1B: "#0284C7",
+    petal2A: "#60A5FA",
+    petal2B: "#1D4ED8",
+    petal3A: "#818CF8",
+    petal3B: "#1E3A8A",
+    rimColor: "rgba(186, 230, 253, 0.35)",
+    orbA: "rgba(2, 132, 199, 0.42)",
+    orbB: "rgba(37, 99, 235, 0.28)",
+  },
+  "ictu-daylight": {
+    bgStart: "#DBEAFE",
+    bgMid: "#EFF6FF",
+    bgEnd: "#E0F2FE",
+    petal1A: "#38BDF8",
+    petal1B: "#0284C7",
+    petal2A: "#60A5FA",
+    petal2B: "#2563EB",
+    petal3A: "#93C5FD",
+    petal3B: "#3B82F6",
+    rimColor: "rgba(255, 255, 255, 0.85)",
+    orbA: "rgba(14, 165, 233, 0.22)",
+    orbB: "rgba(37, 99, 235, 0.18)",
+  },
   "bloom-dark": {
     bgStart: "#030712",
     bgMid: "#08142c",
@@ -86,46 +114,21 @@ const PALETTES: Record<
     orbA: "rgba(16, 185, 129, 0.30)",
     orbB: "rgba(14, 165, 233, 0.24)",
   },
-  "titanium-carbon": {
-    bgStart: "#060911",
-    bgMid: "#0f172a",
-    bgEnd: "#090d16",
-    petal1A: "#475569",
-    petal1B: "#1E293B",
-    petal2A: "#3B82F6",
-    petal2B: "#1E3A8A",
-    petal3A: "#64748B",
-    petal3B: "#0F172A",
-    rimColor: "rgba(203, 213, 225, 0.45)",
-    orbA: "rgba(37, 99, 235, 0.22)",
-    orbB: "rgba(100, 116, 139, 0.18)",
-  },
-  "alabaster-studio": {
-    bgStart: "#F4F3EF",
-    bgMid: "#ECEAE4",
-    bgEnd: "#E0E7FF",
-    petal1A: "#60A5FA",
-    petal1B: "#2563EB",
-    petal2A: "#93C5FD",
-    petal2B: "#3B82F6",
-    petal3A: "#CBD5E1",
-    petal3B: "#64748B",
-    rimColor: "rgba(255, 255, 255, 0.9)",
-    orbA: "rgba(37, 99, 235, 0.15)",
-    orbB: "rgba(5, 150, 105, 0.12)",
-  },
 };
 
 /**
- * Renders multi-layered 3D Windows 11 Silk Bloom vector art & ambient lighting.
+ * Renders the Official ICTU Transparent Emblem OS Wallpaper (or optional Fluent Bloom themes).
  */
 export function Win11WallpaperCanvas({
   preset,
   brightness = 100,
   nightLight = false,
 }: WallpaperCanvasProps) {
-  const pal = PALETTES[preset.variant] || PALETTES["bloom-dark"];
+  const pal = PALETTES[preset.variant] || PALETTES["ictu-royal"];
   const uid = `wp-${preset.variant}`;
+  const isIctuEmblem =
+    preset.variant === "ictu-royal" || preset.variant === "ictu-daylight";
+  const isLight = preset.recommendedTheme === "light";
 
   return (
     <div
@@ -142,129 +145,183 @@ export function Win11WallpaperCanvas({
 
       {/* Ambient Depth Orbs */}
       <div
-        className="absolute -top-24 left-1/4 w-[62vw] h-[62vw] rounded-full blur-[110px] opacity-80"
+        className="absolute -top-24 left-1/4 w-[60vw] h-[60vw] rounded-full blur-[120px] opacity-80"
         style={{ background: pal.orbA }}
       />
       <div
-        className="absolute -bottom-32 right-1/5 w-[52vw] h-[52vw] rounded-full blur-[120px] opacity-75"
+        className="absolute -bottom-32 right-1/5 w-[50vw] h-[50vw] rounded-full blur-[130px] opacity-75"
         style={{ background: pal.orbB }}
       />
 
-      {/* Sculpted 3D Windows 11 Bloom Silk Petals SVG */}
-      <svg
-        viewBox="0 0 1600 1000"
-        preserveAspectRatio="xMidYMid slice"
-        className="absolute inset-0 w-full h-full"
-      >
-        <defs>
-          <linearGradient id={`${uid}-p1`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={pal.petal1A} stopOpacity="0.95" />
-            <stop offset="55%" stopColor={pal.petal1B} stopOpacity="0.88" />
-            <stop offset="100%" stopColor={pal.bgMid} stopOpacity="0.35" />
-          </linearGradient>
-          <linearGradient id={`${uid}-p2`} x1="15%" y1="0%" x2="85%" y2="100%">
-            <stop offset="0%" stopColor={pal.petal2A} stopOpacity="0.92" />
-            <stop offset="60%" stopColor={pal.petal2B} stopOpacity="0.85" />
-            <stop offset="100%" stopColor={pal.bgStart} stopOpacity="0.25" />
-          </linearGradient>
-          <linearGradient id={`${uid}-p3`} x1="100%" y1="10%" x2="0%" y2="90%">
-            <stop offset="0%" stopColor={pal.petal3A} stopOpacity="0.9" />
-            <stop offset="58%" stopColor={pal.petal3B} stopOpacity="0.82" />
-            <stop offset="100%" stopColor={pal.bgEnd} stopOpacity="0.2" />
-          </linearGradient>
-          <radialGradient id={`${uid}-core`} cx="50%" cy="46%" r="34%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.35" />
-            <stop offset="48%" stopColor={pal.petal1A} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={pal.petal1B} stopOpacity="0" />
-          </radialGradient>
-          <filter
-            id={`${uid}-shadow`}
-            x="-15%"
-            y="-15%"
-            width="130%"
-            height="130%"
+      {isIctuEmblem ? (
+        /* ─── ICTU Official Transparent Emblem OS Wallpaper ──────────────── */
+        <div className="absolute inset-0 flex items-center justify-center pb-12">
+          {/* Subtle Architectural Grid & Concentric Orbital Halo Rings */}
+          <svg
+            viewBox="0 0 1600 1000"
+            preserveAspectRatio="xMidYMid slice"
+            className="absolute inset-0 w-full h-full"
           >
-            <feDropShadow
-              dx="0"
-              dy="22"
-              stdDeviation="26"
-              floodColor="#020617"
-              floodOpacity="0.45"
+            <defs>
+              <radialGradient id={`${uid}-halo`} cx="50%" cy="50%" r="36%">
+                <stop
+                  offset="0%"
+                  stopColor={isLight ? "#FFFFFF" : "#38BDF8"}
+                  stopOpacity={isLight ? "0.75" : "0.28"}
+                />
+                <stop
+                  offset="52%"
+                  stopColor={isLight ? "#93C5FD" : "#1D4ED8"}
+                  stopOpacity={isLight ? "0.25" : "0.14"}
+                />
+                <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="800" cy="485" r="430" fill={`url(#${uid}-halo)`} />
+            <circle
+              cx="800"
+              cy="485"
+              r="245"
+              fill="none"
+              stroke={
+                isLight
+                  ? "rgba(37, 99, 235, 0.16)"
+                  : "rgba(125, 211, 252, 0.18)"
+              }
+              strokeWidth="1.2"
             />
-          </filter>
-        </defs>
+            <circle
+              cx="800"
+              cy="485"
+              r="315"
+              fill="none"
+              stroke={
+                isLight
+                  ? "rgba(37, 99, 235, 0.10)"
+                  : "rgba(96, 165, 250, 0.12)"
+              }
+              strokeWidth="1"
+              strokeDasharray="6 10"
+            />
+            <circle
+              cx="800"
+              cy="485"
+              r="395"
+              fill="none"
+              stroke={
+                isLight
+                  ? "rgba(37, 99, 235, 0.06)"
+                  : "rgba(56, 189, 248, 0.07)"
+              }
+              strokeWidth="1"
+            />
+          </svg>
 
-        {/* Outer Left Sweeping Silk Fold */}
-        <path
-          d="M 800 500 C 590 210, 290 255, 345 520 C 392 750, 665 760, 800 500 Z"
-          fill={`url(#${uid}-p2)`}
-          stroke={pal.rimColor}
-          strokeWidth="1.4"
-          filter={`url(#${uid}-shadow)`}
-        />
+          {/* Centered Transparent Cutout ICTU Emblem */}
+          <div className="relative flex flex-col items-center justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/ictu-emblem.png"
+              alt="ICTU Emblem"
+              draggable={false}
+              className={clsx(
+                "w-[270px] h-[270px] sm:w-[340px] sm:h-[340px] md:w-[390px] md:h-[390px] object-contain select-none transition-transform duration-500",
+                isLight
+                  ? "drop-shadow-[0_22px_48px_rgba(29,78,216,0.22)]"
+                  : "drop-shadow-[0_26px_64px_rgba(14,165,233,0.38)]"
+              )}
+            />
+          </div>
+        </div>
+      ) : (
+        /* ─── Sculpted 3D Windows 11 Bloom Silk Petals SVG ──────────────── */
+        <svg
+          viewBox="0 0 1600 1000"
+          preserveAspectRatio="xMidYMid slice"
+          className="absolute inset-0 w-full h-full"
+        >
+          <defs>
+            <linearGradient id={`${uid}-p1`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={pal.petal1A} stopOpacity="0.95" />
+              <stop offset="55%" stopColor={pal.petal1B} stopOpacity="0.88" />
+              <stop offset="100%" stopColor={pal.bgMid} stopOpacity="0.35" />
+            </linearGradient>
+            <linearGradient id={`${uid}-p2`} x1="15%" y1="0%" x2="85%" y2="100%">
+              <stop offset="0%" stopColor={pal.petal2A} stopOpacity="0.92" />
+              <stop offset="60%" stopColor={pal.petal2B} stopOpacity="0.85" />
+              <stop offset="100%" stopColor={pal.bgStart} stopOpacity="0.25" />
+            </linearGradient>
+            <linearGradient id={`${uid}-p3`} x1="100%" y1="10%" x2="0%" y2="90%">
+              <stop offset="0%" stopColor={pal.petal3A} stopOpacity="0.9" />
+              <stop offset="58%" stopColor={pal.petal3B} stopOpacity="0.82" />
+              <stop offset="100%" stopColor={pal.bgEnd} stopOpacity="0.2" />
+            </linearGradient>
+            <radialGradient id={`${uid}-core`} cx="50%" cy="46%" r="34%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.35" />
+              <stop offset="48%" stopColor={pal.petal1A} stopOpacity="0.22" />
+              <stop offset="100%" stopColor={pal.petal1B} stopOpacity="0" />
+            </radialGradient>
+            <filter
+              id={`${uid}-shadow`}
+              x="-15%"
+              y="-15%"
+              width="130%"
+              height="130%"
+            >
+              <feDropShadow
+                dx="0"
+                dy="22"
+                stdDeviation="26"
+                floodColor="#020617"
+                floodOpacity="0.45"
+              />
+            </filter>
+          </defs>
 
-        {/* Outer Right Sweeping Silk Fold */}
-        <path
-          d="M 800 500 C 1015 200, 1315 265, 1255 530 C 1202 762, 925 765, 800 500 Z"
-          fill={`url(#${uid}-p3)`}
-          stroke={pal.rimColor}
-          strokeWidth="1.4"
-          filter={`url(#${uid}-shadow)`}
-        />
-
-        {/* Upper Crown Silk Petal */}
-        <path
-          d="M 800 520 C 610 350, 625 95, 805 110 C 985 125, 995 360, 800 520 Z"
-          fill={`url(#${uid}-p1)`}
-          stroke={pal.rimColor}
-          strokeWidth="1.6"
-          filter={`url(#${uid}-shadow)`}
-        />
-
-        {/* Lower Left Ribbon Fold */}
-        <path
-          d="M 800 485 C 650 560, 440 785, 595 885 C 735 975, 845 735, 800 485 Z"
-          fill={`url(#${uid}-p3)`}
-          stroke={pal.rimColor}
-          strokeWidth="1.3"
-          filter={`url(#${uid}-shadow)`}
-        />
-
-        {/* Lower Right Ribbon Fold */}
-        <path
-          d="M 800 485 C 955 560, 1165 785, 1005 885 C 865 975, 755 735, 800 485 Z"
-          fill={`url(#${uid}-p1)`}
-          stroke={pal.rimColor}
-          strokeWidth="1.3"
-          filter={`url(#${uid}-shadow)`}
-        />
-
-        {/* Inner Sculpted Bloom Core */}
-        <path
-          d="M 800 495 C 685 370, 720 225, 802 230 C 888 235, 915 375, 800 495 Z"
-          fill={`url(#${uid}-p2)`}
-          stroke={pal.rimColor}
-          strokeWidth="1.6"
-        />
-        <circle cx="800" cy="485" r="320" fill={`url(#${uid}-core)`} />
-      </svg>
-
-      {/* Subtle Enterprise Watermark in Bottom-Right Corner (above Taskbar) */}
-      <div
-        className={clsx(
-          "hidden md:flex flex-col items-end absolute right-5 bottom-[60px] select-none",
-          preset.recommendedTheme === "light"
-            ? "text-slate-700/45"
-            : "text-slate-200/30"
-        )}
-      >
-        <span className="text-[11px] font-semibold tracking-wide">
-          ICTU Proteus OS Enterprise
-        </span>
-        <span className="text-[10px] font-mono">
-          Build 26100.132 · H-P-D-I Fluent Shell · AGPL-3.0
-        </span>
-      </div>
+          <path
+            d="M 800 500 C 590 210, 290 255, 345 520 C 392 750, 665 760, 800 500 Z"
+            fill={`url(#${uid}-p2)`}
+            stroke={pal.rimColor}
+            strokeWidth="1.4"
+            filter={`url(#${uid}-shadow)`}
+          />
+          <path
+            d="M 800 500 C 1015 200, 1315 265, 1255 530 C 1202 762, 925 765, 800 500 Z"
+            fill={`url(#${uid}-p3)`}
+            stroke={pal.rimColor}
+            strokeWidth="1.4"
+            filter={`url(#${uid}-shadow)`}
+          />
+          <path
+            d="M 800 520 C 610 350, 625 95, 805 110 C 985 125, 995 360, 800 520 Z"
+            fill={`url(#${uid}-p1)`}
+            stroke={pal.rimColor}
+            strokeWidth="1.6"
+            filter={`url(#${uid}-shadow)`}
+          />
+          <path
+            d="M 800 485 C 650 560, 440 785, 595 885 C 735 975, 845 735, 800 485 Z"
+            fill={`url(#${uid}-p3)`}
+            stroke={pal.rimColor}
+            strokeWidth="1.3"
+            filter={`url(#${uid}-shadow)`}
+          />
+          <path
+            d="M 800 485 C 955 560, 1165 785, 1005 885 C 865 975, 755 735, 800 485 Z"
+            fill={`url(#${uid}-p1)`}
+            stroke={pal.rimColor}
+            strokeWidth="1.3"
+            filter={`url(#${uid}-shadow)`}
+          />
+          <path
+            d="M 800 495 C 685 370, 720 225, 802 230 C 888 235, 915 375, 800 495 Z"
+            fill={`url(#${uid}-p2)`}
+            stroke={pal.rimColor}
+            strokeWidth="1.6"
+          />
+          <circle cx="800" cy="485" r="320" fill={`url(#${uid}-core)`} />
+        </svg>
+      )}
 
       {/* Night Light Warm Filter Overlay */}
       {nightLight && (

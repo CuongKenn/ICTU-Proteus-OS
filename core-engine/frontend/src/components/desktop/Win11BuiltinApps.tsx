@@ -85,7 +85,7 @@ export function Win11ExplorerView({
             <button
               type="button"
               onClick={onRunSplitDemo}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-ink hover:bg-blue-600/12 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-ink hover:bg-blue-600/15 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <SquareSplitHorizontal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
               <span>Chia đôi cửa sổ 50/50</span>
@@ -219,7 +219,7 @@ export function Win11ExplorerView({
                 className={clsx(
                   "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left",
                   active
-                    ? "bg-blue-600/12 text-blue-700 dark:text-blue-300 font-semibold"
+                    ? "bg-blue-600/15 text-blue-700 dark:text-blue-300 font-semibold"
                     : "text-ink-soft hover:bg-paper-subtle"
                 )}
               >
@@ -372,7 +372,7 @@ export function Win11ExplorerView({
                       <tr
                         key={app.id}
                         onClick={() => onLaunchApp(app.id)}
-                        className="hover:bg-blue-600/8 cursor-pointer"
+                        className="hover:bg-blue-600/10 cursor-pointer"
                       >
                         <td className="py-2 px-3 flex items-center gap-2.5 font-medium text-ink">
                           <Win11FluentAppBadge app={app} size="xs" />
@@ -719,7 +719,7 @@ export function Win11TaskManagerView({
                 </span>
               </div>
               <p className="text-xs text-dim leading-relaxed">
-                Tất cả lệnh ghi dữ liệu của Proteus Copilot AI đều được biên dịch sang DX-DSL, kiểm chứng ràng buộc bất biến bằng Z3 Solver trước khi gửi yêu cầu phê duyệt HITL qua Mattermost.
+                Tất cả lệnh ghi dữ liệu của Proteus AI đều được biên dịch sang DX-DSL, kiểm chứng ràng buộc bất biến bằng Z3 Solver trước khi gửi yêu cầu phê duyệt HITL qua Mattermost.
               </p>
             </div>
           </div>
@@ -744,7 +744,7 @@ export function Win11TaskManagerView({
                       {svc.detail}
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 shrink-0">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
                     <CheckCircle2 className="w-3 h-3" />
                     {svc.status}
                   </span>
@@ -1191,7 +1191,7 @@ export function Win11PersonalizeView({
               className={clsx(
                 "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left",
                 active
-                  ? "bg-blue-600/12 text-blue-700 dark:text-blue-300 font-semibold"
+                  ? "bg-blue-600/15 text-blue-700 dark:text-blue-300 font-semibold"
                   : "text-ink-soft hover:bg-paper-subtle"
               )}
             >
@@ -1362,7 +1362,7 @@ export function Win11PersonalizeView({
               </button>
             </div>
 
-            <div className="p-4 rounded-xl border border-blue-500/30 bg-blue-500/6 flex items-center justify-between gap-4">
+            <div className="p-4 rounded-xl border border-blue-500/30 bg-blue-500/5 flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-semibold text-ink">
                   Chế độ Toàn màn hình Hệ điều hành (Trình diễn Ban Giám Khảo)
@@ -1509,7 +1509,7 @@ export function Win11PersonalizeView({
               <div className="p-2.5 rounded-lg bg-paper-subtle/60">
                 <span className="text-dim">Cơ chế Đa nhiệm:</span>
                 <div className="font-semibold text-ink mt-0.5">
-                  Snap Layouts + Snap Assist + Widgets + Copilot Dock
+                  Snap Layouts + Snap Assist + Widgets + Proteus AI Dock
                 </div>
               </div>
               <div className="p-2.5 rounded-lg bg-paper-subtle/60">

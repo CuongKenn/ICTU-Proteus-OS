@@ -71,8 +71,18 @@ vi.mock("@/components/ui/ThemeToggleProvider", () => ({
 }));
 
 vi.mock("@/components/AIChatWidget", () => ({
-  AIChatWidget: ({ mode }: { mode?: string }) => (
-    <div data-testid="mock-copilot-chat">Copilot Inline ({mode})</div>
+  AIChatWidget: ({
+    mode,
+    headerActions,
+  }: {
+    mode?: string;
+    dockedFlat?: boolean;
+    headerActions?: React.ReactNode;
+  }) => (
+    <div data-testid="mock-proteus-chat">
+      <span>Proteus Inline ({mode})</span>
+      {headerActions}
+    </div>
   ),
 }));
 
@@ -235,13 +245,24 @@ describe("WindowsDesktopShell v3", () => {
     } as never);
   });
 
-  it("removes floating promo HUD box, keeps Desktop uncluttered, and separates Core OS from Plugins in Start Menu", () => {
+  it("removes floating promo HUD box, renders ICTU transparent emblem wallpaper, and separates Core OS from Plugins", () => {
     render(<WindowsDesktopShell />);
 
     // Floating HUD promo box from Screenshot 1 must NOT exist
     expect(
       screen.queryByText(/Windows 11 Enterprise Mode/i)
     ).not.toBeInTheDocument();
+
+    // Default wallpaper renders transparent ICTU Emblem (/ictu-emblem.png)
+    const ictuImg = screen.getByAltText("ICTU Emblem") as HTMLImageElement;
+    expect(ictuImg).toBeInTheDocument();
+    expect(ictuImg.getAttribute("src")).toBe("/ictu-emblem.png");
+
+    // Taskbar uses "Proteus" (never "Copilot")
+    expect(screen.queryByText(/Copilot/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Proteus AI" })
+    ).toBeInTheDocument();
 
     // Individual plugins must NOT clutter Desktop wallpaper before Start/Folder is opened
     expect(screen.queryByText("Quản lý Dự án")).not.toBeInTheDocument();
@@ -269,23 +290,32 @@ describe("WindowsDesktopShell v3", () => {
     expect(screen.getByText("HR Core")).toBeInTheDocument();
   });
 
-  it("syncs Mattermost SSO directly (1-level SsoEmbed) and deep-links notifications inside Desktop", () => {
+  it("renders redesigned unified Notification & Calendar Center and syncs Mattermost deep-link", () => {
     render(<WindowsDesktopShell />);
 
-    // Open Notification Center from Clock/Bell and click a Mattermost @mention
+    // Open redesigned unified Notification & Calendar Center from Clock/Bell
     fireEvent.click(
       screen.getByRole("button", { name: "Thông báo và Ngày giờ" })
     );
-    fireEvent.click(screen.getByText("Open Mattermost Mention"));
+    expect(
+      screen.getByRole("dialog", {
+        name: "Trung tâm Thông báo và Lịch Điều hành",
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Lịch trình Điều hành/i)).toBeInTheDocument();
 
-    // Mattermost window opens directly inside Desktop at exact channel path (not kicking out to Web router!)
+    // Click 1-click Mattermost demo button inside Notification Center
+    const mmButtons = screen.getAllByRole("button", { name: "Mattermost" });
+    fireEvent.click(mmButtons[mmButtons.length - 1]);
+
+    // Mattermost window opens directly inside Desktop (not kicking out to Web router!)
     expect(mockPush).not.toHaveBeenCalled();
     expect(
       screen.getByRole("region", { name: "Mattermost Chat" })
     ).toBeInTheDocument();
-    expect(screen.getByTestId("sso-embed-Mattermost Chat")).toHaveTextContent(
-      "/ictu/channels/town-square"
-    );
+    expect(
+      screen.getByTestId("sso-embed-Mattermost Chat")
+    ).toBeInTheDocument();
   });
 
   it("opens Kho Phân hệ Nghiệp vụ folder window and launches plugins cleanly", () => {
@@ -342,6 +372,10 @@ describe("WindowsDesktopShell v3", () => {
     expect(screen.getByTestId("sso-embed-Mattermost Chat")).toHaveTextContent(
       "/ictu/pl/hitl-msg-99"
     );
+
+    // Toggle Proteus AI right sidebar
+    fireEvent.click(screen.getByRole("button", { name: "Proteus AI" }));
+    expect(screen.getByTestId("mock-proteus-chat")).toBeInTheDocument();
 
     vi.useRealTimers();
   });

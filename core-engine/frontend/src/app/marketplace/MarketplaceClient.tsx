@@ -15,12 +15,19 @@ import { InstallProgressModal } from "@/components/marketplace/InstallProgressMo
 import { AIPluginStudioModal } from "@/components/marketplace/AIPluginStudioModal";
 import { useMarketplace } from "@/hooks/useMarketplace";
 import { usePlugins, notifyPluginsChanged } from "@/hooks/usePlugins";
-import { PackageOpen, AlertTriangle, Sparkles } from "lucide-react";
+import { PackageOpen, AlertTriangle, Sparkles, Store, CheckCircle2 } from "lucide-react";
 import type { CredentialFieldSchema, CredentialInput } from "@/types";
 
 const CATEGORIES = ["HR", "CRM", "Finance", "IT", "Operations", "Utilities", "Analytics", "Communication"];
 
-export const MarketplaceClient: React.FC = () => {
+export interface MarketplaceClientProps {
+  /** Optional hook used by Windows 11 Desktop Mode to open plugins as OS popup windows */
+  onOpenPlugin?: (codeName: string) => void;
+}
+
+export const MarketplaceClient: React.FC<MarketplaceClientProps> = ({
+  onOpenPlugin,
+} = {}) => {
   useSession();
   const {
     isAdmin,
@@ -161,8 +168,12 @@ export const MarketplaceClient: React.FC = () => {
     return list;
   }, [availablePlugins, installedPlugins]);
 
+  const [statusFilter, setStatusFilter] = useState<"all" | "installed" | "available">("all");
+
   const filteredPlugins = useMemo(() => {
     return allPlugins.filter((p) => {
+      if (statusFilter === "installed" && !p.isInstalled) return false;
+      if (statusFilter === "available" && p.isInstalled) return false;
       const matchCategory = selectedCategory === "All" || p.data.category === selectedCategory;
       const searchLower = searchQuery.toLowerCase();
       const matchSearch =
@@ -171,7 +182,7 @@ export const MarketplaceClient: React.FC = () => {
         p.data.tags?.some((tag) => tag.toLowerCase().includes(searchLower));
       return matchCategory && matchSearch;
     });
-  }, [allPlugins, searchQuery, selectedCategory]);
+  }, [allPlugins, searchQuery, selectedCategory, statusFilter]);
 
   const isLoading = isLoadingAvailable || isLoadingInstalled;
 
@@ -200,7 +211,12 @@ export const MarketplaceClient: React.FC = () => {
   const handleOpenClick = (id: string) => {
     const plugin = allPlugins.find((p) => p.data.id === id)?.data;
     if (plugin && canOpenForPlugin(plugin)) {
-      window.location.href = `/plugins/${plugin.codeName || plugin.id}`;
+      const targetCode = plugin.codeName || plugin.id;
+      if (onOpenPlugin) {
+        onOpenPlugin(targetCode);
+      } else {
+        window.location.href = `/plugins/${targetCode}`;
+      }
     }
   };
 
@@ -266,26 +282,48 @@ export const MarketplaceClient: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 pb-24 w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 md:pt-8">
-      {/* Header Panel */}
-      <div className="card p-6 md:p-7">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-line">
-          <div className="max-w-2xl">
-            <h1 className="text-2xl font-heading font-bold tracking-tight text-ink">
-              Khám phá Ứng dụng
-            </h1>
-            <p className="text-sm text-muted mt-1 leading-relaxed">
-              Mở rộng năng lực quản trị tổ chức với các phân hệ nghiệp vụ tiêu chuẩn, tự động cài đặt bảng dữ liệu, quy trình và báo cáo.
-            </p>
+    <div className="flex flex-col gap-5 pb-16 w-full max-w-[1240px] mx-auto px-4 sm:px-6 pt-5 md:pt-6">
+      {/* Modern Fluent App Store Header Panel */}
+      <div className="card relative overflow-hidden p-5 md:p-6 border border-line-hi shadow-card">
+        <div
+          className="absolute inset-x-0 top-0 h-1"
+          style={{
+            background: "linear-gradient(90deg, #2563EB 0%, #7C3AED 50%, #06B6D4 100%)",
+          }}
+        />
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-line">
+          <div className="flex items-start gap-3.5 max-w-2xl">
+            <div
+              className="w-11 h-11 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-md"
+              style={{
+                background: "linear-gradient(135deg, #7C3AED 0%, #2563EB 100%)",
+              }}
+            >
+              <Store className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl md:text-2xl font-heading font-bold tracking-tight text-ink">
+                  Khám phá Ứng dụng
+                </h1>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent-soft text-accent">
+                  Micro-Frontend Store
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-muted mt-1 leading-relaxed">
+                Mở rộng năng lực quản trị tổ chức với các phân hệ nghiệp vụ tiêu chuẩn, tự động khởi tạo bảng dữ liệu RLS, quy trình n8n và báo cáo BI.
+              </p>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {!isLoading && (
               <div className="flex items-center gap-2 text-xs tabular-nums">
-                <span className="px-2.5 py-1 rounded-lg bg-paper-subtle border border-line text-muted">
-                  <strong className="text-ink font-semibold">{installedPlugins.length}</strong> đã cài
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <strong className="font-bold">{installedPlugins.length}</strong> đã cài
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-paper-subtle border border-line text-muted">
-                  <strong className="text-ink font-semibold">{allPlugins.length}</strong> tổng phân hệ
+                <span className="px-2.5 py-1.5 rounded-xl bg-paper-subtle border border-line text-muted">
+                  <strong className="text-ink font-bold">{allPlugins.length}</strong> tổng phân hệ
                 </span>
               </div>
             )}
@@ -297,7 +335,7 @@ export const MarketplaceClient: React.FC = () => {
                   setEditingStudioCode(null);
                   setIsStudioOpen(true);
                 }}
-                className="btn-accent text-xs px-3.5 py-2"
+                className="btn-accent text-xs px-3.5 py-2 shadow-sm"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 AI Plugin Studio
@@ -306,7 +344,35 @@ export const MarketplaceClient: React.FC = () => {
           </div>
         </div>
 
-        <div className="pt-5 w-full">
+        <div className="pt-4 flex flex-col gap-3 w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center p-1 rounded-xl bg-paper-subtle border border-line">
+              {(
+                [
+                  ["all", `Tất cả (${allPlugins.length})`],
+                  ["installed", `Đã cài đặt (${installedPlugins.length})`],
+                  [
+                    "available",
+                    `Chưa cài (${Math.max(0, allPlugins.length - installedPlugins.length)})`,
+                  ],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    statusFilter === key
+                      ? "bg-paper-white text-accent shadow-sm"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <CategoryFilter
             categories={CATEGORIES}
             selectedCategory={selectedCategory}

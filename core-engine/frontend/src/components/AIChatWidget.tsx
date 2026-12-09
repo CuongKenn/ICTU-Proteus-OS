@@ -224,12 +224,45 @@ const ThinkingIndicator: React.FC<{ statusText?: string | null }> = ({ statusTex
   </div>
 );
 
+function renderLineWithLinks(
+  line: string,
+  isUser: boolean,
+  keyPrefix: string
+): React.ReactNode {
+  const tokens = line.split(/(https?:\/\/[^\s)]+)/g);
+  return tokens.map((tok, ti) => {
+    if (/^https?:\/\//i.test(tok)) {
+      return (
+        <a
+          key={`${keyPrefix}-url-${ti}`}
+          href={tok}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={clsx(
+            "underline underline-offset-2 break-all [overflow-wrap:anywhere] font-medium",
+            isUser ? "text-white" : "text-accent hover:opacity-80"
+          )}
+        >
+          {tok}
+        </a>
+      );
+    }
+    return <React.Fragment key={`${keyPrefix}-txt-${ti}`}>{tok}</React.Fragment>;
+  });
+}
+
 function renderMessageContent(content: string, isUser: boolean): React.ReactNode {
   const parts = content.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return (
-        <strong key={idx} className={isUser ? "font-semibold text-white" : "font-semibold text-ink"}>
+        <strong
+          key={idx}
+          className={clsx(
+            "font-semibold break-words [overflow-wrap:anywhere]",
+            isUser ? "text-white" : "text-ink"
+          )}
+        >
           {part.slice(2, -2)}
         </strong>
       );
@@ -239,7 +272,7 @@ function renderMessageContent(content: string, isUser: boolean): React.ReactNode
         <code
           key={idx}
           className={clsx(
-            "px-1.5 py-0.5 rounded font-mono text-xs",
+            "px-1.5 py-0.5 rounded font-mono text-xs break-all [overflow-wrap:anywhere]",
             isUser
               ? "bg-white/15 text-white"
               : "bg-paper-subtle text-accent border border-line"
@@ -251,7 +284,7 @@ function renderMessageContent(content: string, isUser: boolean): React.ReactNode
     }
     return part.split("\n").map((line, li, arr) => (
       <React.Fragment key={`${idx}-${li}`}>
-        {line}
+        {renderLineWithLinks(line, isUser, `${idx}-${li}`)}
         {li < arr.length - 1 && <br />}
       </React.Fragment>
     ));
@@ -263,7 +296,12 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
   const showGovernance = !isUser && Boolean(message.show_pipeline || message.z3_verification);
 
   return (
-    <div className={clsx("flex gap-2.5 mb-3", isUser ? "flex-row-reverse" : "flex-row")}>
+    <div
+      className={clsx(
+        "flex gap-2.5 mb-3 min-w-0 w-full",
+        isUser ? "flex-row-reverse" : "flex-row"
+      )}
+    >
       {!isUser && (
         <div
           className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 border border-line"
@@ -275,7 +313,7 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
 
       <div
         className={clsx(
-          "max-w-[85%] rounded-xl px-3.5 py-2.5 text-[13.5px] leading-relaxed",
+          "min-w-0 max-w-[86%] rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words [overflow-wrap:anywhere] overflow-hidden",
           isUser
             ? "text-white rounded-tr-sm"
             : "bg-paper-subtle border border-line text-ink rounded-tl-sm"
@@ -453,10 +491,16 @@ const DslPreviewPanel: React.FC<{
 
 export interface AIChatWidgetProps extends UseAICommandOptions {
   mode?: "floating" | "inline";
+  /** Flat borderless layout when docked inside Windows 11 Proteus right rail */
+  dockedFlat?: boolean;
+  /** Optional action buttons rendered inside the Proteus AI header when inline */
+  headerActions?: React.ReactNode;
 }
 
 const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
   mode = "floating",
+  dockedFlat = false,
+  headerActions,
   enableStream,
   externalSessionId,
   externalMessages,
@@ -553,11 +597,13 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
         id="ai-chat-panel"
         aria-hidden={!isExpanded}
         className={clsx(
-          "bg-paper-white border border-line-hi overflow-hidden flex flex-col",
+          "bg-paper-white overflow-hidden flex flex-col min-w-0",
           isInline
-            ? "w-full h-full flex-1 rounded-xl shadow-card"
+            ? dockedFlat
+              ? "w-full h-full flex-1 rounded-none border-0"
+              : "w-full h-full flex-1 rounded-xl border border-line-hi shadow-card"
             : clsx(
-                "w-[395px] max-w-[calc(100vw-2.5rem)] rounded-xl shadow-modal",
+                "w-[395px] max-w-[calc(100vw-2.5rem)] rounded-xl border border-line-hi shadow-modal",
                 "transition-all duration-200 ease-out origin-bottom-right",
                 isExpanded
                   ? "opacity-100 scale-100 translate-y-0"
@@ -610,7 +656,11 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
             </div>
           </div>
 
-          {!isInline && (
+          {isInline ? (
+            headerActions ? (
+              <div className="flex items-center gap-1">{headerActions}</div>
+            ) : null
+          ) : (
             <div className="flex items-center gap-1">
               <button
                 id="ai-widget-minimize-btn"
@@ -716,7 +766,7 @@ const AIChatWidgetInner: React.FC<AIChatWidgetProps> = ({
 
         {/* Compact Quick Action Strip when conversation is active */}
         {messages.length > 0 && !isInputDisabled && (
-          <div className="px-3.5 py-1.5 flex items-center gap-1.5 overflow-x-auto border-t border-line bg-paper-subtle/50 shrink-0">
+          <div className="px-3.5 py-2 flex flex-wrap items-center gap-1.5 border-t border-line bg-paper-subtle/50 shrink-0">
             {PROMPT_STARTERS.map((item) => (
               <button
                 key={item.id}

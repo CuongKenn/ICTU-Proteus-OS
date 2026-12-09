@@ -39,7 +39,7 @@ interface WidgetsBoardProps {
   runningWindowsCount: number;
   onClose: () => void;
   onLaunchApp: (appId: string) => void;
-  onOpenCopilot: () => void;
+  onOpenProteusAI: () => void;
 }
 
 const STICKY_NOTE_KEY = "proteus-win11-sticky-note-v1";
@@ -51,7 +51,7 @@ export function Win11WidgetsBoard({
   runningWindowsCount,
   onClose,
   onLaunchApp,
-  onOpenCopilot,
+  onOpenProteusAI,
 }: WidgetsBoardProps) {
   const [noteText, setNoteText] = useState(
     "• Kiểm tra đồ thị Bản sao số Layer 3\n• Duyệt đề xuất mua sắm thiết bị Lab qua HITL\n• Chạy kiểm chứng Z3 Formal Proof trên Terminal"
@@ -93,7 +93,7 @@ export function Win11WidgetsBoard({
         role="dialog"
         aria-label="Windows 11 Widgets Board"
         onMouseDown={(e) => e.stopPropagation()}
-        className="fixed left-3 top-3 bottom-[56px] z-[118] w-[420px] max-w-[calc(100vw-24px)] rounded-2xl p-4 overflow-y-auto select-none bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl border border-white/50 dark:border-slate-700/80 shadow-[0_24px_64px_rgba(2,6,23,0.45)] animate-scale-in origin-bottom-left space-y-3.5"
+        className="fixed left-3 top-3 bottom-[56px] z-[118] w-[420px] max-w-[calc(100vw-24px)] rounded-2xl p-4 overflow-y-auto select-none bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/90 shadow-[0_24px_64px_rgba(2,6,23,0.45)] animate-scale-in origin-bottom-left space-y-3.5"
       >
         <div className="flex items-center justify-between">
           <div>
@@ -105,7 +105,7 @@ export function Win11WidgetsBoard({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <div className="px-2.5 py-1 rounded-full bg-sky-500/12 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center gap-1.5">
+            <div className="px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center gap-1.5">
               <CloudSun className="w-3.5 h-3.5" />
               <span>24°C · Thái Nguyên</span>
             </div>
@@ -181,7 +181,7 @@ export function Win11WidgetsBoard({
           <button
             type="button"
             onClick={() => {
-              onOpenCopilot();
+              onOpenProteusAI();
               onClose();
             }}
             className="p-3.5 rounded-2xl bg-blue-600/10 hover:bg-blue-600/15 border border-blue-500/30 text-left transition-colors cursor-pointer"
@@ -193,7 +193,7 @@ export function Win11WidgetsBoard({
               </span>
             </div>
             <div className="text-xs font-bold text-ink mt-2">
-              Proteus Copilot
+              Proteus AI
             </div>
             <div className="text-[10.5px] text-dim mt-0.5">
               Trợ lý Z3 + RAG cạnh phải
@@ -280,7 +280,7 @@ interface CommandPaletteProps {
   onRunSplitDemo: () => void;
   onToggleFullscreen: () => void;
   onToggleTheme: () => void;
-  onOpenCopilot: () => void;
+  onOpenProteusAI: () => void;
   onLockScreen: () => void;
   onSwitchToWebMode: () => void;
 }
@@ -303,7 +303,7 @@ export function Win11CommandPalette({
   onRunSplitDemo,
   onToggleFullscreen,
   onToggleTheme,
-  onOpenCopilot,
+  onOpenProteusAI,
   onLockScreen,
   onSwitchToWebMode,
 }: CommandPaletteProps) {
@@ -365,15 +365,15 @@ export function Win11CommandPalette({
         action: onToggleFullscreen,
       },
       {
-        id: "cmd-copilot",
-        title: "Mở Proteus Copilot AI (Ghim cạnh phải)",
+        id: "cmd-proteus-ai",
+        title: "Mở Trợ lý Proteus AI (Ghim cạnh phải)",
         subtitle: "Trợ lý tự hành tích hợp Z3 Formal Proof & HITL",
         badge: makeActionIcon(
           "linear-gradient(135deg,#7C3AED,#EC4899)",
           <Sparkles className="w-4 h-4" />
         ),
         tag: "Agentic AI",
-        action: onOpenCopilot,
+        action: onOpenProteusAI,
       },
       {
         id: "cmd-terminal",
@@ -429,7 +429,7 @@ export function Win11CommandPalette({
     onRunSplitDemo,
     onToggleFullscreen,
     onToggleTheme,
-    onOpenCopilot,
+    onOpenProteusAI,
     onLockScreen,
     onSwitchToWebMode,
   ]);
@@ -486,7 +486,7 @@ export function Win11CommandPalette({
           aria-label="Windows Command Launcher"
           onMouseDown={(e) => e.stopPropagation()}
           onKeyDown={handleKeyDown}
-          className="pointer-events-auto w-[580px] max-w-full rounded-2xl overflow-hidden select-none bg-white/92 dark:bg-slate-900/92 backdrop-blur-2xl border border-white/50 dark:border-slate-700/80 shadow-[0_28px_72px_rgba(2,6,23,0.5)] animate-scale-in"
+          className="pointer-events-auto w-[580px] max-w-full rounded-2xl overflow-hidden select-none bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/90 shadow-[0_28px_72px_rgba(2,6,23,0.5)] animate-scale-in"
         >
           <div className="h-12 px-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
             <Search className="w-[18px] h-[18px] text-blue-600 dark:text-blue-400 shrink-0" />
@@ -595,9 +595,9 @@ export function Win11SnapAssistOverlay({
         width: bounds.width,
         height: bounds.height,
       }}
-      className="absolute z-[92] rounded-xl bg-slate-900/48 dark:bg-slate-950/58 backdrop-blur-xl border-2 border-dashed border-blue-400/65 p-5 flex flex-col justify-center items-center animate-fade-in"
+      className="absolute z-[92] rounded-xl bg-slate-900/50 dark:bg-slate-950/60 backdrop-blur-xl border-2 border-dashed border-blue-400/70 p-5 flex flex-col justify-center items-center animate-fade-in"
     >
-      <div className="max-w-md w-full p-4 rounded-2xl bg-white/92 dark:bg-slate-900/92 backdrop-blur-2xl border border-white/50 dark:border-slate-700 shadow-2xl space-y-3">
+      <div className="max-w-md w-full p-4 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700 shadow-2xl space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs font-bold text-ink flex items-center gap-1.5">

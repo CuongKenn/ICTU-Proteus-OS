@@ -253,40 +253,56 @@ export function Win11Window({
         display: win.minimized ? "none" : "flex",
       }}
       className={clsx(
-        "absolute flex-col overflow-hidden bg-paper-white/95 dark:bg-slate-900/95 backdrop-blur-2xl transition-shadow duration-150 animate-fade-in",
-        isMaximized ? "rounded-none border-0" : "rounded-[11px] border",
+        "absolute flex-col overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl transition-shadow duration-150 animate-fade-in",
+        isMaximized ? "rounded-none border-0" : "rounded-2xl border",
         isFocused
-          ? "border-blue-500/50 shadow-[0_28px_68px_rgba(2,6,23,0.46),0_0_0_1px_rgba(59,130,246,0.28)]"
-          : "border-slate-300/75 dark:border-slate-700/80 shadow-[0_12px_32px_rgba(2,6,23,0.24)]"
+          ? "border-blue-500/55 shadow-[0_30px_72px_rgba(2,6,23,0.52),0_0_0_1px_rgba(59,130,246,0.3)]"
+          : "border-slate-300/80 dark:border-slate-700/80 shadow-[0_14px_34px_rgba(2,6,23,0.26)]"
       )}
     >
-      {/* ─── Windows 11 Mica Titlebar (39px) ────────────────────────────────── */}
+      {/* ─── Windows 11 Mica Titlebar (41px) ────────────────────────────────── */}
       <div
         onMouseDown={handleTitlebarMouseDown}
         onDoubleClick={() =>
           onSnap(win.instanceId, isMaximized ? "none" : "maximized")
         }
         className={clsx(
-          "h-[39px] pl-3 pr-0 flex items-center justify-between select-none shrink-0 border-b shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
+          "h-[41px] pl-3.5 pr-0 flex items-center justify-between select-none shrink-0 border-b",
           isFocused
-            ? "bg-gradient-to-r from-slate-100/95 via-white/95 to-slate-100/95 dark:from-slate-900/98 dark:via-slate-800/95 dark:to-slate-900/98 border-slate-200/85 dark:border-slate-800"
-            : "bg-slate-100/75 dark:bg-slate-900/75 border-slate-200/60 dark:border-slate-800/70 opacity-90"
+            ? "bg-slate-100/95 dark:bg-slate-900/95 border-slate-200/90 dark:border-slate-800"
+            : "bg-slate-100/85 dark:bg-slate-900/85 border-slate-200/70 dark:border-slate-800/80 opacity-90"
         )}
       >
-        {/* Left: 3D Fluent App Badge + Title + Category / Route Pill */}
+        {/* Left: 3D Fluent App Badge + Title + Live Capability Badge */}
         <div className="flex items-center gap-2.5 min-w-0 pr-2">
           {app && <Win11FluentAppBadge app={app} size="xs" />}
-          <span className="text-[12.5px] font-semibold text-ink truncate">
+          <span className="text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate">
             {win.title}
           </span>
+          {win.builtinView === "digital-twin" && (
+            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              NGSI-LD LIVE
+            </span>
+          )}
+          {win.builtinView === "marketplace" && (
+            <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 shrink-0">
+              MFE STORE
+            </span>
+          )}
+          {win.builtinView === "approvals" && (
+            <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+              HITL &amp; Z3 GATE
+            </span>
+          )}
+          {win.builtinView === "mattermost" && (
+            <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 shrink-0">
+              KEYCLOAK SSO
+            </span>
+          )}
           {app?.category === "plugin" && (
             <span className="hidden sm:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
               Phân hệ MFE
-            </span>
-          )}
-          {win.route && (
-            <span className="hidden lg:inline-block text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-dim truncate max-w-[180px]">
-              {win.subPath ? `${win.route}${win.subPath}` : win.route}
             </span>
           )}
           {win.alwaysOnTop && (
@@ -361,7 +377,7 @@ export function Win11Window({
             className={clsx(
               "h-full w-9 flex items-center justify-center transition-colors cursor-pointer",
               showSnapMenu
-                ? "text-blue-600 dark:text-blue-400 bg-blue-500/12"
+                ? "text-blue-600 dark:text-blue-400 bg-blue-500/15"
                 : "text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10"
             )}
           >
@@ -443,7 +459,7 @@ export function Win11Window({
               <div
                 onMouseEnter={openSnapMenuDelayed}
                 onMouseLeave={closeSnapMenuDelayed}
-                className="absolute right-0 top-[37px] z-50 p-3 rounded-xl bg-white/96 dark:bg-slate-900/96 backdrop-blur-2xl border border-slate-300/80 dark:border-slate-700 shadow-2xl w-[296px]"
+                className="absolute right-0 top-[39px] z-50 p-3 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-300/80 dark:border-slate-700 shadow-2xl w-[296px]"
               >
                 <div className="text-[11px] font-semibold text-dim mb-2 flex items-center justify-between">
                   <span>Windows 11 Snap Layouts</span>

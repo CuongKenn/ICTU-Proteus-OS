@@ -109,24 +109,46 @@ export interface WallpaperPreset {
   subtitle: string;
   recommendedTheme: "light" | "dark";
   variant:
+    | "ictu-royal"
+    | "ictu-daylight"
     | "bloom-dark"
     | "bloom-day"
     | "sapphire-silk"
-    | "cyber-emerald"
-    | "titanium-carbon"
-    | "alabaster-studio";
+    | "cyber-emerald";
   backgroundCss: string;
   previewCss: string;
 }
 
 export const WIN11_TASKBAR_HEIGHT = 48;
-export const WIN11_COPILOT_WIDTH = 392;
+export const WIN11_COPILOT_WIDTH = 400;
 
 export const WIN11_WALLPAPERS: WallpaperPreset[] = [
   {
+    id: "ictu-royal",
+    name: "ICTU Signature OS (Mặc định)",
+    subtitle: "Huy hiệu ĐH CNTT & Truyền thông tách nền trên nền Sapphire",
+    recommendedTheme: "dark",
+    variant: "ictu-royal",
+    backgroundCss:
+      "radial-gradient(circle at 50% 46%, #0c2d6b 0%, #081b42 46%, #040b1c 100%)",
+    previewCss:
+      "radial-gradient(circle at 50% 50%, #38bdf8 0%, #0284c7 36%, #081b42 100%)",
+  },
+  {
+    id: "ictu-daylight",
+    name: "ICTU Daylight Studio",
+    subtitle: "Huy hiệu ICTU tách nền trên nền sáng tinh khiết",
+    recommendedTheme: "light",
+    variant: "ictu-daylight",
+    backgroundCss:
+      "radial-gradient(circle at 50% 46%, #ffffff 0%, #dbeafe 52%, #bfdbfe 100%)",
+    previewCss:
+      "radial-gradient(circle at 50% 50%, #ffffff 0%, #60a5fa 48%, #dbeafe 100%)",
+  },
+  {
     id: "bloom-cobalt",
     name: "Windows 11 Bloom Signature",
-    subtitle: "Cánh hoa lụa 3D Fluent Cobalt nguyên bản",
+    subtitle: "Cánh hoa lụa 3D Fluent Cobalt",
     recommendedTheme: "dark",
     variant: "bloom-dark",
     backgroundCss:
@@ -137,7 +159,7 @@ export const WIN11_WALLPAPERS: WallpaperPreset[] = [
   {
     id: "bloom-light",
     name: "Windows 11 Sun Valley Day",
-    subtitle: "Ánh sáng lụa xanh ngọc tinh khiết ban ngày",
+    subtitle: "Ánh sáng lụa xanh ngọc ban ngày",
     recommendedTheme: "light",
     variant: "bloom-day",
     backgroundCss:
@@ -166,28 +188,6 @@ export const WIN11_WALLPAPERS: WallpaperPreset[] = [
       "linear-gradient(155deg, #03131a 0%, #072331 50%, #04101d 100%)",
     previewCss:
       "linear-gradient(135deg, #042f2e 0%, #059669 50%, #0284c7 100%)",
-  },
-  {
-    id: "ictu-executive-slate",
-    name: "Executive Titanium Carbon",
-    subtitle: "Đơn sắc sang trọng chuẩn trình chiếu hội trường",
-    recommendedTheme: "dark",
-    variant: "titanium-carbon",
-    backgroundCss:
-      "linear-gradient(180deg, #0b1120 0%, #0f172a 52%, #060911 100%)",
-    previewCss:
-      "linear-gradient(135deg, #0f172a 0%, #334155 58%, #2563eb 100%)",
-  },
-  {
-    id: "swiss-alabaster",
-    name: "Swiss Alabaster Studio",
-    subtitle: "Đồng bộ ngôn ngữ thiết kế Swiss Slate v4.0",
-    recommendedTheme: "light",
-    variant: "alabaster-studio",
-    backgroundCss:
-      "linear-gradient(135deg, #f5f4f0 0%, #e5e7eb 54%, #dbeafe 100%)",
-    previewCss:
-      "linear-gradient(135deg, #f4f3ef 0%, #cbd5e1 62%, #93c5fd 100%)",
   },
 ];
 
