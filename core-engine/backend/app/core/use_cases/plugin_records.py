@@ -24,7 +24,8 @@ import logging
 import os
 import re
 import uuid
-from datetime import date, datetime
+from contextlib import nullcontext
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,54 @@ SERVER_OWNED_COLUMNS = frozenset(
         "deleted_at",
         "created_by",
         "updated_by",
+    }
+)
+
+_UUID_ACTOR_FIELDS = frozenset(
+    {
+        "approved_by",
+        "assignee_id",
+        "owner_id",
+        "organizer_id",
+        "manager_id",
+        "requester_id",
+    }
+)
+
+_CROSS_INVARIANT_KEYS = frozenset(
+    {
+        "start_date",
+        "end_date",
+        "from_date",
+        "to_date",
+        "issue_date",
+        "due_date",
+        "borrow_date",
+        "check_in_date",
+        "check_out_date",
+        "departure_date",
+        "return_date",
+        "effective_date",
+        "expiry_date",
+        "start_time",
+        "end_time",
+        "room_id",
+        "attendees",
+        "participant_count",
+        "category",
+        "amount",
+        "allocated_amount",
+        "spent_amount",
+        "requested_qty",
+        "borrow_qty",
+        "order_qty",
+        "issue_qty",
+        "copies_requested",
+        "seats_requested",
+        "quantity",
+        "qty",
+        "from_location",
+        "to_location",
     }
 )
 
@@ -409,6 +458,72 @@ class PluginRecordsUseCase:
             ) from exc
         return value
 
+    async def _resolve_uuid_actor_fields(
+        self,
+        ctx: TenantContext,
+        col_types: dict[str, str],
+        body: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Chuyển tên/email/mã nhân sự sang UUID cho các cột actor kiểu uuid (#1003)."""
+        resolved = dict(body)
+        candidates: list[tuple[str, str]] = []
+        for field in _UUID_ACTOR_FIELDS:
+            if col_types.get(field) != "uuid":
+                continue
+            raw = resolved.get(field)
+            if raw is None or isinstance(raw, uuid.UUID):
+                continue
+            raw_str = str(raw).strip()
+            if not raw_str:
+                continue
+            try:
+                uuid.UUID(raw_str)
+            except ValueError:
+                candidates.append((field, raw_str))
+
+        if not candidates:
+            return resolved
+
+        schema = self._schema(ctx)
+        user_email = str(getattr(ctx, "email", "") or "").strip().lower()
+        use_savepoint = isinstance(self.session, AsyncSession)
+        for field, query_val in candidates:
+            mapped_uuid: str | None = None
+            qt_emp = self._qt(schema, "hr_employees")
+            for sql_expr in (
+                f"SELECT COALESCE(user_id, id) AS actor_uuid FROM {qt_emp} "
+                f"WHERE LOWER(email) = LOWER(:q) OR LOWER(full_name) = LOWER(:q) "
+                f"OR LOWER(employee_code) = LOWER(:q) LIMIT 1",
+                f"SELECT id AS actor_uuid FROM {qt_emp} "
+                f"WHERE LOWER(email) = LOWER(:q) OR LOWER(full_name) = LOWER(:q) "
+                f"OR LOWER(employee_code) = LOWER(:q) LIMIT 1",
+            ):
+                try:
+                    sp = self.session.begin_nested() if use_savepoint else nullcontext()
+                    async with sp:
+                        res = await self.session.execute(
+                            text(sql_expr),  # nosec B608
+                            {"q": query_val},
+                        )
+                        row = res.first()
+                        if row and row[0] is not None:
+                            mapped_uuid = str(row[0])
+                            break
+                except Exception:
+                    continue
+
+            if not mapped_uuid and (
+                field == "approved_by"
+                or (user_email and query_val.lower() == user_email)
+            ):
+                if getattr(ctx, "user_id", None) is not None:
+                    mapped_uuid = str(ctx.user_id)
+
+            if mapped_uuid:
+                resolved[field] = mapped_uuid
+
+        return resolved
+
     def _coerce_params(
         self, col_types: dict[str, str], data: dict[str, Any]
     ) -> dict[str, Any]:
@@ -473,6 +588,7 @@ class PluginRecordsUseCase:
         col_types = await self._columns(self._schema(ctx), table)
         # Cột do server sở hữu (id, tenant_id, audit) KHÔNG nhận từ client (#697).
         body = {c: v for c, v in data.items() if c not in SERVER_OWNED_COLUMNS}
+        body = await self._resolve_uuid_actor_fields(ctx, col_types, body)
         params = self._coerce_params(col_types, body)
         # Một số plugin đời đầu (VD hr-module) vẫn giữ cột tenant_id NOT NULL —
         # luôn lấy tenant_id từ context (JWT), ghi đè mọi giá trị client gửi.
@@ -698,14 +814,21 @@ class PluginRecordsUseCase:
         ):
             st_r = merged.get("start_time")
             et_r = merged.get("end_time")
-            if (
-                isinstance(st_r, datetime)
-                and isinstance(et_r, datetime)
-                and et_r <= st_r
-            ):
-                raise DSLInvalidParametersError(
-                    "Thời gian kết thúc (end_time) phải lớn hơn thời gian bắt đầu (start_time)."
+            if isinstance(st_r, datetime) and isinstance(et_r, datetime):
+                st_cmp = (
+                    st_r.replace(tzinfo=UTC)
+                    if st_r.tzinfo is None
+                    else st_r.astimezone(UTC)
                 )
+                et_cmp = (
+                    et_r.replace(tzinfo=UTC)
+                    if et_r.tzinfo is None
+                    else et_r.astimezone(UTC)
+                )
+                if et_cmp <= st_cmp:
+                    raise DSLInvalidParametersError(
+                        "Thời gian kết thúc (end_time) phải lớn hơn thời gian bắt đầu (start_time)."
+                    )
 
         schema = self._schema(ctx)
 
@@ -1204,6 +1327,7 @@ class PluginRecordsUseCase:
             raise DSLInvalidParametersError("Body phải là JSON object không rỗng.")
         col_types = await self._columns(self._schema(ctx), table)
         body = {c: v for c, v in data.items() if c not in SERVER_OWNED_COLUMNS}
+        body = await self._resolve_uuid_actor_fields(ctx, col_types, body)
         coerced = self._coerce_params(col_types, body)
         allowed = list(coerced)
         if not allowed:
@@ -1301,6 +1425,18 @@ class PluginRecordsUseCase:
                     end_date=merged_leave.get("end_date"),
                     status_val=merged_leave.get("status"),
                 )
+
+        if cached_existing_row is None and (_CROSS_INVARIANT_KEYS & set(coerced)):
+            existing_res = await self.session.execute(
+                text(f"SELECT * FROM {qt} WHERE id = :rid"),
+                {"rid": rid_param},
+            )
+            row_map = existing_res.mappings().first()
+            if row_map is None:
+                raise PluginNotFoundError(
+                    f"Bản ghi '{record_id}' không tồn tại trong '{table}'."
+                )
+            cached_existing_row = dict(row_map)
 
         await self._validate_universal_record_invariants(
             ctx,

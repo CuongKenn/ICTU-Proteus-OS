@@ -361,18 +361,47 @@ class PrivacyComplianceUseCase:
     ) -> None:
         if self.audit_log_repo is None:
             return
+        resolved_actor_id: uuid.UUID | None = context.user_id
         try:
-            await self.audit_log_repo.insert_log(
-                tenant_id=context.tenant_id,
-                user_id=context.user_id,
-                actor_type="user",
-                action=action,
-                resource_type=resource_type,
-                resource_id=resource_id,
-                status="success",
-                payload=payload,
-                result=result,
-                ip_address=ip_address,
-            )
+            actor_db = await self.user_repo.get(context.user_id)
+            if actor_db is None and hasattr(self.user_repo, "get_by_keycloak_id"):
+                actor_db = await self.user_repo.get_by_keycloak_id(context.user_id)
+            if actor_db is not None and isinstance(
+                getattr(actor_db, "id", None), uuid.UUID
+            ):
+                resolved_actor_id = actor_db.id
+        except Exception:
+            pass
+        try:
+            is_real_sess = self.session is not None and type(
+                self.session
+            ).__module__.startswith("sqlalchemy")
+            if is_real_sess:
+                async with self.session.begin_nested():
+                    await self.audit_log_repo.insert_log(
+                        tenant_id=context.tenant_id,
+                        user_id=resolved_actor_id,
+                        actor_type="user",
+                        action=action,
+                        resource_type=resource_type,
+                        resource_id=resource_id,
+                        status="success",
+                        payload=payload,
+                        result=result,
+                        ip_address=ip_address,
+                    )
+            else:
+                await self.audit_log_repo.insert_log(
+                    tenant_id=context.tenant_id,
+                    user_id=resolved_actor_id,
+                    actor_type="user",
+                    action=action,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    status="success",
+                    payload=payload,
+                    result=result,
+                    ip_address=ip_address,
+                )
         except Exception as exc:
             logger.warning("Không thể ghi audit log %s: %s", action, exc)

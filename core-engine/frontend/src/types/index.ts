@@ -5,6 +5,7 @@
 
 export type PluginStatus =
   | "INSTALLING"
+  | "UPGRADING"
   | "ACTIVE"
   | "FAILED_DIRTY"
   | "DISABLED"
@@ -66,6 +67,7 @@ export interface Plugin {
   download_count: number;
   published_at?: string | null;
   status?: PluginStatus | null;
+  installed_version?: string | null;
   tables_count?: number;
   workflows_count?: number;
   roles?: string[];

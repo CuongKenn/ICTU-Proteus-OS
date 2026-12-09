@@ -19,6 +19,13 @@ def has_admin_role(roles: list[str] | tuple[str, ...]) -> bool:
     return any(r in ADMIN_ROLES for r in roles)
 
 
+def has_superadmin_role(roles: list[str] | tuple[str, ...]) -> bool:
+    """True chỉ khi user mang role superadmin cấp hệ thống."""
+    return any(
+        str(r).strip().lower() in {"superadmin", "super_admin"} for r in (roles or ())
+    )
+
+
 def has_wildcard_permission(permissions: list[str]) -> bool:
     """True nếu danh sách permission đã flatten chứa wildcard."""
     return any(p in _WILDCARDS for p in permissions)

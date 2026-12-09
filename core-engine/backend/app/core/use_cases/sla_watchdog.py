@@ -51,6 +51,10 @@ TERMINAL_STATE_KEYWORDS: frozenset[str] = frozenset(
 )
 
 
+def _is_real_sqlalchemy_session(session: Any) -> bool:
+    return session is not None and type(session).__module__.startswith("sqlalchemy")
+
+
 def _ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
@@ -234,26 +238,49 @@ class SLAWatchdogUseCase:
     async def _load_it_sla_overrides(self, schema_name: str) -> dict[str, float]:
         """Đọc cấu hình SLA động từ bảng `it_sla_policies` của tenant (nếu có)."""
         try:
-            tbl_res = await self.session.execute(
-                text(
-                    "SELECT 1 FROM information_schema.tables "
-                    "WHERE table_schema = :schema AND table_name = 'it_sla_policies'"
-                ),
-                {"schema": schema_name},
-            )
-            if not tbl_res.first():
-                return {}
-            rows = (
-                (
-                    await self.session.execute(
+            if _is_real_sqlalchemy_session(self.session):
+                async with self.session.begin_nested():
+                    tbl_res = await self.session.execute(
                         text(
-                            f'SELECT priority, resolve_time_hours FROM "{schema_name}"."it_sla_policies"'
+                            "SELECT 1 FROM information_schema.tables "
+                            "WHERE table_schema = :schema AND table_name = 'it_sla_policies'"
+                        ),
+                        {"schema": schema_name},
+                    )
+                    if not tbl_res.first():
+                        return {}
+                    rows = (
+                        (
+                            await self.session.execute(
+                                text(
+                                    f'SELECT priority, resolve_time_hours FROM "{schema_name}"."it_sla_policies"'
+                                )
+                            )
+                        )
+                        .mappings()
+                        .all()
+                    )
+            else:
+                tbl_res = await self.session.execute(
+                    text(
+                        "SELECT 1 FROM information_schema.tables "
+                        "WHERE table_schema = :schema AND table_name = 'it_sla_policies'"
+                    ),
+                    {"schema": schema_name},
+                )
+                if not tbl_res.first():
+                    return {}
+                rows = (
+                    (
+                        await self.session.execute(
+                            text(
+                                f'SELECT priority, resolve_time_hours FROM "{schema_name}"."it_sla_policies"'
+                            )
                         )
                     )
+                    .mappings()
+                    .all()
                 )
-                .mappings()
-                .all()
-            )
         except Exception as exc:
             logger.debug("Bỏ qua it_sla_policies ở %s: %s", schema_name, exc)
             return {}
@@ -382,25 +409,47 @@ class SLAWatchdogUseCase:
         # 1. Persistent Notification Center
         if self.notification_repo is not None:
             try:
-                notif = await self.notification_repo.create_notification(
-                    tenant_id=tenant_id,
-                    title=title,
-                    message=msg,
-                    target_role=escalate_to_role,
-                    category="SLA_BREACH" if is_breach else "SLA_WARNING",
-                    severity="error" if is_breach else "warning",
-                    action_type="link",
-                    action_payload={
-                        "href": f"/plugins/{plugin_code}",
-                        "plugin_code": plugin_code,
-                        "table": table,
-                        "record_id": record_id,
-                        "sla_status": level,
-                        "pct": pct,
-                    },
-                    action_status="NONE",
-                    dedup_key=f"sla:{level.lower()}:{plugin_code}:{table}:{record_id}",
-                )
+                if _is_real_sqlalchemy_session(self.session):
+                    async with self.session.begin_nested():
+                        notif = await self.notification_repo.create_notification(
+                            tenant_id=tenant_id,
+                            title=title,
+                            message=msg,
+                            target_role=escalate_to_role,
+                            category="SLA_BREACH" if is_breach else "SLA_WARNING",
+                            severity="error" if is_breach else "warning",
+                            action_type="link",
+                            action_payload={
+                                "href": f"/plugins/{plugin_code}",
+                                "plugin_code": plugin_code,
+                                "table": table,
+                                "record_id": record_id,
+                                "sla_status": level,
+                                "pct": pct,
+                            },
+                            action_status="NONE",
+                            dedup_key=f"sla:{level.lower()}:{plugin_code}:{table}:{record_id}",
+                        )
+                else:
+                    notif = await self.notification_repo.create_notification(
+                        tenant_id=tenant_id,
+                        title=title,
+                        message=msg,
+                        target_role=escalate_to_role,
+                        category="SLA_BREACH" if is_breach else "SLA_WARNING",
+                        severity="error" if is_breach else "warning",
+                        action_type="link",
+                        action_payload={
+                            "href": f"/plugins/{plugin_code}",
+                            "plugin_code": plugin_code,
+                            "table": table,
+                            "record_id": record_id,
+                            "sla_status": level,
+                            "pct": pct,
+                        },
+                        action_status="NONE",
+                        dedup_key=f"sla:{level.lower()}:{plugin_code}:{table}:{record_id}",
+                    )
                 await self._publish_notification(tenant_id, notif)
             except Exception as notif_err:
                 logger.warning(
@@ -446,6 +495,8 @@ class SLAWatchdogUseCase:
         tenant_id: uuid.UUID,
         plugin_codes: list[str] | None = None,
         now: datetime | None = None,
+        *,
+        prune_uninstalled: bool = False,
     ) -> dict[str, Any]:
         """Quét toàn bộ plugin ACTIVE có cấu hình SLA cho 1 tenant."""
         scan_now = _ensure_utc(now or datetime.now(UTC))
@@ -568,7 +619,11 @@ class SLAWatchdogUseCase:
                     f'FROM "{schema_name}"."{table}" {where_sql}'
                 )
                 try:
-                    rows = (await self.session.execute(sql)).mappings().all()
+                    if _is_real_sqlalchemy_session(self.session):
+                        async with self.session.begin_nested():
+                            rows = (await self.session.execute(sql)).mappings().all()
+                    else:
+                        rows = (await self.session.execute(sql)).mappings().all()
                 except Exception as query_err:
                     logger.warning(
                         "Không truy vấn được %s.%s để quét SLA: %s",
@@ -755,7 +810,7 @@ class SLAWatchdogUseCase:
                         summary["pruned"] += 1
 
         # Dọn SLA event của các plugin đã gỡ bỏ hoặc không còn bật SLA khi quét toàn tenant
-        if plugin_codes is None:
+        if plugin_codes is None or prune_uninstalled:
             if active_sla_codes:
                 del_stmt = delete(SLAEventModel).where(
                     SLAEventModel.tenant_id == tenant_id,
@@ -791,7 +846,21 @@ class SLAWatchdogUseCase:
         }
         for tid, codes in by_tenant.items():
             try:
-                res = await self.scan_tenant(tid, plugin_codes=codes, now=now)
+                if _is_real_sqlalchemy_session(self.session):
+                    async with self.session.begin_nested():
+                        res = await self.scan_tenant(
+                            tid,
+                            plugin_codes=codes,
+                            now=now,
+                            prune_uninstalled=True,
+                        )
+                else:
+                    res = await self.scan_tenant(
+                        tid,
+                        plugin_codes=codes,
+                        now=now,
+                        prune_uninstalled=True,
+                    )
                 aggregate["tenants_scanned"] += 1
                 aggregate["checked"] += res["checked"]
                 aggregate["warnings"] += res["warnings"]

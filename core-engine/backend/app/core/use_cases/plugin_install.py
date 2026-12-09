@@ -549,22 +549,27 @@ class PluginInstallUseCase:
                 last_step = self._steps_log[-1]["step"]
                 self._log_step(last_step, "FAILED", str(e))
 
-            # ROLLBACK
+            # ROLLBACK: reset trước nếu session đang ở aborted transaction, rồi rollback + commit dọn DB (#1003)
+            try:
+                await self.session.rollback()
+                await self.session.execute(text("SET search_path TO public"))
+            except Exception as reset_err:
+                logger.warning("Không thể reset session trước rollback: %s", reset_err)
+
             if manifest is not None:
                 await self._rollback(
                     completed_steps, context, plugin_code_name, manifest, created_assets
                 )
 
-            # Reset session state trước khi update status:
-            # 1. Rollback nếu session đang ở trạng thái lỗi (aborted transaction)
-            # 2. Reset search_path về public (tránh bị kẹt ở tenant schema từ step 1)
             try:
-                await self.session.rollback()
-                await self.session.execute(text("SET search_path TO public"))
-            except Exception as reset_err:
-                logger.warning(
-                    "Không thể reset session trước error handler: %s", reset_err
-                )
+                await self.session.commit()
+            except Exception as rb_commit_err:
+                logger.warning("Không thể commit sau rollback: %s", rb_commit_err)
+                try:
+                    await self.session.rollback()
+                    await self.session.execute(text("SET search_path TO public"))
+                except Exception:
+                    pass
 
             # Update status to FAILED_DIRTY
             await self.plugin_repo.update_status(
@@ -1456,10 +1461,16 @@ class PluginInstallUseCase:
         manifest: PluginManifest,
         created_assets: dict[str, list[str]],
     ) -> None:
-        """Thực hiện compensating transactions."""
+        """Thực hiện compensating transactions (kể cả asset tạo dở trước khi fail)."""
         logger.info("Bắt đầu rollback cài đặt plugin %s...", plugin_code_name)
 
-        for step in reversed(completed_steps):
+        rollback_steps = list(completed_steps)
+        if created_assets.get("metabase") and "metabase" not in rollback_steps:
+            rollback_steps.append("metabase")
+        if created_assets.get("n8n") and "n8n" not in rollback_steps:
+            rollback_steps.append("n8n")
+
+        for step in reversed(rollback_steps):
             try:
                 if step == "events":
                     pass

@@ -74,7 +74,7 @@ export const RolesTab = () => {
   const [formData, setFormData] = useState({ name: "", display_name: "", description: "" });
   const [formPermissions, setFormPermissions] = useState<Record<string, string[]>>({});
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
-  const [templates, setTemplates] = useState<Array<{ template_key: string; name: string; description: string; roles: string[] }>>([]);
+  const [templates, setTemplates] = useState<Array<{ key?: string; template_key?: string; name: string; description: string; roles_count?: number; roles?: string[] }>>([]);
   const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>("");
   const [isApplyingTemplate, setIsApplyingTemplate] = useState(false);
 
@@ -99,7 +99,7 @@ export const RolesTab = () => {
       const res = await api.get("/v1/roles/templates");
       const list = Array.isArray(res.data) ? res.data : [];
       setTemplates(list);
-      if (list.length > 0) setSelectedTemplateKey(list[0].template_key);
+      if (list.length > 0) setSelectedTemplateKey(list[0].key || list[0].template_key || "");
       setIsTemplateModalOpen(true);
     } catch (err: any) {
       alert("Không thể tải danh sách Role Template: " + extractErrorMessage(err));
@@ -369,11 +369,13 @@ export const RolesTab = () => {
             Chọn bộ phân quyền mẫu được cấu hình sẵn theo mô hình tổ chức của bạn. Hệ thống sẽ tự động tạo các Role còn thiếu mà không ghi đè Role hiện tại.
           </p>
           <div className="space-y-3">
-            {templates.map((tpl) => (
+            {templates.map((tpl) => {
+              const tplKey = tpl.key || tpl.template_key || "";
+              return (
               <label
-                key={tpl.template_key}
+                key={tplKey}
                 className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                  selectedTemplateKey === tpl.template_key
+                  selectedTemplateKey === tplKey
                     ? "border-primary bg-primary/5"
                     : "border-border bg-bg-surface/30 hover:bg-bg-hover"
                 }`}
@@ -381,15 +383,22 @@ export const RolesTab = () => {
                 <input
                   type="radio"
                   name="template_key"
-                  value={tpl.template_key}
-                  checked={selectedTemplateKey === tpl.template_key}
-                  onChange={() => setSelectedTemplateKey(tpl.template_key)}
+                  value={tplKey}
+                  checked={selectedTemplateKey === tplKey}
+                  onChange={() => setSelectedTemplateKey(tplKey)}
                   className="mt-1 w-4 h-4 text-primary focus:ring-primary/20"
                 />
                 <div className="flex-1">
-                  <span className="font-semibold text-text-primary">{tpl.name}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-text-primary">{tpl.name}</span>
+                    {typeof tpl.roles_count === "number" && (
+                      <span className="px-2 py-0.5 text-[10px] rounded bg-bg-hover text-text-secondary font-mono">
+                        {tpl.roles_count} roles
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-text-secondary mt-1">{tpl.description}</p>
-                  {tpl.roles && (
+                  {Array.isArray(tpl.roles) && tpl.roles.length > 0 && (
                     <div className="flex flex-wrap gap-1 mt-2">
                       {tpl.roles.map((r, i) => (
                         <span key={i} className="px-2 py-0.5 text-[10px] rounded bg-bg-hover text-text-secondary font-mono">
@@ -400,7 +409,8 @@ export const RolesTab = () => {
                   )}
                 </div>
               </label>
-            ))}
+              );
+            })}
           </div>
         </div>
       </Modal>

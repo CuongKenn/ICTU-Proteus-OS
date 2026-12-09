@@ -90,7 +90,7 @@ export function EmployeesPage() {
     load();
   }, [load]);
 
-  const mutate = async (fn: () => Promise<unknown>) => {
+  const mutate = async (fn: () => Promise<unknown>, rethrow = false) => {
     if (!store) return;
     setError(null);
     try {
@@ -98,6 +98,7 @@ export function EmployeesPage() {
       await load();
     } catch (e) {
       setError(errText(e));
+      if (rethrow) throw e;
     }
   };
 
@@ -219,7 +220,7 @@ export function EmployeesPage() {
           title="Thêm nhân viên"
           departments={depts}
           onClose={() => setShowCreate(false)}
-          onSubmit={(v) => mutate(async () => { await store!.createEmployee(v); setShowCreate(false); })}
+          onSubmit={(v) => mutate(async () => { await store!.createEmployee(v); setShowCreate(false); }, true)}
         />
       )}
       {editing && (
@@ -228,7 +229,7 @@ export function EmployeesPage() {
           initial={editing}
           departments={depts}
           onClose={() => setEditing(null)}
-          onSubmit={(v) => mutate(async () => { await store!.updateEmployee(editing.id, v); setEditing(null); })}
+          onSubmit={(v) => mutate(async () => { await store!.updateEmployee(editing.id, v); setEditing(null); }, true)}
         />
       )}
     </div>
@@ -264,10 +265,36 @@ function EmployeeForm(props: {
   const [status, setStatus] = useState<EmployeeStatus>(props.initial?.status ?? 'active');
   const [balance, setBalance] = useState(String(props.initial?.annual_leave_balance ?? 12));
   const [emergency_contact, setEmergency] = useState(props.initial?.emergency_contact ?? '');
+  const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (saving) return;
+    setSaving(true);
+    setFormErr(null);
+    try {
+      await props.onSubmit({
+        employee_code: employee_code.trim() || `NV${String(Date.now()).slice(-4)}`,
+        full_name: full_name.trim() || 'Nhân viên mới',
+        email: email.trim(),
+        department_id,
+        position,
+        hire_date,
+        status,
+        annual_leave_balance: Number(balance) || 0,
+        emergency_contact: emergency_contact || undefined,
+      });
+    } catch (e) {
+      setFormErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Modal title={props.title} onClose={props.onClose}>
       <div style={{ display: 'grid', gap: '.6rem' }}>
+        <InlineError text={formErr} onClose={() => setFormErr(null)} />
         <Input placeholder="Mã NV (VD NV010)" value={employee_code} onChange={(e) => setCode(e.target.value)} />
         <Input placeholder="Họ tên" value={full_name} onChange={(e) => setName(e.target.value)} />
         <Input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -284,21 +311,10 @@ function EmployeeForm(props: {
         <Input placeholder="Liên hệ khẩn cấp" value={emergency_contact} onChange={(e) => setEmergency(e.target.value)} />
         <Btn
           primary
-          onClick={() =>
-            props.onSubmit({
-              employee_code: employee_code.trim() || `NV${String(Date.now()).slice(-4)}`,
-              full_name: full_name.trim() || 'Nhân viên mới',
-              email: email.trim(),
-              department_id,
-              position,
-              hire_date,
-              status,
-              annual_leave_balance: Number(balance) || 0,
-              emergency_contact: emergency_contact || undefined,
-            })
-          }
+          disabled={saving}
+          onClick={submit}
         >
-          Lưu
+          {saving ? 'Đang lưu...' : 'Lưu'}
         </Btn>
       </div>
     </Modal>

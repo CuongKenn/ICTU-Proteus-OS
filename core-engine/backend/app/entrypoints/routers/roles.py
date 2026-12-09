@@ -12,7 +12,11 @@ from app.adapters.repositories.role_repo import RoleRepository
 from app.adapters.repositories.tenant_repo import SQLAlchemyTenantRepository
 from app.core.domain.entities import TenantContext
 from app.core.domain.exceptions import NotFoundError
-from app.core.use_cases.role_management import RoleManagementUseCase
+from app.core.domain.permissions import has_superadmin_role
+from app.core.use_cases.role_management import (
+    RoleManagementUseCase,
+    is_reserved_system_role_name,
+)
 from app.entrypoints.dependencies import (
     get_current_tenant_context,
     get_db_transactional,
@@ -121,8 +125,11 @@ async def create_role(
     """
     Tạo Role mới cho Tenant.
     """
-    role = await use_case.create_role(tenant_context.tenant_id, data.model_dump())
-    return role
+    try:
+        role = await use_case.create_role(tenant_context.tenant_id, data.model_dump())
+        return role
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.get("", response_model=list[RoleResponse])
@@ -246,6 +253,12 @@ async def assign_role_to_user(
         role = await use_case.get_role(role_id, tenant_context.tenant_id)
         if not role:
             raise ValueError("Role not found")
+        if is_reserved_system_role_name(
+            getattr(role, "name", None)
+        ) and not has_superadmin_role(tenant_context.roles):
+            raise PermissionError(
+                "Không có quyền gán vai trò hệ thống cấp cao (superadmin)."
+            )
 
         await use_case.assign_role_to_user(
             data.user_id, role_id, tenant_context.user_id, tenant_context.tenant_id
@@ -312,6 +325,12 @@ async def revoke_role_from_user(
         role = await use_case.get_role(role_id, tenant_context.tenant_id)
         if not role:
             raise ValueError("Role not found")
+        if is_reserved_system_role_name(
+            getattr(role, "name", None)
+        ) and not has_superadmin_role(tenant_context.roles):
+            raise PermissionError(
+                "Không có quyền gán vai trò hệ thống cấp cao (superadmin)."
+            )
 
         await use_case.revoke_role_from_user(
             data.user_id, role_id, tenant_context.tenant_id

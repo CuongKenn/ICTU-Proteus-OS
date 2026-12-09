@@ -37,6 +37,27 @@ _CONSUME_VERB_RE = re.compile(
     r"giữ\s*chỗ|giu\s*cho|cần|can|lấy|lay|rút|rut|xin|borrow|book|order|reserve|issue)\b",
     re.IGNORECASE,
 )
+_STRICT_CONSUME_VERB_RE = re.compile(
+    r"\b(?:mượn|muon|thuê|thue|xuất|xuat|cấp|cap|đăng\s*ký|dang\s*ky|"
+    r"giữ\s*chỗ|giu\s*cho|rút|rut|borrow|book|reserve|issue)\b",
+    re.IGNORECASE,
+)
+_STOCK_REQUEST_KEYS: tuple[str, ...] = (
+    "requested_qty",
+    "borrow_qty",
+    "order_qty",
+    "issue_qty",
+    "copies_requested",
+    "quantity",
+    "qty",
+    "count",
+)
+
+
+def _is_real_sqlalchemy_session(session: Any) -> bool:
+    return session is not None and type(session).__module__.startswith("sqlalchemy")
+
+
 _CONSUME_QTY_RE = re.compile(
     r"(?:mượn|muon|thuê|thue|đặt|dat|xuất|xuat|cấp|cap|mua|đăng\s*ký|dang\s*ky|"
     r"giữ\s*chỗ|giu\s*cho|cần|can|lấy|lay|rút|rut|borrow|book|order|reserve|issue)"
@@ -138,10 +159,38 @@ def _extract_consume_quantity(params: dict[str, Any]) -> int | float | None:
 
 def _is_read_or_cancel_action(action: str, params: dict[str, Any]) -> bool:
     op = str(params.get("operation") or "").strip().lower()
-    if op in {"read", "list", "get", "delete", "cancel", "reject", "rejected"}:
+    if op in {
+        "read",
+        "list",
+        "get",
+        "search",
+        "check",
+        "summary",
+        "report",
+        "delete",
+        "cancel",
+        "reject",
+        "rejected",
+    }:
         return True
     tail = action.rsplit(".", 1)[-1].lower()
-    return tail.endswith(("_read", "_list", "_get", "_delete", "_cancel", "_reject"))
+    return tail.endswith(
+        (
+            "_read",
+            "_list",
+            "_get",
+            "_search",
+            "_check",
+            "_balance",
+            "_summary",
+            "_report",
+            "_stats",
+            "_export",
+            "_delete",
+            "_cancel",
+            "_reject",
+        )
+    )
 
 
 async def _hydrate_meeting(
@@ -161,13 +210,17 @@ async def _hydrate_meeting(
         return {}
 
     try:
-        res = await session.execute(
-            text(
-                f"SELECT id, name, capacity FROM {schema}.meeting_rooms "  # nosec B608
-                f"WHERE COALESCE(is_active, true) = true LIMIT 100"
-            )
+        sql_rooms = text(
+            f"SELECT id, name, capacity FROM {schema}.meeting_rooms "  # nosec B608
+            f"WHERE COALESCE(is_active, true) = true LIMIT 100"
         )
-        rooms = [dict(r) for r in res.mappings().all()]
+        if _is_real_sqlalchemy_session(session):
+            async with session.begin_nested():
+                res = await session.execute(sql_rooms)
+                rooms = [dict(r) for r in res.mappings().all()]
+        else:
+            res = await session.execute(sql_rooms)
+            rooms = [dict(r) for r in res.mappings().all()]
     except Exception:
         return {}
 
@@ -236,13 +289,17 @@ async def _hydrate_finance_budget(
         return {}
 
     try:
-        res = await session.execute(
-            text(
-                f"SELECT category, month, allocated_amount, spent_amount "  # nosec B608
-                f"FROM {schema}.finance_budgets LIMIT 100"
-            )
+        sql_budgets = text(
+            f"SELECT category, month, allocated_amount, spent_amount "  # nosec B608
+            f"FROM {schema}.finance_budgets LIMIT 100"
         )
-        rows = [dict(r) for r in res.mappings().all()]
+        if _is_real_sqlalchemy_session(session):
+            async with session.begin_nested():
+                res = await session.execute(sql_budgets)
+                rows = [dict(r) for r in res.mappings().all()]
+        else:
+            res = await session.execute(sql_budgets)
+            rows = [dict(r) for r in res.mappings().all()]
     except Exception:
         return {}
 
@@ -301,7 +358,7 @@ def _load_studio_tabs(manifest_parser: Any, plugin_code: str) -> list[dict[str, 
     if not ui_file.is_file():
         return []
     try:
-        data = json.loads(ui_file.read_text(encoding="utf-8"))
+        data = json.loads(ui_file.read_text(encoding="utf-8-sig"))
         tabs = data.get("tabs")
         return (
             [t for t in tabs if isinstance(t, dict)] if isinstance(tabs, list) else []
@@ -384,7 +441,12 @@ async def _hydrate_studio_catalog_cap(
 
     req_qty = _extract_consume_quantity(params)
     raw_input = str(params.get("raw_input") or "")
-    has_consume_verb = bool(_CONSUME_VERB_RE.search(raw_input))
+    # Trên plugin 1 tab (danh mục duy nhất), tránh chặn nhầm khi nhập/mua thêm hàng vào kho
+    has_consume_verb = bool(
+        _CONSUME_VERB_RE.search(raw_input)
+        if len(tabs) > 1
+        else _STRICT_CONSUME_VERB_RE.search(raw_input)
+    )
 
     # Xác định xem command có nhắm tới tab thứ cấp (phiếu mượn / đơn hàng / đặt chỗ)
     # hoặc có động từ tiêu thụ/đặt chỗ rõ ràng không, để tránh chặn khi cập nhật/nhập kho chính.
@@ -440,10 +502,14 @@ async def _hydrate_studio_catalog_cap(
             continue
 
         try:
-            res = await session.execute(
-                text(f'SELECT * FROM "{schema}"."{tbl}" LIMIT 200')  # nosec B608
-            )
-            rows = [dict(r) for r in res.mappings().all()]
+            sql_tbl = text(f'SELECT * FROM "{schema}"."{tbl}" LIMIT 200')  # nosec B608
+            if _is_real_sqlalchemy_session(session):
+                async with session.begin_nested():
+                    res = await session.execute(sql_tbl)
+                    rows = [dict(r) for r in res.mappings().all()]
+            else:
+                res = await session.execute(sql_tbl)
+                rows = [dict(r) for r in res.mappings().all()]
         except Exception:
             continue
 
@@ -473,7 +539,7 @@ async def _hydrate_studio_catalog_cap(
             params["remaining_budget"] = cap_val
         else:
             params["available_qty"] = cap_val
-            if not any(params.get(k) is not None for k in _REQ_PARAM_KEYS):
+            if not any(params.get(k) is not None for k in _STOCK_REQUEST_KEYS):
                 params["requested_qty"] = req_qty
         return {"domain": "studio", "target_label": target_name, "cap_col": cap_col}
 
@@ -526,7 +592,11 @@ async def hydrate_z3_parameters(
         return {"domain": "hr", "target_label": str(info.get("employee_name") or "")}
 
     try:
-        await _set_tenant_rls(session, tenant_uuid)
+        if _is_real_sqlalchemy_session(session):
+            async with session.begin_nested():
+                await _set_tenant_rls(session, tenant_uuid)
+        else:
+            await _set_tenant_rls(session, tenant_uuid)
     except Exception:
         return {}
 

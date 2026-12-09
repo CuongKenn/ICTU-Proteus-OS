@@ -723,7 +723,7 @@ class AICommandUseCase:
             return False
         if not isinstance(params, dict):
             return False
-        for key in ("amount", "total_amount", "estimated_amount"):
+        for key in ("amount", "total_amount", "estimated_amount", "estimated_cost"):
             raw = params.get(key)
             if raw is not None and not isinstance(raw, bool):
                 try:
@@ -824,22 +824,23 @@ class AICommandUseCase:
     async def _hydrate_z3_context(
         self, body: AICommandDTO, ctx: TenantContext
     ) -> dict[str, Any]:
-        """Nạp dữ liệu thực tế đa phân hệ (HR, Meeting, Finance, Studio) trước khi Z3 chứng minh."""
+        """Nạp dữ liệu thực tế đa phân hệ (HR, Meeting, Finance, Studio) trên bản sao để không ghi bẩn body.parameters."""
         if not isinstance(body.parameters, dict):
             return {}
+        hydrated_params = dict(body.parameters)
         db_session = self.session or getattr(self.ai_command_repo, "_session", None)
         if not isinstance(db_session, AsyncSession):
-            return {}
+            return hydrated_params
         try:
-            meta = await hydrate_z3_parameters(
+            await hydrate_z3_parameters(
                 db_session,
                 ctx.tenant_id,
                 body.action,
-                body.parameters,
+                hydrated_params,
                 user_email=getattr(ctx, "email", None),
                 manifest_parser=self.manifest_parser,
             )
-            return meta if isinstance(meta, dict) else {}
+            return hydrated_params
         except Exception as exc:
             logger.warning(
                 "Không nạp được ngữ cảnh dữ liệu cho Z3",
@@ -847,7 +848,7 @@ class AICommandUseCase:
                 error=str(exc),
                 tenant_id=str(ctx.tenant_id),
             )
-            return {}
+            return dict(body.parameters)
 
     async def _reject_z3_unsat(
         self,
@@ -855,6 +856,7 @@ class AICommandUseCase:
         ctx: TenantContext,
         now: datetime,
         z3_proof: dict[str, Any],
+        hydrated_params: dict[str, Any] | None = None,
     ) -> tuple[AICommandStatus, str, dict[str, Any]]:
         """Xử lý thống nhất khi Z3 SMT Solver chặn lệnh do UNSAT (#873)."""
         violated = z3_proof.get("violated_constraint") or "Model is UNSAT"
@@ -863,7 +865,11 @@ class AICommandUseCase:
             f"Từ chối thực hiện: Vi phạm ràng buộc toán học Z3 (UNSAT) — {violated}"
         )
         msg = base_msg
-        params = body.parameters if isinstance(body.parameters, dict) else {}
+        params = (
+            hydrated_params
+            if isinstance(hydrated_params, dict) and hydrated_params
+            else (body.parameters if isinstance(body.parameters, dict) else {})
+        )
 
         if isinstance(counter_example, dict):
             if (
@@ -1051,7 +1057,12 @@ class AICommandUseCase:
         """
         Thực thi lệnh. Trả về (status, message, result).
         """
-        await self._hydrate_z3_context(body, ctx)
+        hydrated_params = await self._hydrate_z3_context(body, ctx)
+        z3_dsl_payload = (
+            {**asdict(body), "parameters": hydrated_params}
+            if isinstance(body.parameters, dict) and hydrated_params
+            else asdict(body)
+        )
 
         # 1. Validate DSL theo dsl-spec.md
         dsl_validator = DSLValidator(
@@ -1064,12 +1075,16 @@ class AICommandUseCase:
         )
 
         try:
-            await dsl_validator.validate(dsl_payload=asdict(body))
+            await dsl_validator.validate(dsl_payload=z3_dsl_payload)
         except DSLValidationError as e:
             z3_err_proof = getattr(e, "z3_proof", None)
             if isinstance(z3_err_proof, dict) and z3_err_proof.get("verified") is False:
                 return await self._reject_z3_unsat(
-                    body, ctx, datetime.now(UTC), z3_err_proof
+                    body,
+                    ctx,
+                    datetime.now(UTC),
+                    z3_err_proof,
+                    hydrated_params=hydrated_params,
                 )
 
             # Lưu lỗi vào log và trả về user-friendly message
@@ -1117,7 +1132,7 @@ class AICommandUseCase:
         # 2b. Z3 SMT Poka-yoke verification & budget dual-approval escalation (#873)
         try:
             z3_proof = await self._verify_z3(
-                {**asdict(body), "effect": effective_effect},
+                {**z3_dsl_payload, "effect": effective_effect},
                 str(ctx.tenant_id),
             )
         except DomainDSLInvalidParametersError as e:
@@ -1145,7 +1160,9 @@ class AICommandUseCase:
             )
 
         if isinstance(z3_proof, dict) and z3_proof.get("verified") is False:
-            return await self._reject_z3_unsat(body, ctx, now, z3_proof)
+            return await self._reject_z3_unsat(
+                body, ctx, now, z3_proof, hydrated_params=hydrated_params
+            )
 
         if (
             isinstance(z3_proof, dict)
@@ -1531,10 +1548,25 @@ class AICommandUseCase:
                 db_plugin_code = resolve_plugin_code(
                     parts[0], manifest_parser=self.manifest_parser
                 )
-                if not filter_plugin_permissions(
+                matched_perms = filter_plugin_permissions(
                     perms, db_plugin_code, action_prefix=parts[0]
-                ):
+                )
+                if not matched_perms:
                     return False, f"thiếu quyền '{parts[0]}:*'"
+                has_write_or_approve = any(
+                    not (
+                        p.endswith(":read")
+                        or p.endswith(".read")
+                        or p.endswith(":view")
+                        or p.endswith(".view")
+                    )
+                    for p in matched_perms
+                )
+                if not has_write_or_approve:
+                    return (
+                        False,
+                        f"chỉ có quyền xem, không có quyền phê duyệt lệnh ghi trên '{parts[0]}'",
+                    )
             elif len(parts) >= 3:
                 db_plugin_code = resolve_plugin_code(
                     parts[0], manifest_parser=self.manifest_parser
@@ -1927,6 +1959,92 @@ class AICommandUseCase:
             if inspect.isawaitable(maybe_coro):
                 await maybe_coro
 
+    async def _mark_post_approval_failed(
+        self,
+        cmd: dict,
+        cmd_id: uuid.UUID | str,
+        tenant_id: Any,
+        approver: Any,
+        err_msg: str,
+        *,
+        result_obj: Any = None,
+    ) -> None:
+        """Roll back session bẩn sau lỗi hậu-duyệt, lưu FAILED và đồng bộ UI/Mattermost."""
+        rollback_fn = getattr(self.ai_command_repo, "rollback", None)
+        if callable(rollback_fn):
+            try:
+                res = rollback_fn()
+                if inspect.isawaitable(res):
+                    await res
+            except Exception:
+                pass
+        try:
+            err_payload = (
+                result_obj
+                if isinstance(result_obj, dict)
+                else {"ok": False, "error": err_msg}
+            )
+            await self._complete_approved_command(
+                cmd_id, err_payload, status=AICommandStatus.FAILED
+            )
+            actor_name = getattr(approver, "full_name", None) or getattr(
+                approver, "email", None
+            )
+            if self.notification_repo is not None:
+                try:
+                    synced = await self.notification_repo.sync_ai_command_status(
+                        tenant_id=tenant_id,
+                        command_id=str(cmd_id),
+                        action_status="FAILED",
+                        acted_by=getattr(approver, "id", None),
+                        payload_patch={
+                            "acted_by_name": str(actor_name) if actor_name else None,
+                            "error": err_msg,
+                            "result_message": err_msg,
+                        },
+                    )
+                    for item in synced:
+                        await self._publish_notification_event(tenant_id, item)
+                except Exception as sync_err:
+                    logger.warning(
+                        "Đồng bộ notification FAILED thất bại (best-effort): %s",
+                        sync_err,
+                    )
+            await self.ai_command_repo.commit()
+        except Exception as persist_err:
+            logger.error(
+                "Persist FAILED thất bại",
+                command_id=str(cmd_id),
+                error=str(persist_err),
+            )
+            if callable(rollback_fn):
+                try:
+                    res = rollback_fn()
+                    if inspect.isawaitable(res):
+                        await res
+                except Exception:
+                    pass
+        try:
+            await self._update_mattermost_approval_post(
+                cmd,
+                "❌ Thực thi thất bại",
+                actor_label=str(
+                    getattr(approver, "full_name", None)
+                    or getattr(approver, "email", None)
+                    or getattr(approver, "id", "")
+                ),
+            )
+        except Exception:
+            pass
+        await self._audit(
+            tenant_id,
+            "SYSTEM",
+            "ai.command.failed",
+            cmd_id,
+            payload={"action": cmd.get("action"), "error": err_msg},
+            status="failed",
+        )
+
     async def process_approval(
         self,
         cmd_id: str,
@@ -2186,15 +2304,8 @@ class AICommandUseCase:
                     command_id=str(cmd_id),
                     error=str(core_err),
                 )
-                await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-                await self.ai_command_repo.commit()
-                await self._audit(
-                    tenant_id,
-                    "SYSTEM",
-                    "ai.command.failed",
-                    cmd_id,
-                    payload={"action": cmd.get("action"), "error": str(core_err)},
-                    status="failed",
+                await self._mark_post_approval_failed(
+                    cmd, cmd_id, tenant_id, approver, str(core_err)
                 )
                 raise
             if core_handled:
@@ -2232,47 +2343,12 @@ class AICommandUseCase:
                 command_id=str(cmd_id),
                 error=str(hr_err),
             )
-            await self.ai_command_repo.rollback()
-            await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-            await self.ai_command_repo.commit()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.failed",
-                cmd_id,
-                payload={"action": cmd.get("action"), "error": str(hr_err)},
-                status="failed",
+            await self._mark_post_approval_failed(
+                cmd, cmd_id, tenant_id, approver, str(hr_err)
             )
             raise
 
         if hr_handled and hr_res is not None:
-            try:
-                webhook_url = self._resolve_action_url(
-                    cmd["action"], tenant_id=cmd.get("tenant_id")
-                )
-                envelope = {
-                    **params,
-                    **hr_res,
-                    "tenant_id": str(tenant_id),
-                    "user_id": str(
-                        cmd.get("issued_by_user_id")
-                        or cmd.get("requested_by")
-                        or cmd.get("user_id")
-                        or ""
-                    ),
-                    "plugin": "hr",
-                    "action": cmd["action"],
-                    "idempotency_key": str(cmd_id),
-                }
-                await self.n8n_adapter.trigger_webhook(
-                    webhook_url=webhook_url, payload=envelope
-                )
-            except Exception as wf_err:
-                logger.warning(
-                    "Best-effort n8n trigger sau HR DB write thất bại: %s",
-                    wf_err,
-                )
-
             await self._complete_approved_command(
                 cmd_id, hr_res, status=AICommandStatus.COMPLETED
             )
@@ -2289,6 +2365,35 @@ class AICommandUseCase:
                 result=self._wrap_execution_result(hr_res),
                 status="success",
             )
+            # Bỏ qua webhook n8n trùng lặp cho leave_request / attendance_checkin (tránh ghi đè PENDING_APPROVAL hoặc chèn CHECK_IN kép)
+            hr_action = str(cmd.get("action") or "").strip().lower()
+            if hr_action not in {"hr.wf_leave_request", "hr.wf_attendance_checkin"}:
+                try:
+                    webhook_url = self._resolve_action_url(
+                        cmd["action"], tenant_id=cmd.get("tenant_id")
+                    )
+                    envelope = {
+                        **params,
+                        **hr_res,
+                        "tenant_id": str(tenant_id),
+                        "user_id": str(
+                            cmd.get("issued_by_user_id")
+                            or cmd.get("requested_by")
+                            or cmd.get("user_id")
+                            or ""
+                        ),
+                        "plugin": "hr",
+                        "action": cmd["action"],
+                        "idempotency_key": str(cmd_id),
+                    }
+                    await self.n8n_adapter.trigger_webhook(
+                        webhook_url=webhook_url, payload=envelope
+                    )
+                except Exception as wf_err:
+                    logger.warning(
+                        "Best-effort n8n trigger sau HR DB write thất bại: %s",
+                        wf_err,
+                    )
             return "approved"
 
         # Đồng bộ Studio plugin trực tiếp vào PostgreSQL tenant_<id> khi HITL duyệt,
@@ -2307,30 +2412,49 @@ class AICommandUseCase:
                 command_id=str(cmd_id),
                 error=str(studio_err),
             )
-            await self.ai_command_repo.rollback()
-            await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-            await self.ai_command_repo.commit()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.failed",
-                cmd_id,
-                payload={"action": cmd.get("action"), "error": str(studio_err)},
-                status="failed",
+            await self._mark_post_approval_failed(
+                cmd, cmd_id, tenant_id, approver, str(studio_err)
             )
             raise
 
         if studio_handled and studio_res is not None:
+            if studio_res.get("ok") is False:
+                err_msg = str(
+                    studio_res.get("error")
+                    or studio_res.get("message")
+                    or "Studio write action returned ok=False"
+                )
+                await self._mark_post_approval_failed(
+                    cmd,
+                    cmd_id,
+                    tenant_id,
+                    approver,
+                    err_msg,
+                    result_obj=studio_res,
+                )
+                raise ValueError(err_msg)
+
             from app.core.use_cases.action_catalog import VIRTUAL_RECORD_UPDATE_ACTION
 
             action_str = str(cmd.get("action") or "")
-            skip_n8n = (
-                action_str.endswith(f".{VIRTUAL_RECORD_UPDATE_ACTION}")
-                or studio_res.get("ok") is False
-                or (
-                    studio_res.get("operation") == "update"
-                    and action_str.endswith("_create")
-                )
+            skip_n8n = action_str.endswith(
+                f".{VIRTUAL_RECORD_UPDATE_ACTION}"
+            ) or studio_res.get("operation") in {"create", "update"}
+            await self._complete_approved_command(
+                cmd_id, studio_res, status=AICommandStatus.COMPLETED
+            )
+            await self._sync_approved_notification_and_notify_requester(
+                cmd, cmd_id, tenant_id, approver, studio_res
+            )
+            await self.ai_command_repo.commit()
+            await self._audit(
+                tenant_id,
+                "SYSTEM",
+                "ai.command.executed",
+                cmd_id,
+                payload={"action": cmd.get("action")},
+                result=self._wrap_execution_result(studio_res),
+                status="success",
             )
             if not skip_n8n:
                 try:
@@ -2359,23 +2483,6 @@ class AICommandUseCase:
                         "Best-effort n8n trigger sau Studio DB write thất bại: %s",
                         wf_err,
                     )
-
-            await self._complete_approved_command(
-                cmd_id, studio_res, status=AICommandStatus.COMPLETED
-            )
-            await self._sync_approved_notification_and_notify_requester(
-                cmd, cmd_id, tenant_id, approver, studio_res
-            )
-            await self.ai_command_repo.commit()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.executed",
-                cmd_id,
-                payload={"action": cmd.get("action")},
-                result=self._wrap_execution_result(studio_res),
-                status="success",
-            )
             return "approved"
 
         last_err = None
@@ -2422,24 +2529,8 @@ class AICommandUseCase:
                 command_id=str(cmd_id),
                 error=str(e),
             )
-            # Không báo approved giả: đánh FAILED để worker/retry xử lý.
-            try:
-                await self.ai_command_repo.update_status(cmd_id, AICommandStatus.FAILED)
-                await self.ai_command_repo.commit()
-            except Exception as persist_err:
-                logger.error(
-                    "Persist FAILED sau lỗi n8n thất bại",
-                    command_id=str(cmd_id),
-                    error=str(persist_err),
-                )
-                await self.ai_command_repo.rollback()
-            await self._audit(
-                tenant_id,
-                "SYSTEM",
-                "ai.command.failed",
-                cmd_id,
-                payload={"action": cmd.get("action"), "error": str(e)},
-                status="failed",
+            await self._mark_post_approval_failed(
+                cmd, cmd_id, tenant_id, approver, str(e)
             )
             raise
 

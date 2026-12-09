@@ -37,7 +37,7 @@ export const MarketplaceClient: React.FC = () => {
     refetch: refetchInstalled,
     enable,
     upgrade,
-  } = usePlugins();
+  } = usePlugins({ includeInactive: true });
   const {
     plugins: availablePlugins,
     isLoading: isLoadingAvailable,
@@ -88,9 +88,12 @@ export const MarketplaceClient: React.FC = () => {
       let uiStatus: PluginStatus = "active";
       if (p.status === "FAILED_DIRTY") uiStatus = "failed";
       else if (p.status === "DISABLED") uiStatus = "disabled";
-      else if (p.status === "INSTALLING") uiStatus = "installing";
+      else if (p.status === "INSTALLING" || p.status === "UPGRADING") uiStatus = "installing";
       else if (p.status === "UNINSTALLING") uiStatus = "uninstalling";
       else if (p.status === "PENDING_CREDENTIALS") uiStatus = "failed";
+      else if (p.status === "ACTIVE" && p.installed_version && p.version && p.installed_version !== p.version) {
+        uiStatus = "update_available";
+      }
 
       list.push({
         data: {
