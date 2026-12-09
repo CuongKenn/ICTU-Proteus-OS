@@ -241,91 +241,179 @@ export function ApprovalsCenterClient({
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="font-heading text-xl md:text-2xl font-bold text-ink tracking-tight">
-              Trung tâm Phê duyệt &amp; Thông báo
-            </h1>
-            <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border border-line bg-paper-white text-muted"
-              title="Trạng thái kết nối SSE"
+      {/* Executive Approvals Header Card */}
+      <div className="card relative overflow-hidden p-5 md:p-6">
+        <div
+          className="absolute inset-x-0 top-0 h-1"
+          style={{
+            background:
+              "linear-gradient(90deg, #f59e0b 0%, #2563eb 55%, #10b981 100%)",
+          }}
+        />
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md"
+              style={{
+                background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)",
+              }}
             >
-              <span
-                className="w-1.5 h-1.5 rounded-full"
-                style={{
-                  background: streamConnected ? "var(--emerald)" : "var(--amber)",
-                }}
-              />
-              {streamConnected ? "Realtime" : "Định kỳ"}
-            </span>
+              <ClipboardCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-heading text-xl md:text-2xl font-bold text-ink tracking-tight">
+                  Trung tâm Phê duyệt &amp; Thông báo
+                </h1>
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-line bg-paper-subtle text-ink-soft"
+                  title="Trạng thái kết nối SSE"
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{
+                      background: streamConnected
+                        ? "var(--emerald)"
+                        : "var(--amber)",
+                    }}
+                  />
+                  {streamConnected ? "SSE Realtime" : "Đồng bộ định kỳ"}
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-accent-soft text-accent border border-accent/20">
+                  <ShieldCheck className="w-3 h-3" />
+                  HITL 2-Round Gate
+                </span>
+              </div>
+              <p className="text-sm text-muted mt-1">
+                Kiểm soát đề xuất ghi dữ liệu từ Proteus AI (Z3 SAT), quy trình phê duyệt 2 cấp và cảnh báo SLA thời gian thực.
+              </p>
+            </div>
           </div>
-          <p className="text-sm text-muted mt-0.5">
-            Quản lý đề xuất từ Proteus AI, quy trình phê duyệt 2 cấp và cảnh báo vận hành.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {unreadCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={markAllAsRead}
+              onClick={() => router.push("/ai")}
               className="btn-ghost btn-sm"
             >
-              <Check className="w-3.5 h-3.5" />
-              Đánh dấu đã đọc ({unreadCount})
+              <Bot className="w-3.5 h-3.5 text-accent" />
+              Mở Proteus AI
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void fetchServerNotifications()}
-            className="btn-ghost btn-sm"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingServer ? "animate-spin" : ""}`} />
-            Làm mới
-          </button>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllAsRead}
+                className="btn-ghost btn-sm"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Đánh dấu đã đọc ({unreadCount})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void fetchServerNotifications()}
+              className="btn-ghost btn-sm"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isLoadingServer ? "animate-spin" : ""}`}
+              />
+              Làm mới
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Hairline KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
-          <div className="text-xs font-medium text-muted">Cần tôi duyệt</div>
-          <div
-            className="text-2xl font-bold tabular-nums mt-1"
-            style={{ color: stats.actionablePending > 0 ? "var(--amber)" : "var(--ink)" }}
-          >
-            {stats.actionablePending}
+      {/* Interactive Semantic KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setFilter("PENDING")}
+          className="card-interactive p-4 flex-row items-center justify-between text-left cursor-pointer border-amber-500/25"
+        >
+          <div>
+            <div className="text-xs font-medium text-muted">Cần tôi duyệt</div>
+            <div
+              className="text-2xl font-heading font-bold tabular-nums mt-1"
+              style={{
+                color: stats.actionablePending > 0 ? "var(--amber)" : "var(--ink)",
+              }}
+            >
+              {stats.actionablePending}
+            </div>
           </div>
-        </div>
-        <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
-          <div className="text-xs font-medium text-muted">Đề xuất của tôi</div>
-          <div
-            className="text-2xl font-bold tabular-nums mt-1"
-            style={{ color: stats.myPending > 0 ? "var(--accent)" : "var(--dim)" }}
-          >
-            {stats.myPending}
+          <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" style={{ color: "var(--amber)" }} />
           </div>
-        </div>
-        <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
-          <div className="text-xs font-medium text-muted">Đã phê duyệt</div>
-          <div
-            className="text-2xl font-bold tabular-nums mt-1"
-            style={{ color: "var(--emerald)" }}
-          >
-            {stats.approved}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter("MY_PENDING")}
+          className="card-interactive p-4 flex-row items-center justify-between text-left cursor-pointer"
+        >
+          <div>
+            <div className="text-xs font-medium text-muted">Đề xuất của tôi</div>
+            <div
+              className="text-2xl font-heading font-bold tabular-nums mt-1"
+              style={{
+                color: stats.myPending > 0 ? "var(--accent)" : "var(--dim)",
+              }}
+            >
+              {stats.myPending}
+            </div>
           </div>
-        </div>
-        <div className="rounded-xl border border-line bg-paper-white px-4 py-3">
-          <div className="text-xs font-medium text-muted">Từ chối / Quá hạn</div>
-          <div
-            className="text-2xl font-bold tabular-nums mt-1"
-            style={{ color: stats.rejected > 0 ? "var(--rose)" : "var(--dim)" }}
-          >
-            {stats.rejected + stats.expired}
+          <div className="w-10 h-10 rounded-xl bg-accent-soft flex items-center justify-center shrink-0">
+            <UserCheck className="w-5 h-5 text-accent" />
           </div>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter("APPROVED")}
+          className="card-interactive p-4 flex-row items-center justify-between text-left cursor-pointer border-emerald-500/20"
+        >
+          <div>
+            <div className="text-xs font-medium text-muted">Đã phê duyệt</div>
+            <div
+              className="text-2xl font-heading font-bold tabular-nums mt-1"
+              style={{ color: "var(--emerald)" }}
+            >
+              {stats.approved}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0">
+            <CheckCircle2
+              className="w-5 h-5"
+              style={{ color: "var(--emerald)" }}
+            />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter("REJECTED")}
+          className="card-interactive p-4 flex-row items-center justify-between text-left cursor-pointer border-rose-500/20"
+        >
+          <div>
+            <div className="text-xs font-medium text-muted">
+              Từ chối / Quá hạn
+            </div>
+            <div
+              className="text-2xl font-heading font-bold tabular-nums mt-1"
+              style={{
+                color:
+                  stats.rejected + stats.expired > 0
+                    ? "var(--rose)"
+                    : "var(--dim)",
+              }}
+            >
+              {stats.rejected + stats.expired}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-rose-500/15 flex items-center justify-center shrink-0">
+            <XCircle className="w-5 h-5" style={{ color: "var(--rose)" }} />
+          </div>
+        </button>
       </div>
 
       {/* Filter & Search Toolbar */}
@@ -345,10 +433,10 @@ export function ApprovalsCenterClient({
               key={chip.key}
               type="button"
               onClick={() => setFilter(chip.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                 filter === chip.key
-                  ? "bg-ink text-paper-white border-ink"
-                  : "bg-paper-white text-muted border-line hover:text-ink hover:border-line-hi"
+                  ? "bg-accent text-white border-accent shadow-sm"
+                  : "bg-paper-white text-ink-soft border-line hover:text-ink hover:border-line-hi"
               }`}
             >
               {chip.label}

@@ -297,64 +297,129 @@ export function SLAComplianceCard({ isAdmin = false }: SLAComplianceCardProps) {
         </div>
       )}
 
-      <div className="card p-4 space-y-4">
-        {/* Compact 4-item KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="rounded-xl border border-line bg-paper-subtle/60 px-3 py-2">
-            <div className="flex items-center gap-1.5 text-[11px] text-dim">
+      <div className="card relative overflow-hidden p-5 space-y-4">
+        {/* Top Semantic Health Bar */}
+        <div
+          className="absolute inset-x-0 top-0 h-1"
+          style={{
+            background: !hasTrackedRecords
+              ? "linear-gradient(90deg, #2563eb 0%, #06b6d4 100%)"
+              : (data.overall_compliance_pct ?? 0) >= 90
+              ? "linear-gradient(90deg, #10b981 0%, #06b6d4 100%)"
+              : (data.overall_compliance_pct ?? 0) >= 75
+              ? "linear-gradient(90deg, #f59e0b 0%, #10b981 100%)"
+              : "linear-gradient(90deg, #ef4444 0%, #f59e0b 100%)",
+          }}
+        />
+
+        {/* Overall SLA Health Distribution Bar */}
+        {hasTrackedRecords && data.totals.tracked > 0 && (
+          <div className="rounded-xl border border-line bg-paper-subtle/60 px-3.5 py-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-[11.5px]">
+              <span className="font-semibold text-ink-soft">
+                Phân bổ sức khỏe SLA toàn hệ thống
+              </span>
+              <span className="text-dim tabular-nums">
+                {okTotal} đạt chuẩn / {data.totals.tracked} hồ sơ giám sát
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-paper overflow-hidden flex border border-line/60">
+              {okTotal > 0 && (
+                <div
+                  className="h-full transition-all"
+                  style={{
+                    width: `${(okTotal / Math.max(data.totals.tracked, 1)) * 100}%`,
+                    background: "var(--emerald)",
+                  }}
+                />
+              )}
+              {data.totals.warning > 0 && (
+                <div
+                  className="h-full transition-all"
+                  style={{
+                    width: `${(data.totals.warning / Math.max(data.totals.tracked, 1)) * 100}%`,
+                    background: "var(--amber)",
+                  }}
+                />
+              )}
+              {violationTotal > 0 && (
+                <div
+                  className="h-full transition-all"
+                  style={{
+                    width: `${(violationTotal / Math.max(data.totals.tracked, 1)) * 100}%`,
+                    background: "var(--rose)",
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Elevated 4-item KPI Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-3 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[11.5px] font-medium text-muted">Trong hạn</div>
+              <div
+                className="text-xl font-heading font-bold tabular-nums mt-0.5"
+                style={{ color: "var(--emerald)" }}
+              >
+                {okTotal}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0">
               <CheckCircle2
-                className="w-3.5 h-3.5"
+                className="w-4 h-4"
                 style={{ color: "var(--emerald)" }}
               />
-              <span>Trong hạn</span>
-            </div>
-            <div
-              className="text-base font-heading font-semibold tabular-nums mt-0.5"
-              style={{ color: "var(--emerald)" }}
-            >
-              {okTotal}
             </div>
           </div>
 
-          <div className="rounded-xl border border-line bg-paper-subtle/60 px-3 py-2">
-            <div className="flex items-center gap-1.5 text-[11px] text-dim">
+          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3.5 py-3 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[11.5px] font-medium text-muted">Sắp hết hạn</div>
+              <div
+                className="text-xl font-heading font-bold tabular-nums mt-0.5"
+                style={{ color: "var(--amber)" }}
+              >
+                {data.totals.warning}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
               <AlertTriangle
-                className="w-3.5 h-3.5"
+                className="w-4 h-4"
                 style={{ color: "var(--amber)" }}
               />
-              <span>Sắp hết hạn</span>
-            </div>
-            <div
-              className="text-base font-heading font-semibold tabular-nums mt-0.5"
-              style={{ color: "var(--amber)" }}
-            >
-              {data.totals.warning}
             </div>
           </div>
 
-          <div className="rounded-xl border border-line bg-paper-subtle/60 px-3 py-2">
-            <div className="flex items-center gap-1.5 text-[11px] text-dim">
+          <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 px-3.5 py-3 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[11.5px] font-medium text-muted">Vi phạm / Trễ hạn</div>
+              <div
+                className="text-xl font-heading font-bold tabular-nums mt-0.5"
+                style={{ color: "var(--rose)" }}
+              >
+                {violationTotal}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-xl bg-rose-500/15 flex items-center justify-center shrink-0">
               <ShieldAlert
-                className="w-3.5 h-3.5"
+                className="w-4 h-4"
                 style={{ color: "var(--rose)" }}
               />
-              <span>Vi phạm / Trễ hạn</span>
-            </div>
-            <div
-              className="text-base font-heading font-semibold tabular-nums mt-0.5"
-              style={{ color: "var(--rose)" }}
-            >
-              {violationTotal}
             </div>
           </div>
 
-          <div className="rounded-xl border border-line bg-paper-subtle/60 px-3 py-2">
-            <div className="flex items-center gap-1.5 text-[11px] text-dim">
-              <Timer className="w-3.5 h-3.5 text-muted" />
-              <span>Tổng theo dõi</span>
+          <div className="rounded-xl border border-line bg-paper-subtle/70 px-3.5 py-3 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[11.5px] font-medium text-muted">Tổng theo dõi</div>
+              <div className="text-xl font-heading font-bold text-ink tabular-nums mt-0.5">
+                {data.totals.tracked}
+              </div>
             </div>
-            <div className="text-base font-heading font-semibold text-ink tabular-nums mt-0.5">
-              {data.totals.tracked}
+            <div className="w-9 h-9 rounded-xl bg-accent-soft flex items-center justify-center shrink-0">
+              <Timer className="w-4 h-4 text-accent" />
             </div>
           </div>
         </div>

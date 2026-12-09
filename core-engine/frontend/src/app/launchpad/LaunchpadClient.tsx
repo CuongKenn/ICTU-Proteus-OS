@@ -12,8 +12,15 @@ import { useNotificationStore } from "@/store/notificationStore";
 import {
   Blocks,
   BarChart3,
+  ClipboardCheck,
+  Cpu,
+  Database,
   FileText,
   MessageSquare,
+  Monitor,
+  Network,
+  Search,
+  ShieldCheck,
   Workflow,
   X,
   Store,
@@ -58,6 +65,8 @@ export function LaunchpadClient() {
   const [mbEmptyReason, setMbEmptyReason] = useState<string | null>(null);
   const [mbPublicUrl, setMbPublicUrl] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
+  const [pluginSearch, setPluginSearch] = useState("");
+  const [selectedDomain, setSelectedDomain] = useState<string>("all");
   const addToast = useNotificationStore((state) => state.addToast);
   const router = useRouter();
   const { t, lang } = useLang();
@@ -257,13 +266,43 @@ export function LaunchpadClient() {
 
   const activePluginCount = visiblePlugins.filter((p) => p.status === "ACTIVE").length;
 
+  const pluginDomains = Array.from(
+    new Set(
+      visiblePlugins.map(
+        (p) => getPluginVisual(p.code_name, p.category).domainLabel
+      )
+    )
+  );
+
+  const filteredPlugins = visiblePlugins.filter((p) => {
+    const visual = getPluginVisual(p.code_name, p.category);
+    if (selectedDomain !== "all" && visual.domainLabel !== selectedDomain) {
+      return false;
+    }
+    const q = pluginSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.display_name.toLowerCase().includes(q) ||
+      p.code_name.toLowerCase().includes(q) ||
+      (p.category || "").toLowerCase().includes(q) ||
+      visual.domainLabel.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="relative">
-      <div className="p-6 md:p-8 pb-24 max-w-[1200px] mx-auto space-y-8">
-        {/* Executive Obsidian Hero Banner */}
-        <div className="relative overflow-hidden rounded-2xl bg-[#0F172A] text-white p-6 md:p-8 border border-slate-800 shadow-elevated flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="p-5 md:p-8 pb-24 max-w-[1240px] mx-auto space-y-8">
+        {/* Executive Sapphire-Obsidian Command Deck */}
+        <div
+          className="relative overflow-hidden rounded-2xl text-white p-6 md:p-8 border border-slate-800/80 shadow-elevated space-y-6"
+          style={{
+            background:
+              "linear-gradient(135deg, #071126 0%, #0D224A 52%, #132F63 100%)",
+          }}
+        >
+          {/* Architectural Grid + Radial Glow */}
           <div
-            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            className="pointer-events-none absolute inset-0 opacity-10"
             style={{
               backgroundImage:
                 "linear-gradient(to right, #94A3B8 1px, transparent 1px), linear-gradient(to bottom, #94A3B8 1px, transparent 1px)",
@@ -271,67 +310,204 @@ export function LaunchpadClient() {
             }}
             aria-hidden="true"
           />
-          <div className="relative z-10">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-slate-200 mb-3">
-              <Calendar className="w-3.5 h-3.5 text-blue-400" />
-              <span>
-                {new Date().toLocaleDateString(lang === "en" ? "en-US" : "vi-VN", {
-                  weekday: "long",
-                  year: "numeric",
-                  month: "long",
-                  day: "numeric",
-                })}
-              </span>
+          <div
+            className="pointer-events-none absolute -top-24 -right-20 w-80 h-80 rounded-full opacity-25 blur-3xl"
+            style={{
+              background:
+                "radial-gradient(circle, #38bdf8 0%, #2563eb 55%, transparent 100%)",
+            }}
+            aria-hidden="true"
+          />
+
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex items-start gap-4">
+              <div className="hidden sm:flex w-14 h-14 rounded-2xl bg-white/10 border border-white/20 p-1.5 items-center justify-center shrink-0 shadow-[0_8px_24px_rgba(2,132,199,0.28)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/ictu-emblem.png"
+                  alt="ICTU Proteus OS"
+                  className="w-11 h-11 object-contain drop-shadow"
+                />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-2.5">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-slate-100">
+                    <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                    <span>
+                      {new Date().toLocaleDateString(
+                        lang === "en" ? "en-US" : "vi-VN",
+                        {
+                          weekday: "long",
+                          year: "numeric",
+                          month: "long",
+                          day: "numeric",
+                        }
+                      )}
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    H-P-D-I Active
+                  </span>
+                </div>
+
+                <h1 className="text-2xl md:text-[28px] font-heading font-bold tracking-tight text-white">
+                  {getGreeting()}, {session?.user?.name || "bạn"}
+                </h1>
+                <p className="text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
+                  Trung tâm điều hành số hợp nhất — hiện đang vận hành{" "}
+                  <span className="font-semibold text-sky-300 tabular-nums">
+                    {activePluginCount}
+                  </span>{" "}
+                  phân hệ nghiệp vụ Micro-Frontend cùng kiến trúc bảo chứng toán học Z3 &amp; Bản sao số thời gian thực.
+                </p>
+              </div>
             </div>
-            <h1 className="text-2xl md:text-[28px] font-heading font-bold tracking-tight text-white">
-              {getGreeting()}, {session?.user?.name || "bạn"}
-            </h1>
-            <p className="text-sm text-slate-300 mt-1.5 max-w-xl leading-relaxed">
-              Trung tâm điều hành hợp nhất — hiện đang vận hành{" "}
-              <span className="font-semibold text-white tabular-nums">{activePluginCount}</span> phân hệ nghiệp vụ cùng trợ lý Glass-box AI.
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => router.push("/desktop")}
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border border-sky-400/35 transition-colors cursor-pointer"
+              >
+                <Monitor className="w-4 h-4 text-sky-300" />
+                Windows 11 OS
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push("/digital-twin")}
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-colors cursor-pointer"
+              >
+                <Network className="w-4 h-4 text-cyan-300" />
+                Bản sao số
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push("/ai")}
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-colors cursor-pointer"
+              >
+                <Bot className="w-4 h-4 text-blue-300" />
+                Proteus AI
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push("/marketplace")}
+                className="btn-accent py-2.5 px-4 shadow-[0_6px_18px_rgba(37,99,235,0.45)]"
+              >
+                <Store className="w-4 h-4" />
+                Marketplace
+              </button>
+            </div>
           </div>
 
-          <div className="relative z-10 flex flex-wrap items-center gap-2.5 shrink-0">
+          {/* H-P-D-I 4-Pillar Executive Architecture Strip */}
+          <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-4 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => router.push("/approvals")}
+              className="flex items-center gap-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-400/25 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-sky-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-sky-300 uppercase tracking-wider">
+                  Human · SSO &amp; HITL
+                </div>
+                <div className="text-xs text-slate-200 truncate">
+                  Keycloak OIDC · Phê duyệt 2 cấp
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => router.push("/approvals")}
+              className="flex items-center gap-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/25 flex items-center justify-center shrink-0">
+                <ClipboardCheck className="w-4 h-4 text-amber-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+                  Process · SLA Gate
+                </div>
+                <div className="text-xs text-slate-200 truncate">
+                  Tự động hóa luồng &amp; Cảnh báo SLA
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => router.push("/digital-twin")}
+              className="flex items-center gap-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/25 flex items-center justify-center shrink-0">
+                <Database className="w-4 h-4 text-emerald-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
+                  Data · Zero-Trust
+                </div>
+                <div className="text-xs text-slate-200 truncate">
+                  PostgreSQL FORCE RLS · NGSI-LD
+                </div>
+              </div>
+            </button>
+
             <button
               type="button"
               onClick={() => router.push("/ai")}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-colors cursor-pointer"
+              className="flex items-center gap-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
             >
-              <Bot className="w-4 h-4 text-blue-400" />
-              Proteus AI
-            </button>
-            <button
-              type="button"
-              onClick={() => router.push("/marketplace")}
-              className="btn-accent py-2.5 px-4"
-            >
-              <Store className="w-4 h-4" />
-              Marketplace
+              <div className="w-8 h-8 rounded-lg bg-violet-500/20 border border-violet-400/25 flex items-center justify-center shrink-0">
+                <Cpu className="w-4 h-4 text-violet-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-violet-300 uppercase tracking-wider">
+                  Intelligence · Z3
+                </div>
+                <div className="text-xs text-slate-200 truncate">
+                  DX-DSL · Kiểm chứng SMT Solver
+                </div>
+              </div>
             </button>
           </div>
         </div>
 
         {/* System Core Tools (H-P-D) */}
         <section className="space-y-3.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-heading font-semibold text-ink">
-              {t("launchpad.system")}
-            </h2>
-            <span className="text-xs text-dim">Dịch vụ nền tảng lõi</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="w-1 h-4 rounded-full bg-accent" aria-hidden="true" />
+              <h2 className="text-[15px] font-heading font-bold text-ink">
+                {t("launchpad.system")}
+              </h2>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-accent-soft text-accent border border-accent/20">
+                Nền tảng lõi SSO
+              </span>
+            </div>
+            <span className="text-xs text-dim">
+              Đồng bộ danh tính đơn (Single Sign-On) toàn tổ chức
+            </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <AppIcon
               appName="Mattermost"
               subtitle="Giao tiếp & Phê duyệt"
-              icon={<MessageSquare className="w-5 h-5 text-accent" strokeWidth={1.75} />}
+              tag="Keycloak SSO · Chat"
+              iconBg="linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)"
+              icon={<MessageSquare className="w-5 h-5" strokeWidth={1.9} />}
               onClick={() => router.push("/chat")}
               isActive
             />
             <AppIcon
               appName="Outline Wiki"
               subtitle="Kho tri thức nội bộ"
-              icon={<FileText className="w-5 h-5 text-ink-soft" strokeWidth={1.75} />}
+              tag="RAG Knowledge Base"
+              iconBg="linear-gradient(135deg, #0284c7 0%, #0369a1 100%)"
+              icon={<FileText className="w-5 h-5" strokeWidth={1.9} />}
               onClick={() => router.push("/wiki")}
               isActive
             />
@@ -339,7 +515,9 @@ export function LaunchpadClient() {
               <AppIcon
                 appName="n8n Workflow"
                 subtitle="Tự động hóa quy trình"
-                icon={<Workflow className="w-5 h-5" style={{ color: "var(--amber)" }} strokeWidth={1.75} />}
+                tag="Process Engine"
+                iconBg="linear-gradient(135deg, #f59e0b 0%, #d97706 100%)"
+                icon={<Workflow className="w-5 h-5" strokeWidth={1.9} />}
                 onClick={() => openIframe("n8n", N8N_URL)}
                 isActive
               />
@@ -348,7 +526,9 @@ export function LaunchpadClient() {
               <AppIcon
                 appName="Metabase"
                 subtitle="Phân tích & Báo cáo BI"
-                icon={<BarChart3 className="w-5 h-5" style={{ color: "var(--emerald)" }} strokeWidth={1.75} />}
+                tag="Signed JWT Analytics"
+                iconBg="linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                icon={<BarChart3 className="w-5 h-5" strokeWidth={1.9} />}
                 onClick={handleOpenMetabase}
                 isActive
               />
@@ -357,10 +537,11 @@ export function LaunchpadClient() {
         </section>
 
         {/* Installed Business Modules */}
-        <section className="space-y-3.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-sm font-heading font-semibold text-ink">
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="w-1 h-4 rounded-full bg-emerald-500" aria-hidden="true" />
+              <h2 className="text-[15px] font-heading font-bold text-ink">
                 {t("launchpad.plugins")}
               </h2>
               {!isLoading && visiblePlugins.length > 0 && (
@@ -369,16 +550,80 @@ export function LaunchpadClient() {
                 </span>
               )}
             </div>
-            {!isLoading && visiblePlugins.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!isLoading && visiblePlugins.length >= 4 && (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-dim absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={pluginSearch}
+                    onChange={(e) => setPluginSearch(e.target.value)}
+                    placeholder="Tìm nhanh phân hệ..."
+                    aria-label="Tìm nhanh phân hệ nghiệp vụ"
+                    className="h-8 w-48 sm:w-56 pl-8 pr-7 rounded-lg bg-paper-white border border-line text-xs text-ink placeholder:text-dim focus:outline-none focus:border-accent"
+                  />
+                  {pluginSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setPluginSearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-dim hover:text-ink cursor-pointer"
+                      aria-label="Xóa từ khóa tìm kiếm"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              )}
+              {!isLoading && visiblePlugins.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => router.push("/marketplace")}
+                  className="text-xs font-semibold text-accent hover:underline cursor-pointer"
+                >
+                  Quản lý trên Marketplace →
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Domain Filter Pills when >= 4 business plugins are installed */}
+          {!isLoading && visiblePlugins.length >= 4 && pluginDomains.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => router.push("/marketplace")}
-                className="text-xs font-medium text-accent hover:underline cursor-pointer"
+                onClick={() => setSelectedDomain("all")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  selectedDomain === "all"
+                    ? "bg-accent text-white border-accent shadow-sm"
+                    : "bg-paper-white text-ink-soft border-line hover:bg-paper-subtle"
+                }`}
               >
-                Quản lý ứng dụng
+                Tất cả ({visiblePlugins.length})
               </button>
-            )}
-          </div>
+              {pluginDomains.map((domain) => {
+                const count = visiblePlugins.filter(
+                  (p) =>
+                    getPluginVisual(p.code_name, p.category).domainLabel ===
+                    domain
+                ).length;
+                const active = selectedDomain === domain;
+                return (
+                  <button
+                    key={domain}
+                    type="button"
+                    onClick={() => setSelectedDomain(domain)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      active
+                        ? "bg-accent text-white border-accent shadow-sm"
+                        : "bg-paper-white text-ink-soft border-line hover:bg-paper-subtle"
+                    }`}
+                  >
+                    {domain} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {isLoading ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -387,7 +632,7 @@ export function LaunchpadClient() {
                   key={i}
                   className="card p-4 flex-row items-center gap-3.5 animate-pulse"
                 >
-                  <div className="w-11 h-11 rounded-lg bg-paper-subtle shrink-0" />
+                  <div className="w-12 h-12 rounded-2xl bg-paper-subtle shrink-0" />
                   <div className="flex-1 space-y-2">
                     <div className="h-3.5 rounded bg-paper-subtle w-2/3" />
                     <div className="h-3 rounded bg-paper-subtle w-1/2" />
@@ -396,25 +641,48 @@ export function LaunchpadClient() {
               ))}
             </div>
           ) : visiblePlugins.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {visiblePlugins.map((plugin) => {
-                const visual = getPluginVisual(plugin.code_name, plugin.category);
-                return (
-                  <AppIcon
-                    key={plugin.id}
-                    appName={plugin.display_name}
-                    subtitle={plugin.category || plugin.code_name}
-                    icon={<span style={{ color: visual.accentColor }}>{visual.icon}</span>}
-                    onClick={() => handleOpenPlugin(plugin.code_name)}
-                    isActive={plugin.status === "ACTIVE"}
-                  />
-                );
-              })}
-            </div>
+            filteredPlugins.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredPlugins.map((plugin) => {
+                  const visual = getPluginVisual(plugin.code_name, plugin.category);
+                  return (
+                    <AppIcon
+                      key={plugin.id}
+                      appName={plugin.display_name}
+                      subtitle={`v${plugin.version || "1.0.0"} · ${plugin.code_name}`}
+                      tag={visual.domainLabel}
+                      iconBg={visual.iconGradient}
+                      icon={visual.icon}
+                      onClick={() => handleOpenPlugin(plugin.code_name)}
+                      isActive={plugin.status === "ACTIVE"}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="card p-8 text-center items-center border-dashed">
+                <p className="text-sm font-medium text-ink mb-1">
+                  Không tìm thấy phân hệ phù hợp
+                </p>
+                <p className="text-xs text-muted mb-3">
+                  Thử xóa bộ lọc nhóm hoặc từ khóa tìm kiếm hiện tại.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPluginSearch("");
+                    setSelectedDomain("all");
+                  }}
+                  className="btn-ghost btn-sm"
+                >
+                  Hiển thị toàn bộ phân hệ
+                </button>
+              </div>
+            )
           ) : (
             <div className="card p-10 text-center items-center border-dashed">
-              <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-paper-subtle border border-line">
-                <Blocks className="w-6 h-6 text-dim" />
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4 bg-accent-soft border border-accent/20">
+                <Blocks className="w-6 h-6 text-accent" />
               </div>
               <h3 className="text-base font-heading font-semibold text-ink mb-1.5">
                 {t("launchpad.no_plugins")}

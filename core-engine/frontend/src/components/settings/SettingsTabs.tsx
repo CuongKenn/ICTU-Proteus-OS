@@ -64,7 +64,7 @@ export const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChangeT
     <nav aria-label="Danh mục cài đặt" className="card p-3 space-y-4">
       {TAB_GROUPS.map((group) => (
         <div key={group.label} className="space-y-1">
-          <div className="px-2.5 pb-1 text-[11px] font-semibold text-dim">
+          <div className="px-2.5 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-dim">
             {group.label}
           </div>
           {group.tabs.map((tab) => {
@@ -76,11 +76,18 @@ export const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChangeT
                 onClick={() => onChangeTab(tab.id)}
                 className={clsx(
                   "nav-item w-full text-left px-2.5 py-2 cursor-pointer",
-                  isActive && "nav-item--active"
+                  isActive &&
+                    "nav-item--active shadow-[inset_3px_0_0_var(--accent)]"
                 )}
                 aria-current={isActive ? "page" : undefined}
               >
-                <tab.icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.1 : 1.75} />
+                <tab.icon
+                  className={clsx(
+                    "w-4 h-4 shrink-0",
+                    isActive ? "text-accent" : "text-dim"
+                  )}
+                  strokeWidth={isActive ? 2.1 : 1.75}
+                />
                 <span className="truncate">{tab.label}</span>
               </button>
             );

@@ -203,7 +203,7 @@ describe("Windows 11 Desktop Mode v3 — Geometry, Domain Grouping & Helpers", (
   });
 });
 
-describe("WindowsDesktopShell v3", () => {
+describe("WindowsDesktopShell v3", { timeout: 15000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

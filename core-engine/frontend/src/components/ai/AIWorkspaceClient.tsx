@@ -155,16 +155,42 @@ export const AIWorkspaceClient: React.FC = () => {
       {/* Left Column: Sessions Sidebar & Glass-box Governance Card */}
       <aside
         aria-label="Danh sách phiên hội thoại AI"
-        className="w-full lg:w-[300px] xl:w-[320px] shrink-0 flex flex-col gap-3 lg:h-full max-h-[280px] lg:max-h-none"
+        className="w-full lg:w-[310px] xl:w-[330px] shrink-0 flex flex-col gap-3.5 lg:h-full max-h-[280px] lg:max-h-none"
       >
-        <div className="bg-paper-white border border-line-hi rounded-xl shadow-card flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="relative bg-paper-white border border-line-hi rounded-2xl shadow-card flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div
+            className="h-1 w-full shrink-0"
+            style={{
+              background:
+                "linear-gradient(90deg, #2563eb 0%, #7c3aed 55%, #06b6d4 100%)",
+            }}
+          />
           {/* Sidebar Header */}
           <div className="p-3.5 border-b border-line bg-paper-raised flex items-center justify-between gap-2">
-            <div>
-              <h1 className="text-sm font-heading font-semibold text-ink">
-                Phiên hội thoại
-              </h1>
-              <p className="text-[11px] text-dim">Bộ nhớ ngữ cảnh theo Tenant</p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm"
+                style={{
+                  background: "linear-gradient(135deg, #2563eb 0%, #6366f1 100%)",
+                }}
+              >
+                <MessageSquare className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-sm font-heading font-bold text-ink truncate">
+                    Phiên hội thoại
+                  </h1>
+                  {sessions.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-accent-soft text-accent tabular-nums">
+                      {sessions.length}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-dim truncate">
+                  Bộ nhớ ngữ cảnh cô lập theo Tenant
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -183,7 +209,7 @@ export const AIWorkspaceClient: React.FC = () => {
             <button
               type="button"
               onClick={handleNewSession}
-              className="w-full btn-accent justify-center text-xs py-2"
+              className="w-full btn-accent justify-center text-xs py-2.5 shadow-sm"
             >
               <Plus className="w-4 h-4" />
               Phiên hội thoại mới
@@ -197,14 +223,16 @@ export const AIWorkspaceClient: React.FC = () => {
                 {[0, 1, 2].map((idx) => (
                   <div
                     key={idx}
-                    className="h-12 rounded-lg bg-paper-subtle animate-pulse"
+                    className="h-12 rounded-xl bg-paper-subtle animate-pulse"
                   />
                 ))}
               </div>
             ) : sessions.length === 0 ? (
               <div className="px-3 py-6 text-center">
-                <MessageSquare className="w-6 h-6 text-dim mx-auto mb-2" />
-                <p className="text-xs font-medium text-ink-soft">
+                <div className="w-10 h-10 rounded-xl bg-paper-subtle border border-line flex items-center justify-center mx-auto mb-2.5">
+                  <MessageSquare className="w-5 h-5 text-dim" />
+                </div>
+                <p className="text-xs font-semibold text-ink-soft">
                   Chưa có phiên lưu trữ
                 </p>
                 <p className="text-[11px] text-dim mt-0.5 leading-relaxed">
@@ -223,9 +251,9 @@ export const AIWorkspaceClient: React.FC = () => {
                     type="button"
                     onClick={() => handleSelectSession(session)}
                     className={clsx(
-                      "w-full text-left px-3 py-2.5 rounded-lg border transition-all cursor-pointer flex flex-col gap-1",
+                      "w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-1",
                       isSelected
-                        ? "bg-accent-soft border-accent/35 text-ink"
+                        ? "bg-accent-soft border-accent/35 text-ink shadow-sm"
                         : "bg-transparent border-transparent hover:bg-paper-subtle hover:border-line text-ink-soft"
                     )}
                   >
@@ -236,7 +264,7 @@ export const AIWorkspaceClient: React.FC = () => {
                           isSelected ? "text-accent" : "text-dim"
                         )}
                       />
-                      <span className="text-xs font-medium truncate">
+                      <span className="text-xs font-semibold truncate">
                         {displayTitle}
                       </span>
                     </div>
@@ -256,56 +284,55 @@ export const AIWorkspaceClient: React.FC = () => {
         </div>
 
         {/* Glass-box AI / Z3 Poka-yoke Summary Card */}
-        <div className="hidden lg:flex flex-col gap-2.5 p-3.5 rounded-xl bg-paper-white border border-line-hi shadow-card shrink-0">
-          <div className="flex items-center gap-2">
+        <div className="hidden lg:flex flex-col gap-2.5 p-4 rounded-2xl bg-paper-white border border-line-hi shadow-card shrink-0">
+          <div className="flex items-center gap-2.5">
             <div
-              className="w-7 h-7 rounded-lg flex items-center justify-center border border-line"
+              className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm"
               style={{
-                background: "var(--emerald-fill)",
-                color: "var(--emerald)",
+                background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
               }}
             >
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-xs font-heading font-semibold text-ink">
-                Glass-box AI Governance
+              <div className="text-xs font-heading font-bold text-ink">
+                Proteus Glass-box Governance
               </div>
               <div className="text-[10.5px] text-dim">
-                Kiểm chứng toán học Z3 Poka-yoke
+                Kiểm chứng hình thức Z3 Poka-yoke
               </div>
             </div>
           </div>
 
-          <div className="space-y-1.5 text-[11px] text-ink-soft pt-1 border-t border-line">
-            <div className="flex items-center gap-2">
+          <div className="space-y-1.5 text-[11px] text-ink-soft pt-2 border-t border-line">
+            <div className="flex items-center gap-2 px-2 py-1 rounded-lg bg-paper-subtle/70">
               <Terminal className="w-3.5 h-3.5 text-accent shrink-0" />
               <span>
-                <strong>NL → DX-DSL:</strong> Chuẩn hóa ý định tường minh
+                <strong>01 · NL → DX-DSL:</strong> Chuẩn hóa ý định tường minh
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 px-2 py-1 rounded-lg bg-paper-subtle/70">
               <Lock className="w-3.5 h-3.5 text-accent shrink-0" />
               <span>
-                <strong>RBAC & RLS:</strong> Cô lập tuyệt đối theo Tenant
+                <strong>02 · RBAC &amp; RLS:</strong> Cô lập tuyệt đối theo Tenant
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 px-2 py-1 rounded-lg bg-emerald-500/5 border border-emerald-500/15">
               <ShieldCheck
                 className="w-3.5 h-3.5 shrink-0"
                 style={{ color: "var(--emerald)" }}
               />
               <span>
-                <strong>Z3 SMT Solver:</strong> Chặn lệnh vi phạm bất biến
+                <strong>03 · Z3 SMT Solver:</strong> Chặn lệnh vi phạm bất biến
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 px-2 py-1 rounded-lg bg-amber-500/5 border border-amber-500/15">
               <GitBranch
                 className="w-3.5 h-3.5 shrink-0"
                 style={{ color: "var(--amber)" }}
               />
               <span>
-                <strong>HITL Mattermost:</strong> Con người giữ quyền phê duyệt
+                <strong>04 · HITL Gate:</strong> Con người giữ quyền phê duyệt
               </span>
             </div>
           </div>

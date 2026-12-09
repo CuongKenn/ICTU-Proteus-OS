@@ -6,7 +6,7 @@
 import React, { useState } from "react";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import { ProfileTab } from "@/components/settings/ProfileTab";
-import { Settings } from "lucide-react";
+import { Settings, ShieldCheck } from "lucide-react";
 import { AppearanceTab } from "@/components/settings/AppearanceTab";
 import { TenantTab } from "@/components/settings/TenantTab";
 import { IntegrationsTab } from "@/components/settings/IntegrationsTab";
@@ -75,19 +75,61 @@ export const SettingsClient = () => {
   };
 
   return (
-    <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
-      <div className="mb-6">
-        <h1 className="text-2xl font-heading font-bold tracking-tight text-ink">Cài đặt hệ thống</h1>
-        <p className="text-sm text-muted mt-1">
-          Quản lý hồ sơ, thành viên, phân quyền RBAC, kết nối dịch vụ và kho tri thức AI của tổ chức.
-        </p>
+    <div className="w-full max-w-[1220px] mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 space-y-6">
+      <div className="card relative overflow-hidden p-5 md:p-6">
+        <div
+          className="absolute inset-x-0 top-0 h-1"
+          style={{
+            background:
+              "linear-gradient(90deg, #2563eb 0%, #6366f1 55%, #06b6d4 100%)",
+          }}
+        />
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md"
+              style={{
+                background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)",
+              }}
+            >
+              <Settings className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl md:text-2xl font-heading font-bold tracking-tight text-ink">
+                  Cài đặt hệ thống
+                </h1>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Zero-Trust RBAC &amp; NĐ13
+                </span>
+              </div>
+              <p className="text-sm text-muted mt-1">
+                Quản lý hồ sơ, tổ chức (Tenant), phân quyền RBAC, kết nối dịch vụ SSO và kho tri thức Proteus AI.
+              </p>
+            </div>
+          </div>
+          {session?.user?.email && (
+            <div className="hidden lg:flex flex-col items-end text-right shrink-0">
+              <span className="text-xs font-semibold text-ink">
+                {session.user.name || "Quản trị viên"}
+              </span>
+              <span className="text-[11px] font-mono text-dim">
+                {session.user.email}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
+
       <div className="flex flex-col md:flex-row gap-6 items-start">
-        <div className="w-full md:w-60 shrink-0 md:sticky md:top-6">
+        <div className="w-full md:w-64 shrink-0 md:sticky md:top-6">
           <SettingsTabs activeTab={activeTab} onChangeTab={setActiveTab} />
         </div>
         <div className="flex-1 min-w-0 w-full">
-          <div className="card p-6 md:p-7 min-h-[520px]">{renderActiveTab()}</div>
+          <div className="card relative overflow-hidden p-6 md:p-7 min-h-[520px]">
+            {renderActiveTab()}
+          </div>
         </div>
       </div>
     </div>

@@ -22,29 +22,29 @@
     --font-jakarta:   'Plus Jakarta Sans';
     --font-jetbrains: 'JetBrains Mono';
 
-    /* === Surfaces === */
-    --paper:        #F4F3EF;
+    /* === Surfaces (Crisp Cool Architectural Slate) === */
+    --paper:        #F6F8FC;
     --paper-raised: #FFFFFF;
-    --paper-subtle: #ECEAE4;
+    --paper-subtle: #EEF2F7;
     --paper-white:  #FFFFFF;
 
     /* === Ink / Typography === */
-    --ink:      #111827;
-    --ink-soft: #374151;
-    --muted:    #52525B;
-    --dim:      #71717A;
-    --ghost:    #9CA3AF;
+    --ink:      #0F172A;
+    --ink-soft: #334155;
+    --muted:    #475569;
+    --dim:      #64748B;
+    --ghost:    #94A3B8;
 
     /* === Brand Accent — Executive Cobalt === */
     --accent:       #2563EB;
     --accent-solid: #2563EB;
     --accent-hover: #1D4ED8;
-    --accent-soft:  rgba(37, 99, 235, 0.09);
-    --accent-glow:  rgba(37, 99, 235, 0.22);
+    --accent-soft:  rgba(37, 99, 235, 0.10);
+    --accent-glow:  rgba(37, 99, 235, 0.24);
 
     /* === Hairline Borders === */
-    --line:       #E4E2DA;
-    --line-hi:    #D1CEC3;
+    --line:       #E2E8F0;
+    --line-hi:    #CBD5E1;
     --line-focus: rgba(37, 99, 235, 0.45);
 
     /* === Dark Plate (Code / Provisioning Console) === */
@@ -67,21 +67,21 @@
     --violet-fill:  rgba(109, 40, 217, 0.08);
 
     /* === RGB Channels (for Tailwind alpha modifiers /10, /20, /50...) === */
-    --paper-rgb:        244 243 239;
+    --paper-rgb:        246 248 252;
     --paper-raised-rgb: 255 255 255;
-    --paper-subtle-rgb: 236 234 228;
+    --paper-subtle-rgb: 238 242 247;
     --paper-white-rgb:  255 255 255;
-    --ink-rgb:          17 24 39;
-    --ink-soft-rgb:     55 65 81;
-    --muted-rgb:        82 82 91;
-    --dim-rgb:          113 113 122;
-    --ghost-rgb:        156 163 175;
+    --ink-rgb:          15 23 42;
+    --ink-soft-rgb:     51 65 85;
+    --muted-rgb:        71 85 105;
+    --dim-rgb:          100 116 139;
+    --ghost-rgb:        148 163 184;
     --accent-rgb:       37 99 235;
     --accent-solid-rgb: 37 99 235;
     --accent-hover-rgb: 29 78 216;
-    --line-rgb:         228 226 218;
-    --line-hi-rgb:      209 206 195;
-    --hover-rgb:        236 234 228;
+    --line-rgb:         226 232 240;
+    --line-hi-rgb:      203 213 225;
+    --hover-rgb:        238 242 247;
     --cyan-rgb:         2 132 199;
     --emerald-rgb:      5 150 105;
     --amber-rgb:        217 119 6;
@@ -97,10 +97,10 @@
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
     /* === Layered Architectural Shadows === */
-    --shadow-card:       0 1px 2px rgba(17, 24, 39, 0.04), 0 2px 6px rgba(17, 24, 39, 0.03);
-    --shadow-card-hover: 0 8px 20px rgba(17, 24, 39, 0.08), 0 2px 6px rgba(17, 24, 39, 0.04);
-    --shadow-elevated:   0 14px 34px rgba(15, 23, 42, 0.14), 0 4px 10px rgba(15, 23, 42, 0.06);
-    --shadow-modal:      0 24px 48px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.08);
+    --shadow-card:       0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.03);
+    --shadow-card-hover: 0 10px 26px rgba(37, 99, 235, 0.09), 0 4px 10px rgba(15, 23, 42, 0.04);
+    --shadow-elevated:   0 16px 38px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+    --shadow-modal:      0 26px 56px rgba(15, 23, 42, 0.22), 0 6px 16px rgba(15, 23, 42, 0.08);
   }
 
   /* ===== DARK MODE (Deep Carbon Slate) ===== */
@@ -234,9 +234,9 @@
                 background-color 0.18s var(--ease-out);
   }
   .card-interactive:hover {
-    border-color: var(--line-hi);
+    border-color: rgba(37, 99, 235, 0.36);
     box-shadow: var(--shadow-card-hover);
-    transform: translateY(-1px);
+    transform: translateY(-2px);
   }
 
   /* ===== BUTTONS ===== */
@@ -522,22 +522,23 @@
 
   /* ===== OBSIDIAN COMMAND RAIL (Sidebar Dark Anchor) ===== */
   .sidebar-rail {
-    background: #0F172A;
+    background: linear-gradient(180deg, #091022 0%, #0F172A 52%, #0A1224 100%);
     color: #CBD5E1;
-    border-right: 1px solid rgba(148, 163, 184, 0.12);
+    border-right: 1px solid rgba(148, 163, 184, 0.14);
   }
   .sidebar-nav-item {
-    @apply flex items-center gap-2.5 rounded-xl text-[13.5px] transition-all duration-150 relative;
+    @apply flex items-center gap-2.5 rounded-xl text-[13px] transition-all duration-150 relative;
     color: #94A3B8;
     font-weight: 500;
     border: 1px solid transparent;
   }
   .sidebar-nav-item:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.07);
     color: #F8FAFC;
   }
   .sidebar-nav-item--active {
-    background: rgba(37, 99, 235, 0.18);
+    background: linear-gradient(90deg, rgba(37, 99, 235, 0.26) 0%, rgba(37, 99, 235, 0.12) 100%);
+    box-shadow: inset 3px 0 0 #3B82F6;
     color: #FFFFFF;
     font-weight: 600;
     border-color: rgba(96, 165, 250, 0.25);
