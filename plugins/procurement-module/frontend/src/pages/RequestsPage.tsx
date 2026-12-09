@@ -68,7 +68,7 @@ export function RequestsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showPO, setShowPO] = useState(false);
   const [reviewingReq, setReviewingReq] = useState<{ req: PurchaseRequest; target?: RequestStatus } | null>(null);
-  const [reviewingPO, setReviewingPO] = useState<{ po: PurchaseOrder; target?: PoStatus } | null>(null);
+  const [reviewingPO, setReviewingPO] = useState<{ po: PurchaseOrder; target?: PoStatus | 'ordered' | 'received' } | null>(null);
   const reqTransitions = usePokaYokeProcess('procurement-module', 'procurement_requests', FALLBACK_REQUEST_TRANSITIONS, bffBase());
   const poTransitions = usePokaYokeProcess('procurement-module', 'procurement_purchase_orders', FALLBACK_PO_TRANSITIONS, bffBase());
 
@@ -211,7 +211,7 @@ export function RequestsPage() {
                     <button onClick={() => setReviewingPO({ po: p, target: 'approved' })} style={ok}>Duyệt</button>{' '}
                     <button onClick={() => setReviewingPO({ po: p, target: 'rejected' })} style={no}>Từ chối</button>
                   </>
-                ) : (p.status === 'approved' || p.status === 'ordered') ? (
+                ) : (p.status === 'approved' || (p.status as string) === 'ordered') ? (
                   <button
                     onClick={() =>
                       setReviewingPO({

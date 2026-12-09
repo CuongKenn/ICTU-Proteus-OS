@@ -52,7 +52,7 @@ export function MeetingModuleApp(props: { subPath: string; navigate: (sub: strin
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'rooms' && <RoomsPage />}
       {route === 'bookings' && <BookingsPage />}
       {route === 'actions' && <ActionsPage />}

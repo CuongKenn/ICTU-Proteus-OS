@@ -4,6 +4,7 @@
 // Source of truth của từng plugin nằm ở plugins/<code>/frontend/src,
 // được sync vào src/_plugins/<code> bởi scripts/sync-plugins.mjs
 // (chạy ở prebuild/predev + trong Dockerfile).
+import type { ReactElement } from 'react';
 import { AssetModuleApp } from '../_plugins/asset-module/App';
 import { assetMeta } from '../_plugins/asset-module/meta';
 import { CrmModuleApp } from '../_plugins/crm-module/App';
@@ -30,7 +31,7 @@ export interface PluginEntry {
   displayName: string;
   description: string;
   ready: boolean;
-  render: (props: { subPath: string; navigate: (sub: string) => void }) => JSX.Element;
+  render: (props: { subPath: string; navigate: (sub: string) => void }) => ReactElement;
 }
 
 export const registry: PluginEntry[] = [

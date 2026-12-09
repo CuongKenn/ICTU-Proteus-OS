@@ -52,7 +52,7 @@ export function ProjectModuleApp(props: { subPath: string; navigate: (sub: strin
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'projects' && <ProjectsPage />}
       {route === 'tasks' && <TasksPage />}
       {route === 'milestones' && <MilestonesPage />}

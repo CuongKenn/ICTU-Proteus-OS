@@ -2,6 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Dynamic Module Renderer — Enterprise Swiss Slate MFE shell cho mọi Plugin do AI Plugin Studio sinh ra.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Columns3,
+  Download,
+  ExternalLink,
+  Layers,
+  Plus,
+  RefreshCw,
+  Table2,
+  Wallet,
+} from 'lucide-react';
+import {
+  ChartEmptyState,
+  DeadlineBadge,
+  DonutStatusChart,
+  MetricKpiCard,
+  ProgressCell,
+  TrendBarAreaChart,
+  evaluateDeadline,
+  formatCompactNumber,
+  resolveStatusColor,
+  type DonutDatum,
+  type KpiTone,
+} from '@shared/charts';
+import {
+  evaluatePokaYoke,
+  getValidTargetStates,
+  usePokaYokeProcess,
+} from '@shared/pokaYoke';
 
 export interface DynamicStatusOption {
   value: string;
@@ -130,29 +163,145 @@ const IconArrowLeft = () => (
   </svg>
 );
 
+/* ── Smart Column Semantic Detectors ─────────────────────── */
+function isStatusCol(col: DynamicColumn, statusField: string): boolean {
+  return (
+    col.key === statusField ||
+    col.key === 'status' ||
+    col.key.endsWith('_status') ||
+    col.key === 'trang_thai'
+  );
+}
+
+function isProgressCol(col: DynamicColumn): boolean {
+  return /^(progress|completion_rate|tien_do)$/i.test(col.key) || /_(pct|percent)$/i.test(col.key);
+}
+
+function isMoneyCol(col: DynamicColumn): boolean {
+  if (col.type !== 'number' && !/amount|value|budget|price|cost|salary|gia_tri|ngan_sach|chi_phi|thanh_tien/i.test(col.key)) {
+    return false;
+  }
+  if (/(_id|_count|_qty|quantity|days|hours|rating|pct|percent)$/i.test(col.key)) return false;
+  return /amount|value|budget|price|cost|salary|contract_value|total_amount|estimated_cost|gia_tri|ngan_sach|chi_phi|thanh_tien/i.test(
+    col.key,
+  );
+}
+
+function isDeadlineCol(col: DynamicColumn): boolean {
+  return /(expiry_date|due_date|end_date|deadline|next_due|ngay_het_han|han_hoan_thanh|han_xu_ly)/i.test(
+    col.key,
+  );
+}
+
+function isDateCol(col: DynamicColumn): boolean {
+  return col.type === 'date' || /(_date|_at)$/i.test(col.key) || col.key.startsWith('ngay_');
+}
+
+function isCategoryCol(col: DynamicColumn, statusField: string): boolean {
+  if (col.key === statusField || col.type === 'number' || col.type === 'date' || col.type === 'textarea') {
+    return false;
+  }
+  return (
+    col.type === 'select' ||
+    /(type|category|partner_type|department|dept|priority|muc_do|loai|phong_ban|nhom)/i.test(col.key)
+  );
+}
+
+function isCompletedStatus(statusVal: unknown): boolean {
+  const s = String(statusVal ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+  return /^(DONE|COMPLETED|CLOSED|PAID|APPROVED|FINISHED|HOAN_THANH|DA_DUYET|DA_THANH_TOAN|DA_HOAN_THANH)$/.test(
+    s,
+  );
+}
+
 function formatCellValue(val: unknown, col: DynamicColumn): string {
   if (val === null || val === undefined || val === '') return '—';
+  if (isMoneyCol(col)) {
+    const n = Number(val);
+    return Number.isFinite(n) ? `${new Intl.NumberFormat('vi-VN').format(Math.round(n))} đ` : String(val);
+  }
   if (col.type === 'number') {
     const n = Number(val);
     return Number.isFinite(n) ? new Intl.NumberFormat('vi-VN').format(n) : String(val);
   }
-  if (col.type === 'date') {
+  if (isDateCol(col)) {
     const s = String(val);
     return s.length >= 10 ? s.slice(0, 10) : s;
   }
   return String(val);
 }
 
+function renderSmartCell(
+  row: RecordRow,
+  col: DynamicColumn,
+  tab: DynamicTab,
+): React.ReactNode {
+  const val = row[col.key];
+  if (isProgressCol(col)) {
+    return <ProgressCell value={val as number | string | null | undefined} />;
+  }
+  if (isDeadlineCol(col)) {
+    return (
+      <DeadlineBadge
+        date={val as string | null | undefined}
+        completed={isCompletedStatus(row[tab.status_field])}
+      />
+    );
+  }
+  if (isMoneyCol(col)) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return formatCellValue(val, col);
+    return (
+      <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+        {new Intl.NumberFormat('vi-VN').format(Math.round(num))} đ
+      </span>
+    );
+  }
+  return formatCellValue(val, col);
+}
+
 function StatusBadge({ value, statuses }: { value: unknown; statuses: DynamicStatusOption[] }) {
   const key = String(value ?? 'ACTIVE');
   const found = statuses.find((s) => s.value === key);
-  const color = found ? TONE_COLOR[found.tone] : 'var(--mfe-dim)';
+  const color = found ? TONE_COLOR[found.tone] : resolveStatusColor(key);
   return (
-    <span className="mfe-badge" style={{ color }}>
+    <span className="mfe-badge mfe-pill-nowrap" style={{ color }}>
       <span className="mfe-badge-dot" />
       {found?.label || key}
     </span>
   );
+}
+
+function inferKpiVisual(
+  label: string,
+  idx: number,
+  numericValue: number,
+  agg?: DynamicKpi['agg'],
+): { icon: React.ReactNode; tone: KpiTone; alert: boolean } {
+  const norm = label.toLowerCase();
+  if (agg === 'sum' || /giá trị|doanh thu|ngân sách|chi phí|tổng tiền/.test(norm)) {
+    return { icon: <Wallet size={16} />, tone: 'violet', alert: false };
+  }
+  if (/quá hạn|hết hạn|rủi ro|cảnh báo|vi phạm|từ chối/.test(norm)) {
+    return { icon: <AlertTriangle size={16} />, tone: 'danger', alert: numericValue > 0 };
+  }
+  if (/chờ|đang xử lý|bảo trì|sắp/.test(norm)) {
+    return { icon: <Clock size={16} />, tone: 'warning', alert: numericValue > 0 };
+  }
+  if (/hoàn thành|đã duyệt|hiệu lực|hoạt động|đang mở|sẵn sàng/.test(norm)) {
+    return { icon: <CheckCircle2 size={16} />, tone: 'success', alert: false };
+  }
+  const cycleTones: KpiTone[] = ['accent', 'success', 'warning', 'violet'];
+  const tone = cycleTones[idx % cycleTones.length];
+  return {
+    icon: idx === 0 ? <Layers size={16} /> : <Activity size={16} />,
+    tone,
+    alert: false,
+  };
 }
 
 export function DynamicModuleApp(props: {
@@ -164,6 +313,7 @@ export function DynamicModuleApp(props: {
   const [schema, setSchema] = useState<DynamicUISchema | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statusFilterHint, setStatusFilterHint] = useState<{ tabId: string; status: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,6 +335,18 @@ export function DynamicModuleApp(props: {
   }, [props.codeName]);
 
   const route = (props.subPath || '').replace(/^\/+|\/+$/g, '');
+
+  const handleOpenTab = useCallback(
+    (tabId: string, statusKey?: string) => {
+      if (statusKey) {
+        setStatusFilterHint({ tabId, status: statusKey });
+      } else {
+        setStatusFilterHint(null);
+      }
+      props.navigate(`/${tabId}`);
+    },
+    [props],
+  );
 
   if (loading) {
     return (
@@ -217,6 +379,8 @@ export function DynamicModuleApp(props: {
   }
 
   const activeTab = schema.tabs.find((t) => t.id === route) || null;
+  const activeHintStatus =
+    activeTab && statusFilterHint?.tabId === activeTab.id ? statusFilterHint.status : undefined;
 
   return (
     <div className="mfe-module-shell">
@@ -225,7 +389,7 @@ export function DynamicModuleApp(props: {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               <h2 className="mfe-module-title">{schema.display_name}</h2>
-              <span className="mfe-badge" style={{ color: 'var(--mfe-accent)' }}>
+              <span className="mfe-badge mfe-pill-nowrap" style={{ color: 'var(--mfe-accent)' }}>
                 <span className="mfe-badge-dot" />
                 Phân hệ tùy chỉnh
               </span>
@@ -236,7 +400,10 @@ export function DynamicModuleApp(props: {
         <nav className="mfe-tabs" aria-label={schema.display_name}>
           <button
             type="button"
-            onClick={() => props.navigate('')}
+            onClick={() => {
+              setStatusFilterHint(null);
+              props.navigate('');
+            }}
             className={route === '' ? 'mfe-tab mfe-tab--active' : 'mfe-tab'}
             aria-current={route === '' ? 'page' : undefined}
           >
@@ -248,7 +415,10 @@ export function DynamicModuleApp(props: {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => props.navigate(`/${tab.id}`)}
+                onClick={() => {
+                  setStatusFilterHint(null);
+                  props.navigate(`/${tab.id}`);
+                }}
                 className={active ? 'mfe-tab mfe-tab--active' : 'mfe-tab'}
                 aria-current={active ? 'page' : undefined}
               >
@@ -263,12 +433,16 @@ export function DynamicModuleApp(props: {
         <DynamicDashboard
           codeName={props.codeName}
           schema={schema}
-          onOpenTab={(tabId) => props.navigate(`/${tabId}`)}
+          onOpenTab={handleOpenTab}
         />
       )}
 
       {route !== '' && activeTab && (
-        <DynamicTablePage codeName={props.codeName} tab={activeTab} />
+        <DynamicTablePage
+          codeName={props.codeName}
+          tab={activeTab}
+          initialStatusFilter={activeHintStatus}
+        />
       )}
 
       {route !== '' && !activeTab && (
@@ -293,7 +467,7 @@ export function DynamicModuleApp(props: {
 function DynamicDashboard(props: {
   codeName: string;
   schema: DynamicUISchema;
-  onOpenTab: (tabId: string) => void;
+  onOpenTab: (tabId: string, statusKey?: string) => void;
 }) {
   const [rowsByTable, setRowsByTable] = useState<Record<string, RecordRow[]>>({});
   const [loading, setLoading] = useState(true);
@@ -329,10 +503,10 @@ function DynamicDashboard(props: {
   if (loading) {
     return (
       <div className="mfe-kpi-grid">
-        <div className="mfe-skeleton" style={{ height: 112 }} />
-        <div className="mfe-skeleton" style={{ height: 112 }} />
-        <div className="mfe-skeleton" style={{ height: 112 }} />
-        <div className="mfe-skeleton" style={{ height: 112 }} />
+        <div className="mfe-skeleton" style={{ height: 118 }} />
+        <div className="mfe-skeleton" style={{ height: 118 }} />
+        <div className="mfe-skeleton" style={{ height: 118 }} />
+        <div className="mfe-skeleton" style={{ height: 118 }} />
       </div>
     );
   }
@@ -346,23 +520,203 @@ function DynamicDashboard(props: {
     acc[key] = (acc[key] ?? 0) + 1;
     return acc;
   }, {});
-  const maxCount = Math.max(1, ...Object.values(statusCounts));
 
-  const computeKpi = (kpi: DynamicKpi): string => {
-    const tblRows = rowsByTable[kpi.table] || [];
-    if (kpi.agg === 'count_status') {
-      const targetTab = props.schema.tabs.find((t) => t.table === kpi.table);
-      const stField = targetTab?.status_field || 'status';
-      return String(tblRows.filter((r) => String(r[stField] ?? '') === (kpi.status || 'ACTIVE')).length);
+  // Build Donut data from declared statuses + any extra values observed in DB rows
+  const donutData: DonutDatum[] = [];
+  const seenKeys = new Set<string>();
+  for (const st of primaryTab?.statuses || []) {
+    seenKeys.add(st.value);
+    donutData.push({
+      key: st.value,
+      label: st.label,
+      value: statusCounts[st.value] ?? 0,
+      color: TONE_COLOR[st.tone],
+    });
+  }
+  for (const [k, cnt] of Object.entries(statusCounts)) {
+    if (!seenKeys.has(k)) {
+      donutData.push({ key: k, label: k, value: cnt });
     }
-    if (kpi.agg === 'sum' && kpi.field) {
-      const total = tblRows.reduce((sum, r) => sum + (Number(r[kpi.field!]) || 0), 0);
-      return new Intl.NumberFormat('vi-VN').format(total);
-    }
-    return String(tblRows.length);
-  };
+  }
 
-  const previewCols = (primaryTab?.columns || []).filter((c) => c.key !== statusField).slice(0, 2);
+  // Detect money, category, deadline & date columns for smart KPI & 2nd chart
+  const moneyCol = primaryTab?.columns.find((c) => isMoneyCol(c));
+  const categoryCol = primaryTab?.columns.find((c) => isCategoryCol(c, statusField));
+  const deadlineCol = primaryTab?.columns.find((c) => isDeadlineCol(c));
+  const dateCol = primaryTab?.columns.find((c) => isDateCol(c));
+  const titleCol =
+    primaryTab?.columns.find(
+      (c) =>
+        !isStatusCol(c, statusField) &&
+        !isMoneyCol(c) &&
+        !isProgressCol(c) &&
+        !isDateCol(c) &&
+        c.type !== 'textarea',
+    ) || primaryTab?.columns[0];
+
+  const totalPrimary = primaryRows.length;
+
+  // Smart urgent deadline records (overdue or due <= 7 days)
+  const deadlineAlerts = deadlineCol
+    ? primaryRows
+        .map((row) => ({
+          row,
+          eval: evaluateDeadline(row[deadlineCol.key] as string, {
+            completed: isCompletedStatus(row[statusField]),
+          }),
+        }))
+        .filter((x) => x.eval.state === 'overdue' || x.eval.state === 'soon')
+        .sort((a, b) => a.eval.daysDiff - b.eval.daysDiff)
+    : [];
+
+  // Build KPI card list (respect schema.kpis, enrich up to 4 cards)
+  const renderedKpis = (() => {
+    const base = props.schema.kpis.map((kpi, idx) => {
+      const tblRows = rowsByTable[kpi.table] || [];
+      let rawNum = tblRows.length;
+      let displayVal: string = String(rawNum);
+      let pct: number | undefined;
+      if (kpi.agg === 'count_status') {
+        const targetTab = props.schema.tabs.find((t) => t.table === kpi.table);
+        const stField = targetTab?.status_field || 'status';
+        rawNum = tblRows.filter((r) => String(r[stField] ?? '') === (kpi.status || 'ACTIVE')).length;
+        displayVal = new Intl.NumberFormat('vi-VN').format(rawNum);
+        pct = tblRows.length > 0 ? Math.round((rawNum / tblRows.length) * 100) : 0;
+      } else if (kpi.agg === 'sum' && kpi.field) {
+        rawNum = tblRows.reduce((sum, r) => sum + (Number(r[kpi.field!]) || 0), 0);
+        displayVal = formatCompactNumber(rawNum, /amount|value|budget|price|cost|gia_tri|ngan_sach/.test(kpi.field));
+      } else {
+        displayVal = new Intl.NumberFormat('vi-VN').format(rawNum);
+      }
+      const vis = inferKpiVisual(kpi.label, idx, rawNum, kpi.agg);
+      return {
+        label: kpi.label,
+        value: displayVal,
+        sub: kpi.sub,
+        progressPct: pct,
+        ...vis,
+      };
+    });
+
+    if (base.length < 4 && primaryTab) {
+      if (moneyCol && !base.some((k) => k.tone === 'violet')) {
+        const sumVal = primaryRows.reduce((acc, r) => acc + (Number(r[moneyCol.key]) || 0), 0);
+        base.push({
+          label: `Tổng ${moneyCol.label}`,
+          value: formatCompactNumber(sumVal, true),
+          sub: `${totalPrimary} bản ghi`,
+          progressPct: undefined,
+          icon: <Wallet size={16} />,
+          tone: 'violet',
+          alert: false,
+        });
+      }
+      if (deadlineCol && base.length < 4) {
+        base.push({
+          label: 'Sắp hết hạn / Quá hạn',
+          value: String(deadlineAlerts.length),
+          sub: deadlineAlerts.length > 0 ? 'Cần ưu tiên xử lý' : 'Trong hạn an toàn',
+          progressPct: totalPrimary > 0 ? Math.round((deadlineAlerts.length / totalPrimary) * 100) : 0,
+          icon: <AlertTriangle size={16} />,
+          tone: 'danger',
+          alert: deadlineAlerts.length > 0,
+        });
+      }
+    }
+    return base.slice(0, 4);
+  })();
+
+  // Build smart 2nd chart dataset
+  const secondChart = (() => {
+    if (moneyCol && (categoryCol || (primaryTab && primaryTab.statuses.length > 0))) {
+      const groupKey = categoryCol ? categoryCol.key : statusField;
+      const grouped = new Map<string, number>();
+      for (const r of primaryRows) {
+        const rawG = String(r[groupKey] ?? 'Khác') || 'Khác';
+        const stMatch =
+          groupKey === statusField
+            ? primaryTab?.statuses.find((s) => s.value === rawG)?.label || rawG
+            : rawG;
+        grouped.set(stMatch, (grouped.get(stMatch) ?? 0) + (Number(r[moneyCol.key]) || 0));
+      }
+      const chartData = Array.from(grouped.entries()).map(([name, total]) => ({ name, total }));
+      if (chartData.length > 0) {
+        return {
+          kind: 'chart' as const,
+          title: `${moneyCol.label} theo ${categoryCol ? categoryCol.label : 'Trạng thái'}`,
+          variant: 'bar' as const,
+          currency: true,
+          seriesLabel: moneyCol.label,
+          data: chartData,
+        };
+      }
+    }
+
+    if (deadlineCol && deadlineAlerts.length > 0) {
+      return {
+        kind: 'deadlines' as const,
+        title: `Sắp đến hạn / Quá hạn (${deadlineAlerts.length})`,
+      };
+    }
+
+    if (dateCol && primaryRows.length > 0) {
+      const byMonth = new Map<string, number>();
+      for (const r of primaryRows) {
+        const raw = String(r[dateCol.key] ?? '').slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(raw)) {
+          byMonth.set(raw, (byMonth.get(raw) ?? 0) + 1);
+        }
+      }
+      const chartData = Array.from(byMonth.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .slice(-8)
+        .map(([name, total]) => ({ name, total }));
+      if (chartData.length > 0) {
+        return {
+          kind: 'chart' as const,
+          title: `Xu hướng ${primaryTab?.label || ''} theo tháng`,
+          variant: 'area' as const,
+          currency: false,
+          seriesLabel: 'Số bản ghi',
+          data: chartData,
+        };
+      }
+    }
+
+    if (categoryCol && primaryRows.length > 0) {
+      const grouped = new Map<string, number>();
+      for (const r of primaryRows) {
+        const g = String(r[categoryCol.key] ?? 'Khác') || 'Khác';
+        grouped.set(g, (grouped.get(g) ?? 0) + 1);
+      }
+      const chartData = Array.from(grouped.entries()).map(([name, total]) => ({ name, total }));
+      return {
+        kind: 'chart' as const,
+        title: `Phân bổ theo ${categoryCol.label}`,
+        variant: 'bar' as const,
+        currency: false,
+        seriesLabel: 'Số lượng',
+        data: chartData,
+      };
+    }
+
+    // Multi-table summary chart fallback
+    const tabChartData = props.schema.tabs.map((t) => ({
+      name: t.label,
+      total: (rowsByTable[t.table] || []).length,
+    }));
+    return {
+      kind: 'chart' as const,
+      title: 'Tổng hợp dữ liệu theo danh mục',
+      variant: 'bar' as const,
+      currency: false,
+      seriesLabel: 'Số bản ghi',
+      data: tabChartData,
+    };
+  })();
+
+  const previewCols = (primaryTab?.columns || []).filter((c) => c.key !== statusField).slice(0, 3);
+  const biHref = `/launchpad?open=metabase&plugin=${encodeURIComponent(props.codeName)}`;
 
   return (
     <div>
@@ -375,100 +729,173 @@ function DynamicDashboard(props: {
         </div>
       )}
 
+      {/* Quick Overview Toolbar */}
+      <div className="mfe-dashboard-toolbar">
+        <div className="mfe-dashboard-toolbar-meta">
+          <Layers size={15} aria-hidden="true" />
+          <span>
+            Dữ liệu trực tiếp schema tenant ·{' '}
+            <strong style={{ color: 'var(--mfe-text)' }}>{totalPrimary}</strong> bản ghi chính
+          </span>
+        </div>
+        <div className="mfe-dashboard-toolbar-actions">
+          <a
+            href={biHref}
+            target="_top"
+            className="mfe-btn"
+            style={{ textDecoration: 'none' }}
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+            Mở báo cáo BI chuyên sâu (Metabase)
+          </a>
+          {primaryTab && (
+            <button
+              type="button"
+              className="mfe-btn mfe-btn--primary"
+              onClick={() => setShowQuickCreate(true)}
+            >
+              <Plus size={15} aria-hidden="true" />
+              Thêm {primaryTab.singular}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Row 1: 4 Metric KPI Cards */}
       <div className="mfe-kpi-grid">
-        {props.schema.kpis.map((kpi, idx) => (
-          <div key={`${kpi.label}-${idx}`} className="mfe-stat">
-            <div className="mfe-stat-label">{kpi.label}</div>
-            <div className="mfe-stat-value">{computeKpi(kpi)}</div>
-            {kpi.sub && <div className="mfe-stat-sub">{kpi.sub}</div>}
-          </div>
+        {renderedKpis.map((kpi, idx) => (
+          <MetricKpiCard
+            key={`${kpi.label}-${idx}`}
+            label={kpi.label}
+            value={kpi.value}
+            sub={kpi.sub}
+            icon={kpi.icon}
+            tone={kpi.tone}
+            progressPct={kpi.progressPct}
+            alert={kpi.alert}
+          />
         ))}
       </div>
 
+      {/* Row 2: Balanced 2-Column Charts Grid */}
       {primaryTab && (
-        <div className="mfe-panel-grid">
+        <div className="mfe-panel-grid" style={{ marginBottom: '1.15rem' }}>
           <div className="mfe-panel">
             <h4 className="mfe-panel-title">Phân bổ trạng thái — {primaryTab.label}</h4>
-            {primaryTab.statuses.map((st) => {
-              const count = statusCounts[st.value] ?? 0;
-              return (
-                <div key={st.value} className="mfe-bar-row">
-                  <span style={{ width: 132, color: 'var(--mfe-muted)', fontSize: '0.82rem' }}>
-                    {st.label}
-                  </span>
-                  <div className="mfe-bar-track">
-                    <div
-                      className="mfe-bar-fill"
-                      style={{ width: `${((count / maxCount) * 100).toFixed(0)}%` }}
-                    />
-                  </div>
-                  <span style={{ width: 32, textAlign: 'right', fontWeight: 600 }}>
-                    {count}
-                  </span>
-                </div>
-              );
-            })}
+            <DonutStatusChart
+              data={donutData}
+              totalLabel={primaryTab.label}
+              onSelectStatus={(statusKey) => props.onOpenTab(primaryTab.id, statusKey)}
+            />
             <p className="mfe-note">
-              Số liệu trực tiếp từ schema tenant cô lập của phân hệ {props.schema.display_name}.
+              Bấm vào từng trạng thái trên biểu đồ để mở danh sách và lọc nhanh.
             </p>
           </div>
 
           <div className="mfe-panel">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.8rem' }}>
-              <h4 className="mfe-panel-title" style={{ margin: 0, borderBottom: 'none', paddingBottom: 0 }}>
-                Cập nhật gần đây
-              </h4>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <button
-                  type="button"
-                  className="mfe-btn mfe-btn--primary"
-                  style={{ minHeight: 30, padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}
-                  onClick={() => setShowQuickCreate(true)}
-                >
-                  + Thêm {primaryTab.singular}
-                </button>
-                <button
-                  type="button"
-                  className="mfe-btn"
-                  style={{ minHeight: 30, padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}
-                  onClick={() => props.onOpenTab(primaryTab.id)}
-                >
-                  Xem tất cả
-                </button>
+            <h4 className="mfe-panel-title">{secondChart.title}</h4>
+            {secondChart.kind === 'deadlines' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {deadlineAlerts.slice(0, 6).map(({ row }) => (
+                  <button
+                    key={row.id}
+                    type="button"
+                    className="mfe-donut-legend-item mfe-donut-legend-item--clickable"
+                    onClick={() => props.onOpenTab(primaryTab.id)}
+                  >
+                    <span className="mfe-donut-legend-left">
+                      <CalendarClock size={14} style={{ color: 'var(--mfe-warning)', flexShrink: 0 }} />
+                      <span className="mfe-donut-label">
+                        {String((titleCol && row[titleCol.key]) || row.name || row.id)}
+                      </span>
+                    </span>
+                    <DeadlineBadge
+                      date={row[deadlineCol!.key] as string}
+                      completed={isCompletedStatus(row[statusField])}
+                      showDate={false}
+                    />
+                  </button>
+                ))}
               </div>
-            </div>
-            <div className="mfe-table-wrap">
-              <table className="mfe-table">
-                <thead>
-                  <tr>
-                    {previewCols.map((c) => (
-                      <th key={c.key}>{c.label}</th>
-                    ))}
-                    <th>Trạng thái</th>
+            ) : (
+              <TrendBarAreaChart
+                data={secondChart.data}
+                xKey="name"
+                variant={secondChart.variant}
+                currency={secondChart.currency}
+                series={[
+                  {
+                    dataKey: 'total',
+                    label: secondChart.seriesLabel,
+                    color: secondChart.currency ? 'var(--mfe-violet)' : 'var(--mfe-accent)',
+                  },
+                ]}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Row 3: Recent Records + Deadline Watchlist (if 2nd panel showed money bar chart) */}
+      {primaryTab && (
+        <div className="mfe-panel">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              flexWrap: 'wrap',
+              marginBottom: '0.8rem',
+            }}
+          >
+            <h4 className="mfe-panel-title" style={{ margin: 0, borderBottom: 'none', paddingBottom: 0 }}>
+              Cập nhật gần đây — {primaryTab.label}
+            </h4>
+            <button
+              type="button"
+              className="mfe-btn"
+              style={{ minHeight: 32, padding: '0.28rem 0.75rem', fontSize: '0.78rem' }}
+              onClick={() => props.onOpenTab(primaryTab.id)}
+            >
+              Xem tất cả ({totalPrimary})
+            </button>
+          </div>
+          <div className="mfe-table-wrap">
+            <table className="mfe-table">
+              <thead>
+                <tr>
+                  {previewCols.map((c) => (
+                    <th key={c.key} style={isMoneyCol(c) ? { textAlign: 'right' } : undefined}>
+                      {c.label}
+                    </th>
+                  ))}
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {primaryRows.length === 0 ? (
+                  <tr className="mfe-empty-row">
+                    <td colSpan={previewCols.length + 1} className="mfe-empty-cell">
+                      Chưa có bản ghi nào.
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {primaryRows.length === 0 ? (
-                    <tr className="mfe-empty-row">
-                      <td colSpan={previewCols.length + 1} className="mfe-empty-cell">
-                        Chưa có bản ghi nào.
+                ) : (
+                  primaryRows.slice(0, 5).map((row) => (
+                    <tr key={row.id}>
+                      {previewCols.map((c) => (
+                        <td key={c.key} style={isMoneyCol(c) ? { textAlign: 'right' } : undefined}>
+                          {renderSmartCell(row, c, primaryTab)}
+                        </td>
+                      ))}
+                      <td>
+                        <StatusBadge value={row[statusField]} statuses={primaryTab.statuses} />
                       </td>
                     </tr>
-                  ) : (
-                    primaryRows.slice(0, 5).map((row) => (
-                      <tr key={row.id}>
-                        {previewCols.map((c) => (
-                          <td key={c.key}>{formatCellValue(row[c.key], c)}</td>
-                        ))}
-                        <td>
-                          <StatusBadge value={row[statusField]} statuses={primaryTab.statuses} />
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -493,18 +920,27 @@ function DynamicDashboard(props: {
   );
 }
 
-function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
-  const { codeName, tab } = props;
+function DynamicTablePage(props: {
+  codeName: string;
+  tab: DynamicTab;
+  initialStatusFilter?: string;
+}) {
+  const { codeName, tab, initialStatusFilter } = props;
   const [rows, setRows] = useState<RecordRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(initialStatusFilter || 'ALL');
+  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<RecordRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RecordRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+
+  const transitions = usePokaYokeProcess(codeName, tab.table, [], bffBase());
+  const hasStatusColumn = tab.columns.some((c) => c.key === tab.status_field) && tab.statuses.length > 0;
+  const useStickyWide = tab.columns.length > 6;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -524,9 +960,9 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
 
   useEffect(() => {
     setSearch('');
-    setStatusFilter('ALL');
+    setStatusFilter(initialStatusFilter || 'ALL');
     load();
-  }, [load]);
+  }, [load, initialStatusFilter]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -580,8 +1016,26 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
   };
 
   const handleQuickStatusChange = async (row: RecordRow, nextStatus: string) => {
-    const prevStatus = row[tab.status_field];
-    if (String(prevStatus ?? '') === nextStatus) return;
+    const prevStatus = String(row[tab.status_field] ?? '');
+    if (prevStatus === nextStatus) return;
+
+    // Enforce Poka-Yoke state transition & required fields when process rules are configured
+    if (transitions.length > 0) {
+      const check = evaluatePokaYoke(transitions, prevStatus, nextStatus, row);
+      if (!check.transitionAllowed) {
+        setError(check.errorMessage || `Chuyển trạng thái '${prevStatus}' → '${nextStatus}' không hợp lệ.`);
+        return;
+      }
+      if (!check.valid) {
+        setError(
+          check.errorMessage ||
+            `Thiếu trường bắt buộc trước khi chuyển sang '${nextStatus}': ${check.missingFields.join(', ')}.`,
+        );
+        setEditing({ ...row, [tab.status_field]: nextStatus });
+        return;
+      }
+    }
+
     setUpdatingStatusId(row.id);
     setError(null);
     setRows((prev) =>
@@ -629,6 +1083,28 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
     return <div className="mfe-skeleton" style={{ height: 260 }} />;
   }
 
+  const titleCol =
+    tab.columns.find(
+      (c) =>
+        c.key !== tab.status_field &&
+        !isMoneyCol(c) &&
+        !isProgressCol(c) &&
+        !isDateCol(c) &&
+        c.type !== 'textarea',
+    ) || tab.columns[0];
+  const metaCols = tab.columns
+    .filter((c) => c.key !== tab.status_field && c.key !== titleCol?.key)
+    .slice(0, 3);
+
+  // Build Kanban status columns
+  const kanbanStatuses: DynamicStatusOption[] = [...tab.statuses];
+  for (const r of filtered) {
+    const val = String(r[tab.status_field] ?? '');
+    if (val && !kanbanStatuses.some((s) => s.value === val)) {
+      kanbanStatuses.push({ value: val, label: val, tone: 'muted' });
+    }
+  }
+
   return (
     <div>
       {error && (
@@ -657,6 +1133,7 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
           className="mfe-select"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="Lọc theo trạng thái"
         >
           <option value="ALL">Mọi trạng thái</option>
           {tab.statuses.map((st) => (
@@ -666,7 +1143,31 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
           ))}
         </select>
 
+        {hasStatusColumn && (
+          <div className="mfe-view-toggle" role="group" aria-label="Chế độ xem">
+            <button
+              type="button"
+              className={`mfe-view-toggle-btn ${viewMode === 'table' ? 'mfe-view-toggle-btn--active' : ''}`}
+              onClick={() => setViewMode('table')}
+              aria-pressed={viewMode === 'table'}
+            >
+              <Table2 size={14} aria-hidden="true" />
+              Bảng
+            </button>
+            <button
+              type="button"
+              className={`mfe-view-toggle-btn ${viewMode === 'kanban' ? 'mfe-view-toggle-btn--active' : ''}`}
+              onClick={() => setViewMode('kanban')}
+              aria-pressed={viewMode === 'kanban'}
+            >
+              <Columns3 size={14} aria-hidden="true" />
+              Kanban
+            </button>
+          </div>
+        )}
+
         <button type="button" className="mfe-btn" onClick={load}>
+          <RefreshCw size={14} aria-hidden="true" />
           Làm mới
         </button>
 
@@ -676,6 +1177,7 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
           onClick={handleExportCsv}
           disabled={filtered.length === 0}
         >
+          <Download size={14} aria-hidden="true" />
           Xuất CSV
         </button>
 
@@ -684,86 +1186,200 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
           className="mfe-btn mfe-btn--primary"
           onClick={() => setShowCreate(true)}
         >
-          + Thêm {tab.singular}
+          <Plus size={15} aria-hidden="true" />
+          Thêm {tab.singular}
         </button>
       </div>
 
-      <div className="mfe-table-wrap">
-        <table className="mfe-table">
-          <thead>
-            <tr>
-              {tab.columns.map((col) => (
-                <th key={col.key}>{col.label}</th>
-              ))}
-              <th>Hành động</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 ? (
-              <tr className="mfe-empty-row">
-                <td colSpan={tab.columns.length + 1} className="mfe-empty-cell">
-                  Không có bản ghi phù hợp.
-                </td>
+      {viewMode === 'kanban' && hasStatusColumn ? (
+        filtered.length === 0 ? (
+          <div className="mfe-panel">
+            <ChartEmptyState title="Không có bản ghi phù hợp." />
+          </div>
+        ) : (
+          <div className="mfe-kanban-board">
+            {kanbanStatuses.map((st) => {
+              const colRows = filtered.filter((r) => String(r[tab.status_field] ?? '') === st.value);
+              return (
+                <div key={st.value} className="mfe-kanban-col">
+                  <div className="mfe-kanban-col-head">
+                    <span
+                      className="mfe-badge mfe-pill-nowrap"
+                      style={{ color: TONE_COLOR[st.tone] || resolveStatusColor(st.value) }}
+                    >
+                      <span className="mfe-badge-dot" />
+                      {st.label}
+                    </span>
+                    <span className="mfe-kanban-count">{colRows.length}</span>
+                  </div>
+                  {colRows.length === 0 ? (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--mfe-dim)', padding: '0.6rem 0.25rem' }}>
+                      Không có bản ghi
+                    </div>
+                  ) : (
+                    colRows.map((row) => {
+                      const validTargets =
+                        transitions.length > 0
+                          ? new Set([st.value, ...getValidTargetStates(transitions, st.value)])
+                          : null;
+                      return (
+                        <div key={row.id} className="mfe-kanban-card">
+                          <div className="mfe-kanban-card-title">
+                            {String((titleCol && row[titleCol.key]) || row.name || row.id)}
+                          </div>
+                          <div className="mfe-kanban-card-meta">
+                            {metaCols.map((mc) => (
+                              <div key={mc.key} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.4rem', alignItems: 'center' }}>
+                                <span>{mc.label}:</span>
+                                <span>{renderSmartCell(row, mc, tab)}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="mfe-kanban-card-foot">
+                            <select
+                              aria-label={`Chuyển trạng thái ${String((titleCol && row[titleCol.key]) || row.id)}`}
+                              value={st.value}
+                              disabled={updatingStatusId === row.id}
+                              onChange={(e) => handleQuickStatusChange(row, e.target.value)}
+                              className="mfe-select"
+                              style={{ height: 28, fontSize: '0.75rem', padding: '0 1.65rem 0 0.55rem' }}
+                            >
+                              {tab.statuses
+                                .filter((opt) => !validTargets || validTargets.has(opt.value))
+                                .map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="mfe-btn"
+                              style={{ minHeight: 28, padding: '0.2rem 0.6rem', fontSize: '0.75rem' }}
+                              onClick={() => setEditing(row)}
+                            >
+                              Sửa
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        <div className="mfe-table-wrap">
+          <table className="mfe-table">
+            <thead>
+              <tr>
+                {tab.columns.map((col) => {
+                  const isStatus = col.key === tab.status_field;
+                  return (
+                    <th
+                      key={col.key}
+                      className={useStickyWide && isStatus ? 'mfe-col-sticky-status' : undefined}
+                      style={isMoneyCol(col) ? { textAlign: 'right' } : undefined}
+                    >
+                      {col.label}
+                    </th>
+                  );
+                })}
+                <th className={useStickyWide ? 'mfe-col-sticky-actions' : undefined}>Hành động</th>
               </tr>
-            ) : (
-              filtered.map((row) => (
-                <tr key={row.id}>
-                  {tab.columns.map((col) => (
-                    <td key={col.key}>
-                      {col.key === tab.status_field && tab.statuses.length > 0 ? (
-                        <select
-                          aria-label={`Đổi trạng thái ${String(row.name || row.id)}`}
-                          value={String(row[col.key] ?? tab.statuses[0]?.value ?? 'ACTIVE')}
-                          disabled={updatingStatusId === row.id}
-                          onChange={(e) => handleQuickStatusChange(row, e.target.value)}
-                          style={{
-                            color:
-                              TONE_COLOR[
-                                tab.statuses.find((s) => s.value === String(row[col.key]))?.tone ||
-                                  'muted'
-                              ],
-                            border: '1px solid currentColor',
-                            borderRadius: 999,
-                            padding: '0.16rem 0.55rem',
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            background: 'transparent',
-                            cursor: updatingStatusId === row.id ? 'wait' : 'pointer',
-                          }}
-                        >
-                          {tab.statuses.map((st) => (
-                            <option key={st.value} value={st.value} style={{ color: 'var(--mfe-text)' }}>
-                              {st.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        formatCellValue(row[col.key], col)
-                      )}
-                    </td>
-                  ))}
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(row)}
-                      style={{ color: 'var(--mfe-accent)', cursor: 'pointer', marginRight: '0.6rem' }}
-                    >
-                      Sửa
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(row)}
-                      style={{ color: 'var(--mfe-danger)', cursor: 'pointer' }}
-                    >
-                      Xóa
-                    </button>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr className="mfe-empty-row">
+                  <td colSpan={tab.columns.length + 1} className="mfe-empty-cell">
+                    Không có bản ghi phù hợp.
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ) : (
+                filtered.map((row) => {
+                  const curStatus = String(row[tab.status_field] ?? tab.statuses[0]?.value ?? 'ACTIVE');
+                  const validTargets =
+                    transitions.length > 0
+                      ? new Set([curStatus, ...getValidTargetStates(transitions, curStatus)])
+                      : null;
+                  return (
+                    <tr key={row.id}>
+                      {tab.columns.map((col) => {
+                        const isStatus = col.key === tab.status_field && tab.statuses.length > 0;
+                        return (
+                          <td
+                            key={col.key}
+                            className={useStickyWide && col.key === tab.status_field ? 'mfe-col-sticky-status' : undefined}
+                            style={isMoneyCol(col) ? { textAlign: 'right' } : undefined}
+                          >
+                            {isStatus ? (
+                              <select
+                                aria-label={`Đổi trạng thái ${String(row.name || row.id)}`}
+                                className="mfe-pill-nowrap"
+                                value={curStatus}
+                                disabled={updatingStatusId === row.id}
+                                onChange={(e) => handleQuickStatusChange(row, e.target.value)}
+                                style={{
+                                  color:
+                                    TONE_COLOR[
+                                      tab.statuses.find((s) => s.value === curStatus)?.tone || 'muted'
+                                    ],
+                                  border: '1px solid currentColor',
+                                  borderRadius: 999,
+                                  padding: '0.18rem 0.6rem',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 600,
+                                  background: 'var(--mfe-panel)',
+                                  cursor: updatingStatusId === row.id ? 'wait' : 'pointer',
+                                }}
+                              >
+                                {tab.statuses
+                                  .filter((opt) => !validTargets || validTargets.has(opt.value))
+                                  .map((st) => (
+                                    <option
+                                      key={st.value}
+                                      value={st.value}
+                                      style={{ color: 'var(--mfe-text)', background: 'var(--mfe-panel)' }}
+                                    >
+                                      {st.label}
+                                    </option>
+                                  ))}
+                              </select>
+                            ) : (
+                              renderSmartCell(row, col, tab)
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td
+                        className={useStickyWide ? 'mfe-col-sticky-actions' : undefined}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setEditing(row)}
+                          style={{ color: 'var(--mfe-accent)', cursor: 'pointer', marginRight: '0.6rem' }}
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(row)}
+                          style={{ color: 'var(--mfe-danger)', cursor: 'pointer' }}
+                        >
+                          Xóa
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {showCreate && (
         <RecordFormModal
@@ -827,7 +1443,7 @@ function DynamicTablePage(props: { codeName: string; tab: DynamicTab }) {
                   onClick={handleConfirmDelete}
                   style={{
                     background: 'var(--mfe-danger)',
-                    color: '#fff',
+                    color: 'var(--mfe-on-accent)',
                     borderColor: 'var(--mfe-danger)',
                   }}
                 >
@@ -923,6 +1539,7 @@ function RecordFormModal(props: {
       ['issue_date', 'due_date'],
       ['borrow_date', 'due_date'],
       ['check_in_date', 'check_out_date'],
+      ['effective_date', 'expiry_date'],
     ];
     for (const [sKey, eKey] of datePairs) {
       const sVal = formValues[sKey]?.trim();

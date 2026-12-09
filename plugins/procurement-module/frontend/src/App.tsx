@@ -52,7 +52,7 @@ export function ProcurementModuleApp(props: { subPath: string; navigate: (sub: s
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'requests' && <RequestsPage />}
       {route === 'vendors' && <VendorsPage />}
       {route === 'contracts' && <ContractsPage />}

@@ -52,7 +52,7 @@ export function FinanceModuleApp(props: { subPath: string; navigate: (sub: strin
           })}
         </nav>
       </header>
-      {route === '' && <Dashboard />}
+      {route === '' && <Dashboard onNavigate={props.navigate} />}
       {route === 'transactions' && <TransactionsPage />}
       {route === 'invoices' && <InvoicesPage />}
       {route === 'expenses' && <ExpensesPage />}

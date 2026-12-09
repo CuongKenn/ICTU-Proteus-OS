@@ -12,6 +12,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@shared': resolve(here, 'src/shared'),
+      '@mfe-shared': resolve(here, 'src/shared'),
     },
   },
   // Serve dưới subpath /plugins-mfe/ để cùng origin với BFF (nttspace.online)
