@@ -5,9 +5,9 @@ import { create } from "zustand";
 import { extractErrorMessage } from "@/lib/api";
 import {
   isActionableApproval,
-  isApprovalNotification,
   isBellUnread,
   isCountableUnread,
+  isExcludedFromBell,
   isOwnPendingRequest,
 } from "@/lib/notificationUtils";
 
@@ -277,7 +277,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     set((state) => {
       const updatedLocal = state.notifications.map((n) => ({ ...n, isRead: true }));
       const updatedServer = state.serverNotifications.map((n) =>
-        isApprovalNotification(n) ? n : { ...n, is_read: true }
+        isExcludedFromBell(n) ? n : { ...n, is_read: true }
       );
       return {
         notifications: updatedLocal,
@@ -292,7 +292,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       };
     });
     if (typeof fetch !== "function") return;
-    void fetch("/api/proxy/v1/notifications/read-all?exclude_approvals=true", {
+    void fetch("/api/proxy/v1/notifications/read-all?bell_only=true", {
       method: "POST",
       credentials: "include",
     }).catch(() => {

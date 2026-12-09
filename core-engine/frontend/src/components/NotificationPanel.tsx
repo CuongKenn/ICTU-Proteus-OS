@@ -6,15 +6,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   AtSign,
   Bell,
-  Bot,
   Check,
   ExternalLink,
   Hash,
   RefreshCw,
-  ShieldAlert,
   X,
 } from "lucide-react";
 import {
@@ -23,8 +20,8 @@ import {
 } from "@/store/notificationStore";
 import {
   formatRelativeTimeVi,
-  isApprovalNotification,
   isBellUnread,
+  isExcludedFromBell,
 } from "@/lib/notificationUtils";
 
 interface NotificationPanelProps {
@@ -33,61 +30,32 @@ interface NotificationPanelProps {
   currentUserEmail?: string | null;
 }
 
-type FilterTab = "all" | "chat" | "sla";
+type FilterTab = "all" | "chat";
 
 function getCategoryMeta(category: string): {
   label: string;
   badgeStyle: React.CSSProperties;
 } {
-  switch (category) {
-    case "CHAT_MENTION":
-      return {
-        label: "Mattermost",
-        badgeStyle: {
-          background: "var(--accent-soft)",
-          color: "var(--accent)",
-        },
-      };
-    case "AI_RESULT":
-      return {
-        label: "Kết quả AI",
-        badgeStyle: {
-          background: "rgba(16, 185, 129, 0.12)",
-          color: "var(--emerald)",
-        },
-      };
-    case "SLA_BREACH":
-      return {
-        label: "Vi phạm SLA",
-        badgeStyle: {
-          background: "rgba(239, 68, 68, 0.14)",
-          color: "var(--rose)",
-        },
-      };
-    case "SLA_WARNING":
-      return {
-        label: "Cảnh báo SLA",
-        badgeStyle: {
-          background: "rgba(245, 158, 11, 0.14)",
-          color: "var(--amber)",
-        },
-      };
-    default:
-      return {
-        label: "Hệ thống",
-        badgeStyle: {
-          background: "var(--paper-subtle)",
-          color: "var(--muted)",
-        },
-      };
+  if (category === "CHAT_MENTION") {
+    return {
+      label: "Mattermost",
+      badgeStyle: {
+        background: "var(--accent-soft)",
+        color: "var(--accent)",
+      },
+    };
   }
+  return {
+    label: "Hệ thống",
+    badgeStyle: {
+      background: "var(--paper-subtle)",
+      color: "var(--muted)",
+    },
+  };
 }
 
 function getRailColor(n: ServerNotification): string {
   if (n.category === "CHAT_MENTION") return "var(--accent)";
-  if (n.category === "SLA_BREACH") return "var(--rose)";
-  if (n.category === "SLA_WARNING") return "var(--amber)";
-  if (n.category === "AI_RESULT") return "var(--emerald)";
   return "var(--line-hi)";
 }
 
@@ -119,7 +87,7 @@ export function NotificationPanel({
   }, [onClose]);
 
   const bellServer = useMemo(
-    () => serverNotifications.filter((n) => !isApprovalNotification(n)),
+    () => serverNotifications.filter((n) => !isExcludedFromBell(n)),
     [serverNotifications]
   );
 
@@ -136,11 +104,6 @@ export function NotificationPanel({
   const filteredServer = useMemo(() => {
     if (tab === "chat") {
       return bellServer.filter((n) => n.category === "CHAT_MENTION");
-    }
-    if (tab === "sla") {
-      return bellServer.filter(
-        (n) => n.category === "SLA_WARNING" || n.category === "SLA_BREACH"
-      );
     }
     return bellServer;
   }, [bellServer, tab]);
@@ -277,17 +240,6 @@ export function NotificationPanel({
             </span>
           )}
         </button>
-        <button
-          type="button"
-          onClick={() => setTab("sla")}
-          className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
-            tab === "sla"
-              ? "bg-paper-white text-ink shadow-sm border border-line"
-              : "text-muted hover:text-ink"
-          }`}
-        >
-          SLA
-        </button>
       </div>
 
       {/* List */}
@@ -298,12 +250,10 @@ export function NotificationPanel({
             <p className="text-sm font-medium text-muted">
               {tab === "chat"
                 ? "Chưa có lượt nhắc nào từ Mattermost"
-                : tab === "sla"
-                ? "Chưa có cảnh báo SLA nào"
                 : "Không có thông báo mới"}
             </p>
             <p className="text-xs text-dim mt-1">
-              Lượt nhắc @tag từ Mattermost, cảnh báo SLA và thông báo hệ thống sẽ hiển thị tại đây.
+              Các lượt nhắc @tag từ Mattermost và thông báo hệ thống sẽ hiển thị tại đây.
             </p>
           </div>
         ) : (
@@ -356,15 +306,9 @@ export function NotificationPanel({
                         className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold"
                         style={cat.badgeStyle}
                       >
-                        {n.category === "CHAT_MENTION" ? (
+                        {n.category === "CHAT_MENTION" && (
                           <AtSign className="w-3 h-3" />
-                        ) : n.category === "AI_RESULT" ? (
-                          <Bot className="w-3 h-3" />
-                        ) : n.category === "SLA_BREACH" ? (
-                          <ShieldAlert className="w-3 h-3" />
-                        ) : n.category === "SLA_WARNING" ? (
-                          <AlertTriangle className="w-3 h-3" />
-                        ) : null}
+                        )}
                         {cat.label}
                       </span>
                       {channelName && (

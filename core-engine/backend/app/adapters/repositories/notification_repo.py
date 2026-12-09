@@ -18,6 +18,9 @@ from app.core.domain.permissions import has_admin_role, has_wildcard_permission
 from app.infrastructure.models import NotificationModel
 
 APPROVAL_CATEGORIES: frozenset[str] = frozenset({"AI_APPROVAL", "PLUGIN_APPROVAL"})
+BELL_EXCLUDED_CATEGORIES: frozenset[str] = frozenset(
+    {"AI_APPROVAL", "PLUGIN_APPROVAL", "AI_RESULT", "SLA_WARNING", "SLA_BREACH"}
+)
 
 
 def _is_payload_expired(

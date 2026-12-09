@@ -283,5 +283,22 @@ async def test_mark_all_read_supports_exclude_approvals_query():
                 "AI_APPROVAL",
                 "PLUGIN_APPROVAL",
             }
+
+            mock_repo.mark_all_read.reset_mock()
+            resp_bell = await client.post(
+                "/api/v1/notifications/read-all?bell_only=true"
+            )
+            assert resp_bell.status_code == 200
+            assert resp_bell.json() == {"marked_count": 3}
+
+            mock_repo.mark_all_read.assert_awaited_once()
+            bell_kwargs = mock_repo.mark_all_read.await_args.kwargs
+            assert set(bell_kwargs["exclude_categories"]) == {
+                "AI_APPROVAL",
+                "PLUGIN_APPROVAL",
+                "AI_RESULT",
+                "SLA_WARNING",
+                "SLA_BREACH",
+            }
     finally:
         app.dependency_overrides.clear()

@@ -32,7 +32,7 @@ describe("NotificationPanel", () => {
     });
   });
 
-  it("hides all approval notifications completely from the bell while preserving store pendingCount", () => {
+  it("hides approvals, AI_RESULT, and SLA alerts from the bell and removes the SLA tab", () => {
     const store = useNotificationStore.getState();
     store.setCurrentUser("user-dir", "director@ictu.edu.vn");
 
@@ -63,6 +63,37 @@ describe("NotificationPanel", () => {
       is_read: false,
     });
     store.upsertServerNotification({
+      id: "notif-ai-result",
+      tenant_id: "t-1",
+      category: "AI_RESULT",
+      severity: "info",
+      title: "Đã phê duyệt: training.wf_record_update",
+      message: "Hà Lưu đã phê duyệt và thực thi yêu cầu.",
+      action_type: "ai_command_result",
+      action_status: "APPROVED",
+      is_read: false,
+    });
+    store.upsertServerNotification({
+      id: "notif-sla-breach",
+      tenant_id: "t-1",
+      category: "SLA_BREACH",
+      severity: "error",
+      title: "Vi phạm SLA (IT Helpdesk)",
+      message: "Ticket P1 quá hạn 4h",
+      action_status: "NONE",
+      is_read: false,
+    });
+    store.upsertServerNotification({
+      id: "notif-sla-warn",
+      tenant_id: "t-1",
+      category: "SLA_WARNING",
+      severity: "warning",
+      title: "Sắp đến hạn SLA",
+      message: "Còn 1 giờ",
+      action_status: "NONE",
+      is_read: false,
+    });
+    store.upsertServerNotification({
       id: "notif-chat",
       tenant_id: "t-1",
       category: "CHAT_MENTION",
@@ -77,15 +108,30 @@ describe("NotificationPanel", () => {
       action_status: "NONE",
       is_read: false,
     });
+    store.upsertServerNotification({
+      id: "notif-sys",
+      tenant_id: "t-1",
+      category: "SYSTEM",
+      severity: "info",
+      title: "Bảo trì hệ thống",
+      message: "Cập nhật phiên bản mới hoàn tất",
+      action_status: "NONE",
+      is_read: false,
+    });
 
     expect(useNotificationStore.getState().pendingCount).toBe(2);
-    expect(useNotificationStore.getState().bellUnreadCount).toBe(1);
+    expect(useNotificationStore.getState().bellUnreadCount).toBe(2);
 
     render(<NotificationPanel onClose={vi.fn()} currentUserEmail="director@ictu.edu.vn" />);
 
     expect(screen.getByText("Minh Trần đã nhắc đến bạn trong #Chung")).toBeInTheDocument();
+    expect(screen.getByText("Bảo trì hệ thống")).toBeInTheDocument();
     expect(screen.queryByText("Phê duyệt AI: core.users.invite")).not.toBeInTheDocument();
     expect(screen.queryByText("Phê duyệt bản ghi nghỉ phép")).not.toBeInTheDocument();
+    expect(screen.queryByText("Đã phê duyệt: training.wf_record_update")).not.toBeInTheDocument();
+    expect(screen.queryByText("Vi phạm SLA (IT Helpdesk)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sắp đến hạn SLA")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "SLA" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /phê duyệt/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /từ chối/i })).not.toBeInTheDocument();
   });
@@ -111,12 +157,12 @@ describe("NotificationPanel", () => {
       is_read: false,
     });
     useNotificationStore.getState().upsertServerNotification({
-      id: "notif-sla",
+      id: "notif-sys-2",
       tenant_id: "t-1",
-      category: "SLA_BREACH",
-      severity: "error",
-      title: "Vi phạm SLA (IT Helpdesk)",
-      message: "Ticket P1 quá hạn 4h",
+      category: "SYSTEM",
+      severity: "info",
+      title: "Cập nhật hệ thống",
+      message: "Hoàn tất đồng bộ dữ liệu",
       action_status: "NONE",
       is_read: false,
     });
@@ -125,7 +171,7 @@ describe("NotificationPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Mattermost/i }));
     expect(screen.getByText("Alice đã nhắc mọi người trong #Thông báo")).toBeInTheDocument();
-    expect(screen.queryByText("Vi phạm SLA (IT Helpdesk)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Cập nhật hệ thống")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Mở Mattermost/i }));
 
@@ -137,35 +183,6 @@ describe("NotificationPanel", () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith("/chat?path=/tenant-acme/pl/post99");
-  });
-
-  it("filters SLA alerts when SLA tab is clicked", () => {
-    useNotificationStore.getState().upsertServerNotification({
-      id: "notif-chat",
-      tenant_id: "t-1",
-      category: "CHAT_MENTION",
-      severity: "info",
-      title: "Ping trong #Chung",
-      message: "@all check",
-      action_status: "NONE",
-      is_read: false,
-    });
-    useNotificationStore.getState().upsertServerNotification({
-      id: "notif-sla",
-      tenant_id: "t-1",
-      category: "SLA_BREACH",
-      severity: "error",
-      title: "Vi phạm SLA (IT Helpdesk)",
-      message: "Ticket P1 quá hạn 4h",
-      action_status: "NONE",
-      is_read: false,
-    });
-
-    render(<NotificationPanel onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "SLA" }));
-
-    expect(screen.getByText("Vi phạm SLA (IT Helpdesk)")).toBeInTheDocument();
-    expect(screen.queryByText("Ping trong #Chung")).not.toBeInTheDocument();
   });
 
   it("does not double-count SSE CHAT_MENTION toasts and marks only bell notifications read", async () => {
@@ -194,6 +211,19 @@ describe("NotificationPanel", () => {
       },
       { notifyToast: false }
     );
+    store.upsertServerNotification(
+      {
+        id: "notif-sla",
+        tenant_id: "t-1",
+        category: "SLA_BREACH",
+        severity: "error",
+        title: "SLA Alert",
+        message: "Quá hạn SLA",
+        action_status: "NONE",
+        is_read: false,
+      },
+      { notifyToast: false }
+    );
 
     store.upsertServerNotification(
       {
@@ -214,14 +244,14 @@ describe("NotificationPanel", () => {
     expect(useNotificationStore.getState().toasts).toHaveLength(1);
     expect(useNotificationStore.getState().notifications).toHaveLength(0);
     expect(useNotificationStore.getState().bellUnreadCount).toBe(1);
-    expect(useNotificationStore.getState().unreadCount).toBe(2);
+    expect(useNotificationStore.getState().unreadCount).toBe(3);
 
     render(<NotificationPanel onClose={vi.fn()} currentUserEmail="ha@ictu.edu.vn" />);
     fireEvent.click(screen.getByRole("button", { name: "Đánh dấu tất cả đã đọc" }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/proxy/v1/notifications/read-all?exclude_approvals=true",
+        "/api/proxy/v1/notifications/read-all?bell_only=true",
         expect.objectContaining({ method: "POST" })
       );
     });
@@ -229,8 +259,8 @@ describe("NotificationPanel", () => {
     const after = useNotificationStore.getState();
     expect(after.bellUnreadCount).toBe(0);
     expect(after.pendingCount).toBe(1);
-    const approvalItem = after.serverNotifications.find((n) => n.id === "notif-approval");
-    expect(approvalItem?.is_read).toBe(false);
+    expect(after.serverNotifications.find((n) => n.id === "notif-approval")?.is_read).toBe(false);
+    expect(after.serverNotifications.find((n) => n.id === "notif-sla")?.is_read).toBe(false);
   });
 
   it("sets pendingCount=0 and unreadCount=0 when items are only expired or self-issued", () => {
