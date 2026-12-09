@@ -143,96 +143,84 @@ def _normalize_sources(
     return sources
 
 
-def build_default_metabase_dashboard(
+def _build_cards_for_source(
+    source: dict[str, Any],
     *,
-    plugin_code: str,
-    display_name: str,
-    tenant_schema: str = "{{TENANT_SCHEMA}}",
-    tabs: list[dict[str, Any]] | None = None,
-    tables_columns: dict[str, list[str]] | None = None,
-) -> dict[str, Any]:
-    """Sinh cấu trúc Metabase Dashboard JSON chuẩn cho mọi phân hệ (Built-in & Studio).
+    tenant_schema: str,
+    include_group_or_sum: bool = True,
+) -> list[dict[str, Any]]:
+    """Sinh bộ card BI (KPI, phân bổ trạng thái, xu hướng thời gian, danh mục) cho 1 bảng."""
+    tbl = source["table"]
+    label = source["label"]
+    col_set = set(source["columns"])
+    has_tenant_col = "tenant_id" in col_set
+    has_deleted_col = "deleted_at" in col_set
 
-    - Tuân thủ NĐ 13/2023: loại trừ bảng SECRET và toàn bộ cột thuộc PROHIBITED_NGSI_COLUMNS.
-    - Tôn trọng xóa mềm: thêm `deleted_at IS NULL` khi bảng có cột `deleted_at`.
-    - Khóa tham số `tenant_id` (`tenant_id::text = {{tenant_id}}`) khi bảng có cột `tenant_id`.
-    """
-    title_base = str(display_name or plugin_code).strip() or plugin_code
-    sources = _normalize_sources(tabs, tables_columns)
-    cards: list[dict[str, Any]] = []
+    where_parts: list[str] = []
+    if has_tenant_col:
+        where_parts.append("tenant_id::text = {{tenant_id}}")
+    if has_deleted_col:
+        where_parts.append("deleted_at IS NULL")
+    where_sql = f" WHERE {' AND '.join(where_parts)}" if where_parts else ""
 
-    if sources:
-        primary = sources[0]
-        tbl = primary["table"]
-        label = primary["label"]
-        cols: list[str] = primary["columns"]
-        col_set = set(cols)
+    source_cards: list[dict[str, Any]] = [
+        _native_card(
+            name=f"Tổng số {label}",
+            display="scalar",
+            query=f"SELECT COUNT(*) AS total_count FROM {tenant_schema}.{tbl}{where_sql};",
+            has_tenant_tag=has_tenant_col,
+        )
+    ]
 
-        has_tenant_col = "tenant_id" in col_set
-        has_deleted_col = "deleted_at" in col_set
-
-        where_parts: list[str] = []
-        if has_tenant_col:
-            where_parts.append("tenant_id::text = {{tenant_id}}")
-        if has_deleted_col:
-            where_parts.append("deleted_at IS NULL")
-        where_sql = f" WHERE {' AND '.join(where_parts)}" if where_parts else ""
-
-        # 1. KPI Scalar: Tổng số bản ghi
-        cards.append(
+    if "status" in col_set:
+        source_cards.append(
             _native_card(
-                name=f"Tổng số {label}",
-                display="scalar",
-                query=f"SELECT COUNT(*) AS total_count FROM {tenant_schema}.{tbl}{where_sql};",
+                name=f"{label} theo trạng thái",
+                display="pie",
+                query=(
+                    f"SELECT COALESCE(status::text, 'N/A') AS status, COUNT(*) AS count "
+                    f"FROM {tenant_schema}.{tbl}{where_sql} "
+                    f"GROUP BY COALESCE(status::text, 'N/A') ORDER BY count DESC;"
+                ),
                 has_tenant_tag=has_tenant_col,
             )
         )
 
-        # 2. Pie / Bar: Phân bổ theo trạng thái
-        if "status" in col_set:
-            cards.append(
-                _native_card(
-                    name=f"{label} theo trạng thái",
-                    display="pie",
-                    query=(
-                        f"SELECT COALESCE(status::text, 'N/A') AS status, COUNT(*) AS count "
-                        f"FROM {tenant_schema}.{tbl}{where_sql} "
-                        f"GROUP BY COALESCE(status::text, 'N/A') ORDER BY count DESC;"
-                    ),
-                    has_tenant_tag=has_tenant_col,
-                )
+    time_col = next(
+        (
+            c
+            for c in (
+                "created_at",
+                "start_date",
+                "effective_date",
+                "request_date",
+                "log_time",
             )
-
-        # 3. Line: Xu hướng theo thời gian tạo (created_at / date col)
-        time_col = next(
-            (
-                c
-                for c in ("created_at", "start_date", "effective_date", "log_time")
-                if c in col_set
-            ),
-            None,
+            if c in col_set
+        ),
+        None,
+    )
+    if time_col:
+        time_where_parts = list(where_parts) + [f"{time_col} IS NOT NULL"]
+        time_where = f" WHERE {' AND '.join(time_where_parts)}"
+        source_cards.append(
+            _native_card(
+                name=f"Xu hướng {label} theo thời gian",
+                display="line",
+                query=(
+                    f"SELECT date_trunc('day', {time_col}) AS period, COUNT(*) AS total "
+                    f"FROM {tenant_schema}.{tbl}{time_where} "
+                    f"GROUP BY period ORDER BY period;"
+                ),
+                has_tenant_tag=has_tenant_col,
+                visualization_settings={
+                    "graph.x_axis.title_text": "Thời gian",
+                    "graph.y_axis.title_text": "Số lượng",
+                },
+            )
         )
-        if time_col:
-            time_where_parts = list(where_parts) + [f"{time_col} IS NOT NULL"]
-            time_where = f" WHERE {' AND '.join(time_where_parts)}"
-            cards.append(
-                _native_card(
-                    name=f"Xu hướng {label} theo thời gian",
-                    display="line",
-                    query=(
-                        f"SELECT date_trunc('day', {time_col}) AS period, COUNT(*) AS total "
-                        f"FROM {tenant_schema}.{tbl}{time_where} "
-                        f"GROUP BY period ORDER BY period;"
-                    ),
-                    has_tenant_tag=has_tenant_col,
-                    visualization_settings={
-                        "graph.x_axis.title_text": "Thời gian",
-                        "graph.y_axis.title_text": "Số lượng",
-                    },
-                )
-            )
 
-        # 4. Bar: Nhóm theo danh mục an toàn hoặc giá trị số an toàn (nếu có)
+    if include_group_or_sum:
         group_col = next(
             (
                 c
@@ -251,7 +239,7 @@ def build_default_metabase_dashboard(
                 if sum_col
                 else "COUNT(*) AS count"
             )
-            cards.append(
+            source_cards.append(
                 _native_card(
                     name=f"{label} theo {group_col.replace('_', ' ')}",
                     display="bar",
@@ -265,7 +253,7 @@ def build_default_metabase_dashboard(
                 )
             )
         elif sum_col:
-            cards.append(
+            source_cards.append(
                 _native_card(
                     name=f"Tổng {sum_col.replace('_', ' ')} — {label}",
                     display="scalar",
@@ -276,30 +264,44 @@ def build_default_metabase_dashboard(
                     has_tenant_tag=has_tenant_col,
                 )
             )
-        elif len(sources) > 1:
-            sec = sources[1]
-            sec_tbl = sec["table"]
-            sec_cols = set(sec["columns"])
-            sec_where_parts: list[str] = []
-            sec_has_tenant = "tenant_id" in sec_cols
-            if sec_has_tenant:
-                sec_where_parts.append("tenant_id::text = {{tenant_id}}")
-            if "deleted_at" in sec_cols:
-                sec_where_parts.append("deleted_at IS NULL")
-            sec_where = (
-                f" WHERE {' AND '.join(sec_where_parts)}" if sec_where_parts else ""
+
+    return source_cards
+
+
+def build_default_metabase_dashboard(
+    *,
+    plugin_code: str,
+    display_name: str,
+    tenant_schema: str = "{{TENANT_SCHEMA}}",
+    tabs: list[dict[str, Any]] | None = None,
+    tables_columns: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    """Sinh cấu trúc Metabase Dashboard JSON chuẩn cho mọi phân hệ (Built-in & Studio).
+
+    - Tuân thủ NĐ 13/2023: loại trừ bảng SECRET và toàn bộ cột thuộc PROHIBITED_NGSI_COLUMNS.
+    - Tôn trọng xóa mềm: thêm `deleted_at IS NULL` khi bảng có cột `deleted_at`.
+    - Khóa tham số `tenant_id` (`tenant_id::text = {{tenant_id}}`) khi bảng có cột `tenant_id`.
+    - Sinh biểu đồ cho cả bảng chính (tabs[0]) lẫn bảng giao dịch thứ 2 (tabs[1], nếu có).
+    """
+    title_base = str(display_name or plugin_code).strip() or plugin_code
+    sources = _normalize_sources(tabs, tables_columns)
+    cards: list[dict[str, Any]] = []
+
+    if sources:
+        cards.extend(
+            _build_cards_for_source(
+                sources[0],
+                tenant_schema=tenant_schema,
+                include_group_or_sum=True,
             )
-            cards.append(
-                _native_card(
-                    name=f"Tổng số {sec['label']}",
-                    display="scalar",
-                    query=(
-                        f"SELECT COUNT(*) AS total_count "
-                        f"FROM {tenant_schema}.{sec_tbl}{sec_where};"
-                    ),
-                    has_tenant_tag=sec_has_tenant,
-                )
+        )
+        if len(sources) > 1:
+            sec_cards = _build_cards_for_source(
+                sources[1],
+                tenant_schema=tenant_schema,
+                include_group_or_sum=("status" not in set(sources[1]["columns"])),
             )
+            cards.extend(sec_cards)
 
     return {
         "name": f"{title_base} — Tổng quan BI",

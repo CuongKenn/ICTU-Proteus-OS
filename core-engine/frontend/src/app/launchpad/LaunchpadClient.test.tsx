@@ -309,4 +309,100 @@ describe("LaunchpadClient", () => {
       expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase?dashboard_id=21");
     });
   });
+
+  it("portals overlay to document.body above topbar and exposes close/open-tab controls", async () => {
+    vi.mocked(usePluginsModule.usePlugins).mockReturnValue({
+      plugins: [],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      install: vi.fn(),
+      uninstall: vi.fn(),
+      disable: vi.fn(),
+      enable: vi.fn(),
+      upgrade: vi.fn(),
+      configureCredentials: vi.fn(),
+    });
+
+    vi.mocked(global.fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/embed/metabase/dashboards") {
+        return {
+          ok: true,
+          json: async () => ({
+            metabase_url: "https://analytics.nttspace.online",
+            dashboards: [
+              {
+                dashboard_id: 30,
+                plugin_code: "hr-module",
+                plugin_name: "HR Core",
+                title: "HR Core — Tổng quan BI",
+              },
+            ],
+          }),
+        } as any;
+      }
+      if (url === "/api/embed/metabase?dashboard_id=30") {
+        return {
+          ok: true,
+          json: async () => ({ url: "https://analytics.nttspace.online/embed/dashboard/tok" }),
+        } as any;
+      }
+      return { ok: true, json: async () => ({ summary: {}, plugins: [], alerts: [] }) } as any;
+    });
+
+    const { container } = render(<LaunchpadClient />);
+    fireEvent.click(screen.getByText("Metabase"));
+
+    const select = await screen.findByLabelText("Chọn dashboard Metabase");
+    expect(container.contains(select)).toBe(false);
+    expect(document.body.contains(select)).toBe(true);
+    expect(screen.getByText("Đồng bộ BI")).toBeInTheDocument();
+    expect(screen.getByText("Mở tab mới")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Đóng (Esc)"));
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Chọn dashboard Metabase")).not.toBeInTheDocument();
+    });
+  });
+
+  it("displays backend sync error reason when sync yields no dashboards", async () => {
+    vi.mocked(usePluginsModule.usePlugins).mockReturnValue({
+      plugins: [],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      install: vi.fn(),
+      uninstall: vi.fn(),
+      disable: vi.fn(),
+      enable: vi.fn(),
+      upgrade: vi.fn(),
+      configureCredentials: vi.fn(),
+    });
+
+    vi.mocked(global.fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/embed/metabase/dashboards") {
+        return { ok: true, json: async () => ({ dashboards: [] }) } as any;
+      }
+      if (url === "/api/embed/metabase/sync") {
+        return {
+          ok: true,
+          json: async () => ({
+            dashboards: [],
+            skipped: [{ plugin_code: "hr-module", reason: "metabase_unavailable" }],
+            errors: [],
+          }),
+        } as any;
+      }
+      return { ok: true, json: async () => ({ summary: {}, plugins: [], alerts: [] }) } as any;
+    });
+
+    render(<LaunchpadClient />);
+    fireEvent.click(screen.getByText("Metabase"));
+
+    expect(
+      await screen.findByText(/Backend chưa xác thực được tới Metabase Admin API/i)
+    ).toBeInTheDocument();
+  });
 });

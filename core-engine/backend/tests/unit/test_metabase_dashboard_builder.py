@@ -150,3 +150,50 @@ def test_hr_overview_dashboard_and_manifest_valid_without_prohibited_columns():
     ).lower()
     for prohibited in PROHIBITED_NGSI_COLUMNS:
         assert prohibited not in sql_dump
+
+
+def test_build_default_metabase_dashboard_includes_secondary_table_charts():
+    dash = build_default_metabase_dashboard(
+        plugin_code="cong-tac-phi-tam-ung",
+        display_name="Công tác phí & Tạm ứng",
+        tenant_schema="tenant_demo",
+        tabs=[
+            {
+                "id": "main_catalog",
+                "label": "Danh mục chính",
+                "table": "ct_main_catalog",
+                "columns": [
+                    {"key": "name", "type": "text"},
+                    {"key": "status", "type": "status"},
+                    {"key": "tenant_id", "type": "text"},
+                ],
+            },
+            {
+                "id": "requests",
+                "label": "Yêu cầu & Phê duyệt",
+                "table": "ct_requests",
+                "soft_delete": True,
+                "columns": [
+                    {"key": "title", "type": "text"},
+                    {"key": "status", "type": "status"},
+                    {"key": "amount", "type": "number"},
+                    {"key": "salary", "type": "number"},
+                    {"key": "tenant_id", "type": "text"},
+                ],
+            },
+        ],
+    )
+
+    names = [c["name"] for c in dash["cards"]]
+    assert "Tổng số Danh mục chính" in names
+    assert "Tổng số Yêu cầu & Phê duyệt" in names
+    assert "Yêu cầu & Phê duyệt theo trạng thái" in names
+    assert "Xu hướng Yêu cầu & Phê duyệt theo thời gian" in names
+
+    sec_sql = "\n".join(
+        c["dataset_query"]["native"]["query"]
+        for c in dash["cards"]
+        if "ct_requests" in c["dataset_query"]["native"]["query"]
+    )
+    assert "deleted_at IS NULL" in sec_sql
+    assert "salary" not in sec_sql
