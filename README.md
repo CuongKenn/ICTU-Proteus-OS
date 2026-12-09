@@ -8,7 +8,7 @@
 
   <h1>Proteus OS (ICTU.Proteus)</h1>
 
-  <p><strong>Hệ điều hành Quản trị Đa năng Mã nguồn mở (Universal Work OS / DX-OS) — Tích hợp AI Nội bộ, Bản sao số Thời gian thực &amp; Rào chắn Poka-Yoke</strong></p>
+  <p><strong>Hệ điều hành Quản trị Đa năng Mã nguồn mở (Universal Work OS / DX-OS) — Tích hợp Điều phối AI (OpenAI API), Bản sao số Thời gian thực &amp; Rào chắn Poka-Yoke</strong></p>
   <p><em>Sản phẩm dự thi <strong>Olympic Tin học Sinh viên Việt Nam – Khối Phần mềm Nguồn mở 2026 (OLP PMNM / VFOSSA)</strong></em><br>
   <em>Đội tuyển <strong>ICTU.Proteus</strong> · Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU) – Đại học Thái Nguyên</em></p>
 
@@ -24,7 +24,7 @@
   [![FIWARE NGSI-LD](https://img.shields.io/badge/Digital_Twin-FIWARE_NGSI--LD-2563EB.svg?style=flat-square)](./docs/ngsi-ld-model.md)
   [![Hasura GraphQL](https://img.shields.io/badge/GraphQL-Hasura_v2.44-1EB4D4.svg?style=flat-square&logo=hasura&logoColor=white)](https://hasura.io/)
   [![Keycloak 26](https://img.shields.io/badge/Auth-Keycloak_26_OIDC-008AD7.svg?style=flat-square&logo=keycloak&logoColor=white)](https://www.keycloak.org/)
-  [![Ollama 0.9](https://img.shields.io/badge/Local_AI-Ollama_0.9-0f172a.svg?style=flat-square&logo=ollama&logoColor=white)](https://ollama.com/)
+  [![OpenAI API](https://img.shields.io/badge/AI_LLM-OpenAI_API-10a37f.svg?style=flat-square&logo=openai&logoColor=white)](https://platform.openai.com/)
   [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED.svg?style=flat-square&logo=docker&logoColor=white)](./deploy)
 
   <br>
@@ -69,13 +69,13 @@
 Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường học và bệnh viện hiện nay, công tác vận hành thường bị phân mảnh qua **6–10 phần mềm rời rạc** (nhân sự, bán hàng/CRM, tài sản, tài chính, nhóm chat rời, bảng Excel thủ công). Hệ quả là **ốc đảo dữ liệu (Data Silos)**, nhân sự phải nhập liệu lặp lại nhiều lần, quy trình thiếu kiểm soát dễ sai sót và việc đưa dữ liệu nội bộ lên các công cụ AI đám mây công cộng tiềm ẩn rủi ro lộ lọt bí mật tổ chức.
 
 ### Giải pháp Proteus OS (ICTU.Proteus)
-**Proteus OS** là **Hệ điều hành Quản trị Đa năng (Universal Work Operating System / DX-OS)** mã nguồn mở theo mô hình **4 trụ cột H-P-D-I** *(Con người — Quy trình — Dữ liệu — Hạ tầng)*, đóng vai trò lớp **Micro-Kernel** hợp nhất danh tính, quy trình, AI nội bộ và dữ liệu thời gian thực trên một nền tảng tự chủ hoàn toàn:
+**Proteus OS** là **Hệ điều hành Quản trị Đa năng (Universal Work Operating System / DX-OS)** mã nguồn mở theo mô hình **4 trụ cột H-P-D-I** *(Con người — Quy trình — Dữ liệu — Hạ tầng)*, đóng vai trò lớp **Micro-Kernel** hợp nhất danh tính, quy trình, điều phối AI và dữ liệu thời gian thực trên một nền tảng thống nhất:
 
 | Tầng giá trị | Giải pháp kỹ thuật trong Proteus OS | Hiệu quả mang lại |
 |:---|:---|:---|
 | **1. Không gian Làm việc & SSO** | **Next.js 14 Launchpad** (BFF) + **Keycloak 26 OIDC** + **Admin 2FA TOTP** + **Traefik v3.7**. Tích hợp **Mattermost**, **Outline Wiki**, **Metabase**. | Một tài khoản đăng nhập toàn hệ sinh thái; **cắt quyền 1 chạm (Offboarding)** khóa đồng bộ Keycloak, Mattermost, Outline và Postgres. |
 | **2. Vi nhân & Plugin Poka-Yoke** | **FastAPI Core Engine** (Hexagonal Ports & Adapters) + **10 Plugin chính thức** nạp động qua **MFE Gateway** + **n8n Workflows**. | Cài / nâng cấp / gỡ cài đặt qua **Saga 6 bước** có Rollback, không sửa mã lõi; **9/9 plugin tác nghiệp** phủ **Poka-Yoke (`process` + `sla`)** & **Z3 SMT Solver** chặn sai quy trình trước khi lưu. |
-| **3. AI Nội bộ & Kiểm soát HITL** | **Ollama 0.9 / vLLM** (on-premise) + **Qdrant RAG Grounding** (bắt buộc trích dẫn nguồn Outline Wiki) + **Human-in-the-Loop** duyệt qua Chat/Notification. | Không rò rỉ dữ liệu ra đám mây; AI không thể tự ý thực thi thao tác ghi/nhạy cảm (`write`/`critical`) nếu chưa có người có thẩm quyền phê duyệt. |
+| **3. Điều phối AI & Kiểm soát HITL** | **OpenAI API** (`gpt-5.1` qua `AbstractLLMPort`) + **Qdrant RAG Grounding** (bắt buộc trích dẫn nguồn Outline Wiki) + **Human-in-the-Loop** duyệt 1 lần qua Chat/Notification. | Trả lời có trích dẫn nguồn, kiểm chứng Z3 SMT & chốt chặn trường bắt buộc trước khi gửi duyệt; AI không thể tự ý thực thi thao tác ghi/nhạy cảm (`write`/`critical`) nếu chưa có người có thẩm quyền phê duyệt. |
 | **4. Bản sao số & Chủ quyền Dữ liệu** | **FIWARE Orion-LD** (ETSI NGSI-LD) + **PostgreSQL 16 PostGIS FORCE RLS** + **Transactional Outbox** + **Hasura GraphQL WebSocket** + **NĐ 13/2023**. | Bản sao số **100% dữ liệu thật** theo tenant; tuân thủ **Nghị định 13/2023/NĐ-CP** (Consent, DSAR, 4 mức mật) và kết xuất dữ liệu chủ quyền **JSON/CSV + SHA-256**. |
 
 ### Điểm nhấn Kỹ thuật Mới nhất (`v1.3.2`)
@@ -123,7 +123,7 @@ Toàn bộ hệ thống **Proteus OS** được module hóa thành **5 phân vù
    * `Hasura GraphQL Engine v2.44` cung cấp Live Queries qua WebSocket (<2s) với phân quyền dòng/cột theo JWT claim.
    * `FIWARE Orion-LD` + `Context Sync Worker` đồng bộ trạng thái thực thể sang Digital Twin với cơ chế **Anti-Sync Loop** (chống bão lặp webhook) và **Dead Letter Queue (DLQ)** (`POST /api/v1/context/outbox/replay-dlq`).
    * `n8n Workflow Engine` điều phối quy trình tự động hóa theo sự kiện từ **Redis Streams** và luồng phê duyệt đa tầng về Mattermost.
-4. **Lưu trữ Dữ liệu & Suy luận AI Nội bộ (Persistence & Local AI):** `PostgreSQL 16 + PostGIS` kích hoạt **`FORCE ROW LEVEL SECURITY`** cho toàn bộ bảng Core & Plugin; `Redis 7` làm Cache & Event Bus (`maxlen=10000`); `Qdrant Vector DB` phục vụ truy xuất ngữ nghĩa RAG; `Ollama 0.9` / `vLLM` suy luận mô hình **Qwen3 / Llama** hoàn toàn tại chỗ.
+4. **Lưu trữ Dữ liệu & Suy luận AI (Persistence & LLM):** `PostgreSQL 16 + PostGIS` kích hoạt **`FORCE ROW LEVEL SECURITY`** cho toàn bộ bảng Core & Plugin; `Redis 7` làm Cache & Event Bus (`maxlen=10000`); `Qdrant Vector DB` phục vụ truy xuất ngữ nghĩa RAG; **OpenAI API** (`gpt-5.1`) phục vụ suy luận ngữ nghĩa, sinh DX-DSL và AI Plugin Studio *(tương thích chuyển sang Local LLM Ollama/vLLM qua `deploy/.env` khi cần tự host)*.
 5. **Giám sát & Hạ tầng (Observability Stack):** Backend cung cấp endpoint `/metrics` và health probes (theo dõi Outbox lag, DLQ, containers), kết hợp `Grafana` hiển thị dashboard cảnh báo cùng `Grafana Loki` + `Promtail` tập trung log hệ thống.
 
 ---
@@ -173,7 +173,7 @@ Dự án thực hiện **chính sách Zero-Bundling** (không nhúng mã nguồn
 | **Vector Database** | `qdrant/qdrant:v1.8.4` | `Apache-2.0` | OSI-Approved — Tìm kiếm ngữ nghĩa & kho vector RAG |
 | **Identity & SSO** | `quay.io/keycloak/keycloak:26.0.7` | `Apache-2.0` | OSI-Approved — OIDC/OAuth2, Realm đa tenant, Admin 2FA TOTP |
 | **Edge Proxy & TLS** | `traefik:v3.7` | `MIT` | OSI-Approved — Reverse proxy, HTTPS Let's Encrypt, Path routing |
-| **Local LLM** | `ollama/ollama:0.9.0` (hoặc `vllm/vllm-openai:v0.5.4`) | `MIT` / `Apache-2.0` | OSI-Approved — Chạy mô hình `qwen3` cục bộ tại máy chủ |
+| **LLM Provider** | **OpenAI API** (`https://api.openai.com/v1`, `gpt-5.1`) | External REST API | Gọi qua HTTPS/REST (*Separate Service*, không ảnh hưởng AGPLv3); vẫn tương thích tự host `ollama`/`vllm` qua `deploy/.env` |
 | **Digital Twin (Lớp 3)** | `fiware/orion-ld:1.6.0`, `hasura/graphql-engine:v2.44.0`, `mongo:5.0` | `AGPL-3.0` / `Apache-2.0` / `SSPL` | Broker chuẩn ETSI NGSI-LD & Realtime GraphQL Subscriptions |
 | **ChatOps & BI** | `mattermost/mattermost-team-edition:10.0.2`, `metabase/metabase:v0.49.9` | `MIT`+`AGPLv3` / `AGPL-3.0` | OSI-Approved — Giao tiếp đội nhóm, ChatOps HITL & Dashboard |
 | **Observability** | `grafana/grafana:10.4.3`, `grafana/loki:3.0.0`, `grafana/promtail:3.5` | `AGPL-3.0` | OSI-Approved — Theo dõi metrics, cảnh báo & tập trung log |
@@ -227,7 +227,7 @@ ICTU-Proteus-OS/
 * **Phần cứng khuyến nghị:**
   * Chế độ tinh gọn **DX-Lite**: `2 vCPU`, `4 GB RAM`.
   * Chế độ tiêu chuẩn: `4 vCPU`, `8 GB RAM`.
-  * Bật đầy đủ **Layer 3 (Digital Twin)** + **Ollama Local AI**: `8 vCPU`, `16 GB RAM` (khuyên dùng có GPU `>= 6 GB VRAM` cho `qwen3:4b`/`qwen3:8b`).
+  * Bật đầy đủ **Layer 3 (Digital Twin)**: `8 vCPU`, `16 GB RAM` *(không yêu cầu GPU khi dùng OpenAI API; vẫn tương thích tự host Ollama/vLLM cục bộ nếu có GPU)*.
 
 ### Các bước cài đặt & biên dịch từ mã nguồn
 
@@ -241,7 +241,7 @@ ICTU-Proteus-OS/
    ```bash
    cp deploy/.env.example deploy/.env
    ```
-   *(Tùy chỉnh `DOMAIN`, mật khẩu trong `deploy/.env` hoặc `LLM_MODEL_NAME=qwen3:4b` / `qwen3:8b` theo cấu hình phần cứng).*
+   *(Tùy chỉnh `DOMAIN`, mật khẩu và cấu hình OpenAI API trong `deploy/.env`: `LLM_PROVIDER=openai`, `LLM_MODEL_NAME=gpt-5.1`, `OPENAI_API_KEY=...`; vẫn tương thích `LLM_PROVIDER=local_llm` cho Ollama/vLLM nếu cần tự host).*
 
 3. **Biên dịch & khởi chạy theo nhu cầu:**
    * **Cách nhanh nhất (tự động bootstrap toàn bộ stack + Keycloak + Database):**
@@ -256,14 +256,14 @@ ICTU-Proteus-OS/
      # 1. Hệ thống lõi + Apps (Traefik, Keycloak, Postgres, Redis, n8n, Mattermost, Metabase, Outline, Monitoring)
      docker compose up -d --build
 
-     # 2. Bật thêm Local AI (Ollama 0.9) và/hoặc Bản sao số Thời gian thực (Orion-LD + Hasura + Sync Worker)
-     docker compose --profile ollama --profile layer3 up -d --build
+     # 2. Bật thêm Bản sao số Thời gian thực (Orion-LD + Hasura + Sync Worker)
+     docker compose --profile layer3 up -d --build
 
      # 3. Chế độ tinh gọn DX-Lite cho máy cấu hình vừa (SME)
      docker compose -f docker-compose.dx-lite.yml up -d --build
 
      # 4. Triển khai Production có HTTPS/TLS tự động (Let's Encrypt)
-     docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile ollama --profile layer3 up -d --build
+     docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile layer3 up -d --build
      ```
 
 4. **Nạp dữ liệu thực thể thật cho Digital Twin (tùy chọn):**
