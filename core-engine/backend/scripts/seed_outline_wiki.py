@@ -602,12 +602,14 @@ async def _async_main(args: argparse.Namespace) -> int:
     outline = OutlineAdapter()
     if args.outline_url:
         outline.base_url = str(args.outline_url).strip().rstrip("/")
+        if outline.base_url.startswith("https://"):
+            outline.headers.pop("X-Forwarded-Proto", None)
+        elif outline.base_url.startswith(
+            "http://"
+        ) and outline.public_base_url.startswith("https://"):
+            outline.headers["X-Forwarded-Proto"] = "https"
     outline.api_key = api_key
-    outline.headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
+    outline.headers["Authorization"] = f"Bearer {api_key}"
 
     try:
         for tid, tname in tenants:
