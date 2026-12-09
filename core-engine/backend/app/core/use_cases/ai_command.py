@@ -1461,6 +1461,61 @@ class AICommandUseCase:
                 )
                 return AICommandStatus.FAILED, f"Lỗi khi thực thi: {e}", None
 
+        # 2c. Pre-HITL Required Fields Gate (áp dụng chung cho mọi plugin thêm mới, hỗ trợ "bổ sung sau")
+        deferred_fields: list[tuple[str, str]] = []
+        if effective_effect in ("write", "critical"):
+            from app.core.use_cases.create_field_validator import (
+                validate_create_required_fields,
+            )
+
+            db_sess = self.session or getattr(self.ai_command_repo, "_session", None)
+            field_check = await validate_create_required_fields(
+                action=body.action,
+                params=body.parameters,
+                manifest_parser=self.manifest_parser,
+                session=db_sess if isinstance(db_sess, AsyncSession) else None,
+                tenant_id=ctx.tenant_id,
+            )
+            if not field_check.valid:
+                err_msg = (
+                    field_check.message
+                    or "Thiếu thông tin bắt buộc trước khi gửi duyệt."
+                )
+                exec_res = {
+                    "error": err_msg,
+                    "action": body.action,
+                    "missing_fields": [k for k, _ in field_check.missing_fields],
+                }
+                await self.ai_command_repo.create_command(
+                    self._build_command_row(
+                        body,
+                        ctx,
+                        AICommandStatus.FAILED.value,
+                        now=now,
+                        execution_result=exec_res,
+                    )
+                )
+                await self.ai_command_repo.commit()
+                await self._audit(
+                    ctx.tenant_id,
+                    "HUMAN",
+                    "ai.command.rejected",
+                    body.command_id,
+                    payload={
+                        "action": body.action,
+                        "reason": "missing_required_fields",
+                        "missing_fields": [k for k, _ in field_check.missing_fields],
+                    },
+                    status="failed",
+                )
+                return AICommandStatus.FAILED, err_msg, exec_res
+
+            deferred_fields = list(field_check.deferred_fields)
+            if deferred_fields:
+                updated_params = dict(body.parameters or {})
+                updated_params["_deferred_fields"] = [k for k, _ in deferred_fields]
+                body.parameters = updated_params
+
         # Write or Critical → Cần phê duyệt (Human-in-the-loop)
         deadline_minutes = 30 if body.effect == "write" else 15
         approval_deadline = now + timedelta(minutes=deadline_minutes)
@@ -1483,6 +1538,10 @@ class AICommandUseCase:
 
         dry_run_res["action"] = body.action
         dry_run_res["effect"] = body.effect
+        if deferred_fields:
+            dry_run_res["deferred_fields"] = [
+                {"key": k, "label": lbl} for k, lbl in deferred_fields
+            ]
         if isinstance(z3_proof, dict):
             dry_run_res["z3_verification"] = z3_proof
 
@@ -1532,6 +1591,9 @@ class AICommandUseCase:
                     or raw_preview
                     or f"Yêu cầu phê duyệt lệnh {body.action}"
                 )
+                if deferred_fields:
+                    deferred_labels = ", ".join(lbl for _, lbl in deferred_fields)
+                    summary_text = f"{summary_text} (⚠️ Bổ sung sau: {deferred_labels})"
                 issuer_name = (
                     getattr(ctx, "full_name", None)
                     or getattr(ctx, "email", None)
@@ -1894,6 +1956,11 @@ class AICommandUseCase:
             if key_str in {"raw_input", "password", "token", "secret", "api_key"}:
                 continue
             if v is None or v == "":
+                continue
+            if key_str == "_deferred_fields" and isinstance(v, list):
+                cleaned = [str(x)[:100] for x in v[:12] if x]
+                if cleaned:
+                    out[key_str] = cleaned
                 continue
             if isinstance(v, (str, int, float, bool)):
                 out[key_str] = v[:300] if isinstance(v, str) else v
@@ -2530,6 +2597,7 @@ class AICommandUseCase:
                 tenant_id,
                 approver,
                 params,
+                hitl_approved=True,
             )
         except Exception as hr_err:
             logger.error(
@@ -2599,6 +2667,7 @@ class AICommandUseCase:
                 cmd.get("action", ""),
                 tenant_id,
                 params,
+                hitl_approved=True,
             )
         except Exception as studio_err:
             logger.error(
@@ -2701,6 +2770,8 @@ class AICommandUseCase:
                     "plugin": plugin_code,
                     "action": cmd["action"],
                     "idempotency_key": str(cmd_id),
+                    "hitl_approved": True,
+                    "approved_by": str(getattr(approver, "id", "") or ""),
                 }
                 n8n_response = await self.n8n_adapter.trigger_webhook(
                     webhook_url=webhook_url, payload=envelope

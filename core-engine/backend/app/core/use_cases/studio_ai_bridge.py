@@ -1186,6 +1186,102 @@ async def _execute_record_update(
     }
 
 
+_PENDING_STATUS_TOKENS: frozenset[str] = frozenset(
+    {
+        "PENDING",
+        "PENDING_APPROVAL",
+        "WAITING",
+        "WAITING_APPROVAL",
+        "DRAFT",
+        "NEW",
+        "SUBMITTED",
+        "CHO_DUYET",
+        "CHUA_DUYET",
+        "NHAP",
+    }
+)
+_APPROVED_STATUS_PRIORITY: tuple[str, ...] = (
+    "APPROVED",
+    "DA_DUYET",
+    "ACTIVE",
+    "DANG_HIEU_LUC",
+    "CONFIRMED",
+    "IN_PROGRESS",
+    "OPEN",
+    "COMPLETED",
+)
+_NEGATIVE_STATUS_TOKENS: frozenset[str] = frozenset(
+    {
+        "REJECTED",
+        "CANCELLED",
+        "CANCELED",
+        "CLOSED",
+        "TERMINATED",
+        "EXPIRED",
+        "INACTIVE",
+        "TU_CHOI",
+        "DA_HUY",
+    }
+)
+
+
+def _resolve_create_status(
+    tab: dict[str, Any],
+    flat_params: dict[str, Any],
+    *,
+    hitl_approved: bool,
+) -> str:
+    """Chọn trạng thái khởi tạo chuẩn; nếu đã duyệt HITL thì chốt thẳng trạng thái đã duyệt."""
+    status_field = str(tab.get("status_field") or "status")
+    statuses = [
+        s for s in (tab.get("statuses") or []) if isinstance(s, dict) and s.get("value")
+    ]
+    raw_input = str(flat_params.get("raw_input") or "")
+    folded_raw = _fold_text(raw_input)
+
+    explicit = flat_params.get(status_field) or flat_params.get("status")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+
+    if any(kw in folded_raw for kw in ("luu nhap", "ban nhap", "draft")):
+        for st in statuses:
+            v = str(st["value"]).strip()
+            if "DRAFT" in v.upper() or "NHAP" in v.upper():
+                return v
+
+    first_val = str(statuses[0]["value"]).strip() if statuses else ""
+    if not hitl_approved:
+        return first_val or "ACTIVE"
+
+    if not statuses:
+        return "APPROVED"
+
+    first_upper = first_val.upper()
+    is_first_pending = first_upper in _PENDING_STATUS_TOKENS or first_upper.startswith(
+        ("PENDING", "DRAFT", "WAIT", "CHO_")
+    )
+    if not is_first_pending:
+        return first_val
+
+    for target_upper in _APPROVED_STATUS_PRIORITY:
+        for st in statuses:
+            v = str(st["value"]).strip()
+            if v.upper() == target_upper:
+                return v
+
+    for st in statuses:
+        v = str(st["value"]).strip()
+        vu = v.upper()
+        if (
+            vu not in _PENDING_STATUS_TOKENS
+            and vu not in _NEGATIVE_STATUS_TOKENS
+            and not vu.startswith(("PENDING", "DRAFT", "WAIT", "CHO_"))
+        ):
+            return v
+
+    return "APPROVED"
+
+
 async def _execute_record_create(
     session: AsyncSession,
     *,
@@ -1193,6 +1289,7 @@ async def _execute_record_create(
     plugin_code: str,
     tab: dict[str, Any],
     flat_params: dict[str, Any],
+    hitl_approved: bool = False,
 ) -> dict[str, Any] | None:
     table = _safe_ident(tab.get("table"), "Table")
     cols = list(tab.get("columns") or [])
@@ -1200,15 +1297,13 @@ async def _execute_record_create(
         return None
 
     status_field = str(tab.get("status_field") or "status")
-    statuses = tab.get("statuses") or []
-    default_status = (
-        str(statuses[0].get("value"))
-        if statuses and isinstance(statuses[0], dict) and statuses[0].get("value")
-        else "ACTIVE"
+    default_status = _resolve_create_status(
+        tab, flat_params, hitl_approved=hitl_approved
     )
 
     raw_input = str(flat_params.get("raw_input") or "").strip()
     extracted_primary, extracted_secondary = _extract_vn_pair(raw_input)
+    deferred = {str(x) for x in (flat_params.get("_deferred_fields") or [])}
 
     col_keys: list[str] = []
     bind_params: dict[str, Any] = {}
@@ -1218,6 +1313,24 @@ async def _execute_record_create(
         key = _safe_ident(col.get("key"), "Column")
         ftype = str(col.get("type") or "text").lower()
         val = flat_params.get(key)
+
+        if key in deferred and (
+            val is None
+            or str(val).strip() == ""
+            or _fold_text(str(val))
+            in {
+                "bo sung sau",
+                "cap nhat sau",
+                "chua co",
+                "de trong",
+                "dien sau",
+                "tbd",
+            }
+        ):
+            coerced = "Bổ sung sau" if ftype in ("text", "string") else None
+            col_keys.append(key)
+            bind_params[f"p_{idx}"] = coerced
+            continue
 
         if (val is None or val == "") and key == "name":
             val = (
@@ -1262,6 +1375,7 @@ async def _execute_record_create(
         "plugin": plugin_code,
         "table": table,
         "record": row_dict,
+        "deferred_fields": sorted(deferred),
         "message": f"Đã lưu bản ghi mới vào {label}.",
     }
 
@@ -1272,6 +1386,8 @@ async def execute_studio_write_action(
     action: str,
     tenant_id: Any,
     params: dict[str, Any],
+    *,
+    hitl_approved: bool = False,
 ) -> tuple[bool, dict[str, Any] | None]:
     """Thực thi ghi/cập nhật PostgreSQL cho Studio plugin & `<prefix>.wf_record_update`.
 
@@ -1364,6 +1480,7 @@ async def execute_studio_write_action(
         plugin_code=plugin_code,
         tab=create_tab,
         flat_params=flat_params,
+        hitl_approved=hitl_approved,
     )
     if create_res is None:
         return False, None

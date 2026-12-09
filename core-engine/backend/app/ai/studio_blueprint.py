@@ -1454,7 +1454,48 @@ def _build_create_workflow(
     label = tab["label"]
     singular = tab.get("singular") or label
     cols = list(tab.get("columns", []))
-    default_status = (tab.get("statuses") or [{}])[0].get("value") or "ACTIVE"
+    statuses = [
+        str(s.get("value") or "").strip()
+        for s in (tab.get("statuses") or [])
+        if isinstance(s, dict) and s.get("value")
+    ]
+    default_status = statuses[0] if statuses else "ACTIVE"
+    _pending_st = {
+        "PENDING",
+        "PENDING_APPROVAL",
+        "WAITING",
+        "WAITING_APPROVAL",
+        "DRAFT",
+        "NEW",
+        "SUBMITTED",
+        "CHO_DUYET",
+        "CHUA_DUYET",
+        "NHAP",
+    }
+    approved_status = default_status
+    if default_status.upper() in _pending_st or default_status.upper().startswith(
+        ("PENDING", "DRAFT", "WAIT", "CHO_")
+    ):
+        approved_status = next(
+            (
+                v
+                for pref in (
+                    "APPROVED",
+                    "DA_DUYET",
+                    "ACTIVE",
+                    "DANG_HIEU_LUC",
+                    "CONFIRMED",
+                    "IN_PROGRESS",
+                    "OPEN",
+                )
+                for v in statuses
+                if v.upper() == pref
+            ),
+            next(
+                (v for v in statuses if v.upper() not in _pending_st),
+                "APPROVED",
+            ),
+        )
 
     insert_cols = [c["key"] for c in cols]
     placeholders: list[str] = []
@@ -1484,7 +1525,9 @@ def _build_create_workflow(
             placeholders.append(
                 f"COALESCE(NULLIF(${idx}::text, ''), '{default_status}')"
             )
-            replacements.append(f"(({expr_base}) || '{default_status}')")
+            replacements.append(
+                f"(({expr_base}) || ($json.body.hitl_approved ? '{approved_status}' : '{default_status}'))"
+            )
         else:
             placeholders.append(f"NULLIF(${idx}::text, '')")
             replacements.append(f"({expr_base} ?? '')")
