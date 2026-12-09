@@ -111,7 +111,7 @@ Trong phần lớn doanh nghiệp vừa và nhỏ (SME), trường học và b�
 Toàn bộ hệ thống **Proteus OS** được module hóa thành **5 phân vùng kiến trúc** rõ ràng, kết nối qua các giao thức mở và ranh giới cô lập **Multi-Tenant RLS**:
 
 <div align="center">
-  <img src="./docs/images/architecture_flow_v2.svg" alt="Proteus OS System Architecture Diagram" width="100%">
+  <img src="./docs/images/architecture_flow_v3.svg" alt="Proteus OS System Architecture Diagram" width="100%">
   <p><em>Sơ đồ Kiến trúc Công nghệ &amp; 4 Luồng Ngữ nghĩa Hệ thống Proteus OS</em></p>
 </div>
 
