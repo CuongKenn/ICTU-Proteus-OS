@@ -433,6 +433,7 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
             } else if (statusData.result && typeof statusData.result === "object") {
               const resObj = statusData.result as Record<string, unknown>;
               replyText =
+                (typeof resObj.markdown === "string" && resObj.markdown) ||
                 (typeof resObj.message === "string" && resObj.message) ||
                 (typeof resObj.text === "string" && resObj.text) ||
                 "✅ Lệnh đã được phê duyệt và thực thi thành công.";
@@ -560,6 +561,7 @@ export function useAICommand(options?: UseAICommandOptions): UseAICommandReturn 
             replyText = data.result;
           } else if (resultObj) {
             replyText =
+              (typeof resultObj.markdown === "string" && resultObj.markdown) ||
               (typeof resultObj.message === "string" && resultObj.message) ||
               (typeof resultObj.text === "string" && resultObj.text) ||
               JSON.stringify(data.result, null, 2);

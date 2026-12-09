@@ -261,6 +261,7 @@ class DSLValidator:
             ) from e
         from app.core.use_cases.action_catalog import (
             VIRTUAL_PLUGIN_WORKFLOW_IDS,
+            _should_expose_record_read,
             _should_expose_record_update,
         )
 
@@ -271,7 +272,10 @@ class DSLValidator:
         }
         if workflow_id not in workflow_ids and not (
             workflow_id in VIRTUAL_PLUGIN_WORKFLOW_IDS
-            and _should_expose_record_update(self.manifest_parser, manifest)
+            and (
+                _should_expose_record_update(self.manifest_parser, manifest)
+                or _should_expose_record_read(self.manifest_parser, manifest)
+            )
         ):
             raise DSLInvalidActionError(
                 f"Action '{action}' không thuộc plugin '{db_plugin_code}'."

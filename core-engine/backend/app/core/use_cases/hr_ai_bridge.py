@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 import uuid
@@ -17,6 +18,8 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 HR_BRIDGE_ACTIONS: frozenset[str] = frozenset(
     {
@@ -28,8 +31,10 @@ HR_BRIDGE_ACTIONS: frozenset[str] = frozenset(
 
 _SCHEMA_RE = re.compile(r"^tenant_[0-9a-f_]+$")
 _CODE_RE = re.compile(r"\b(NV\d+)\b", re.IGNORECASE)
-_DAYS_RE = re.compile(r"(\d+)\s*(?:ngày|ngay)\b", re.IGNORECASE)
+_DAYS_RE = re.compile(r"(\d+)\s*(?:ngày|ngay|hôm|hom|days?)\b", re.IGNORECASE)
+_WEEKS_RE = re.compile(r"(\d+)\s*(?:tuần|tuan|weeks?)\b", re.IGNORECASE)
 _ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_DMY_DATE_RE = re.compile(r"\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b")
 _EMAIL_RE = re.compile(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})")
 
 
@@ -140,9 +145,7 @@ def _match_employee(
             if str(emp.get("email") or "").strip().lower() == email_hint:
                 return emp
 
-    if approver_email and (
-        not name_hint and ("toi" in folded_raw or "minh" in folded_raw or not raw_input)
-    ):
+    if approver_email and not name_hint and not code_hint and not email_hint:
         app_lower = approver_email.strip().lower()
         for emp in employees:
             if str(emp.get("email") or "").strip().lower() == app_lower:
@@ -151,11 +154,71 @@ def _match_employee(
     return None
 
 
+def _parse_single_date(raw: Any, *, ref_year: int | None = None) -> date | None:
+    if isinstance(raw, date):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    iso_m = _ISO_DATE_RE.search(s)
+    if iso_m:
+        try:
+            return date.fromisoformat(iso_m.group(1))
+        except ValueError:
+            pass
+    dmy_m = _DMY_DATE_RE.search(s)
+    if dmy_m:
+        try:
+            day_i = int(dmy_m.group(1))
+            mon_i = int(dmy_m.group(2))
+            yr_raw = dmy_m.group(3)
+            if yr_raw:
+                yr_i = int(yr_raw)
+                if yr_i < 100:
+                    yr_i += 2000
+            else:
+                yr_i = ref_year or date.today().year
+            return date(yr_i, mon_i, day_i)
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_dates_from_text(raw_input: str) -> list[date]:
+    found: list[date] = []
+    today_yr = date.today().year
+    for iso_str in _ISO_DATE_RE.findall(raw_input):
+        try:
+            found.append(date.fromisoformat(iso_str))
+        except ValueError:
+            continue
+    if found:
+        return found
+    for d_s, m_s, y_s in _DMY_DATE_RE.findall(raw_input):
+        try:
+            yr = int(y_s) if y_s else today_yr
+            if yr < 100:
+                yr += 2000
+            found.append(date(yr, int(m_s), int(d_s)))
+        except ValueError:
+            continue
+    if len(found) >= 2 and found[1] < found[0] and not re.search(r"\d{4}", raw_input):
+        try:
+            found[1] = date(found[0].year + 1, found[1].month, found[1].day)
+        except ValueError:
+            pass
+    return found
+
+
 def _parse_leave_dates(params: dict[str, Any]) -> tuple[date, date, int]:
     raw_input = str(params.get("raw_input") or "")
     folded = _fold_text(raw_input)
 
     duration = params.get("duration_days")
+    if duration is None:
+        duration = params.get("days")
     days: int | None = None
     if duration is not None:
         try:
@@ -163,41 +226,25 @@ def _parse_leave_dates(params: dict[str, Any]) -> tuple[date, date, int]:
         except (TypeError, ValueError):
             days = None
     if days is None:
-        m_days = _DAYS_RE.search(raw_input)
-        days = max(1, int(m_days.group(1))) if m_days else 1
+        m_weeks = _WEEKS_RE.search(raw_input)
+        if m_weeks:
+            days = max(1, int(m_weeks.group(1)) * 7)
+        else:
+            m_days = _DAYS_RE.search(raw_input)
+            days = max(1, int(m_days.group(1))) if m_days else 1
 
-    start_val: date | None = None
-    raw_start = params.get("start_date")
-    if isinstance(raw_start, date):
-        start_val = raw_start
-    elif isinstance(raw_start, str) and raw_start.strip():
-        try:
-            start_val = date.fromisoformat(raw_start.strip()[:10])
-        except ValueError:
-            start_val = None
-    if start_val is None:
-        dates = _ISO_DATE_RE.findall(raw_input)
-        if dates:
-            try:
-                start_val = date.fromisoformat(dates[0])
-            except ValueError:
-                start_val = None
+    text_dates = _extract_dates_from_text(raw_input) if raw_input else []
+    start_val = _parse_single_date(params.get("start_date")) or (
+        text_dates[0] if text_dates else None
+    )
     if start_val is None:
         today = date.today()
-        if "hom nay" in folded:
-            start_val = today
-        else:
-            start_val = today + timedelta(days=1)
+        start_val = today if "hom nay" in folded else today + timedelta(days=1)
 
-    end_val: date | None = None
-    raw_end = params.get("end_date")
-    if isinstance(raw_end, date):
-        end_val = raw_end
-    elif isinstance(raw_end, str) and raw_end.strip():
-        try:
-            end_val = date.fromisoformat(raw_end.strip()[:10])
-        except ValueError:
-            end_val = None
+    end_val = _parse_single_date(params.get("end_date"), ref_year=start_val.year)
+    if end_val is None and len(text_dates) >= 2:
+        end_val = text_dates[1]
+
     if end_val is None or end_val < start_val:
         end_val = start_val + timedelta(days=days - 1)
     else:
@@ -211,6 +258,14 @@ def _is_unpaid_leave(params: dict[str, Any]) -> bool:
     if leave_type in {"unpaid", "khong luong", "khong_luong", "unpaid_leave"}:
         return True
     raw = _fold_text(f"{params.get('raw_input') or ''} {params.get('reason') or ''}")
+    if (
+        any(
+            neg in raw
+            for neg in ("khong phai khong luong", "co huong luong", "huong luong")
+        )
+        and "khong huong luong" not in raw
+    ):
+        return False
     return "nghi khong luong" in raw or "khong huong luong" in raw or "unpaid" in raw
 
 
@@ -220,11 +275,19 @@ async def lookup_employee_leave_balance(
     params: dict[str, Any],
     *,
     user_email: str | None = None,
+    return_errors: bool = False,
 ) -> dict[str, Any] | None:
-    """Tra cứu số ngày phép còn lại thực tế của nhân sự trong `tenant_<id>.hr_employees`."""
+    """Tra cứu số ngày phép khả dụng thực tế (đã trừ đơn PENDING_APPROVAL) trong `tenant_<id>`."""
     tenant_uuid = _to_uuid(tenant_id)
     if tenant_uuid is None or not isinstance(params, dict):
-        return None
+        return (
+            {
+                "_error": "invalid_context",
+                "message": "Thiếu thông tin tổ chức (tenant) hợp lệ.",
+            }
+            if return_errors
+            else None
+        )
     mode = _detect_leave_mode(params)
     if mode == "REJECT" or _is_unpaid_leave(params):
         return None
@@ -234,14 +297,34 @@ async def lookup_employee_leave_balance(
     try:
         if is_real_sess:
             async with session.begin_nested():
-                return await _lookup_leave_balance_inner(
+                res = await _lookup_leave_balance_inner(
                     session, schema, tenant_uuid, params, mode, user_email=user_email
                 )
-        return await _lookup_leave_balance_inner(
-            session, schema, tenant_uuid, params, mode, user_email=user_email
+        else:
+            res = await _lookup_leave_balance_inner(
+                session, schema, tenant_uuid, params, mode, user_email=user_email
+            )
+    except Exception as exc:
+        logger.warning("Không tra cứu được quỹ phép HR (Fail-Closed): %s", exc)
+        return (
+            {
+                "_error": "db_error",
+                "message": "Không thể xác minh số ngày phép còn lại từ cơ sở dữ liệu HR lúc này.",
+            }
+            if return_errors
+            else None
         )
-    except Exception:
-        return None
+
+    if res is None:
+        return (
+            {
+                "_error": "employee_not_found",
+                "message": "Không xác định được nhân sự trong hồ sơ HR để kiểm tra quỹ phép (vui lòng nêu rõ họ tên hoặc mã NV).",
+            }
+            if return_errors
+            else None
+        )
+    return res
 
 
 async def _lookup_leave_balance_inner(
@@ -259,32 +342,32 @@ async def _lookup_leave_balance_inner(
     if emp is None:
         return None
 
+    emp_uuid = _to_uuid(emp.get("id"))
     raw_balance = emp.get("annual_leave_balance")
     balance_float = float(raw_balance or 0)
-    balance: int | float = (
+    raw_balance_clean: int | float = (
         int(balance_float) if balance_float.is_integer() else balance_float
     )
 
     requested_days: int | None = None
+    current_req_id = _to_uuid(params.get("request_id") or params.get("record_id"))
     if mode == "APPROVE":
         # Khi duyệt đơn nghỉ phép, luôn ưu tiên duration_days thực của đơn PENDING trong DB
-        emp_uuid = _to_uuid(emp.get("id"))
-        req_id = _to_uuid(params.get("request_id"))
         row = None
-        if req_id is not None:
+        if current_req_id is not None:
             q = text(
-                f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
+                f"SELECT id, duration_days FROM {schema}.hr_leave_requests "  # nosec B608
                 f"WHERE id = :rid AND tenant_id = :tid "
                 f"AND status = 'PENDING_APPROVAL' LIMIT 1"
             )
             row = (
-                (await session.execute(q, {"rid": req_id, "tid": tenant_uuid}))
+                (await session.execute(q, {"rid": current_req_id, "tid": tenant_uuid}))
                 .mappings()
                 .first()
             )
         elif emp_uuid is not None:
             q = text(
-                f"SELECT duration_days FROM {schema}.hr_leave_requests "  # nosec B608
+                f"SELECT id, duration_days FROM {schema}.hr_leave_requests "  # nosec B608
                 f"WHERE employee_id = :eid AND tenant_id = :tid "
                 f"AND status = 'PENDING_APPROVAL' "
                 f"ORDER BY created_at DESC LIMIT 1"
@@ -296,20 +379,58 @@ async def _lookup_leave_balance_inner(
             )
         if row is not None and row.get("duration_days") is not None:
             requested_days = int(row["duration_days"])
+            if current_req_id is None and row.get("id") is not None:
+                current_req_id = _to_uuid(row["id"])
 
-    if (
-        requested_days is None
-        and params.get("duration_days") is None
-        and params.get("days") is None
-    ):
-        _, _, parsed_days = _parse_leave_dates(params)
+    # Trừ quỹ phép đã giữ bởi các đơn PENDING_APPROVAL/PENDING hiện có (chống cộng dồn 8 + 6 > 12)
+    pending_days = 0.0
+    if emp_uuid is not None:
+        try:
+            excl_clause = " AND id <> :excl_id" if current_req_id is not None else ""
+            pending_q = text(
+                f"SELECT COALESCE(SUM(duration_days), 0) AS pending_days "  # nosec B608
+                f"FROM {schema}.hr_leave_requests "
+                f"WHERE employee_id = :eid AND tenant_id = :tid "
+                f"AND status IN ('PENDING_APPROVAL', 'PENDING'){excl_clause}"
+            )
+            q_params: dict[str, Any] = {"eid": emp_uuid, "tid": tenant_uuid}
+            if current_req_id is not None:
+                q_params["excl_id"] = current_req_id
+            is_real_sess = type(session).__module__.startswith("sqlalchemy")
+            if is_real_sess:
+                async with session.begin_nested():
+                    p_res = await session.execute(pending_q, q_params)
+                    p_row = p_res.mappings().first()
+            else:
+                p_res = await session.execute(pending_q, q_params)
+                p_row = p_res.mappings().first()
+            if p_row and p_row.get("pending_days") is not None:
+                pending_days = max(0.0, float(p_row["pending_days"]))
+        except (StopIteration, Exception):
+            pending_days = 0.0
+
+    effective_float = max(0.0, balance_float - pending_days)
+    effective_balance: int | float = (
+        int(effective_float)
+        if effective_float.is_integer()
+        else round(effective_float, 2)
+    )
+
+    _, _, parsed_days = _parse_leave_dates(params)
+    if requested_days is None:
         requested_days = parsed_days
+    elif mode != "APPROVE":
+        requested_days = max(requested_days, parsed_days)
 
     return {
         "employee_id": str(emp["id"]),
         "employee_code": str(emp.get("employee_code") or ""),
         "employee_name": str(emp.get("full_name") or ""),
-        "annual_leave_balance": balance,
+        "annual_leave_balance": effective_balance,
+        "raw_annual_leave_balance": raw_balance_clean,
+        "pending_leave_days": (
+            int(pending_days) if pending_days.is_integer() else pending_days
+        ),
         "duration_days": requested_days,
         "mode": mode,
     }

@@ -27,6 +27,7 @@ from app.core.use_cases.plugin_install import (
     _split_seed_statements_safe,
     _validate_seed_statement,
 )
+from app.core.use_cases.universal_read_bridge import is_sensitive_column
 
 SAFE_PLUGIN_NAME_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SAFE_IDENT_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
@@ -1326,20 +1327,32 @@ def _build_read_workflow(
     tab: dict[str, Any],
     tab_slug: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    from app.core.use_cases.universal_read_bridge import is_sensitive_column
+
     table = tab["table"]
     label = tab["label"]
-    cols = [c["key"] for c in tab.get("columns", [])]
+    cols = [
+        c["key"]
+        for c in tab.get("columns", [])
+        if c.get("key") and not is_sensitive_column(str(c["key"]))
+    ]
     select_cols = ", ".join(["id", *cols, "created_at"])
+    has_deleted_at = bool(tab.get("soft_delete")) or any(
+        str(c.get("key") or "") == "deleted_at" for c in tab.get("columns", [])
+    )
+    where_sql = " WHERE deleted_at IS NULL" if has_deleted_at else ""
     hook_path = f"{code_name}-{tab_slug.replace('_', '-')}-read"
     wf_id = f"wf_{prefix}_{tab_slug}_read"
     rel_file = f"workflows/{tab_slug}_read.json"
 
     col_labels = ", ".join(
-        f"{c['key']}: '{c['label']}'" for c in tab.get("columns", [])[:5]
+        f"{c['key']}: '{c['label']}'"
+        for c in tab.get("columns", [])
+        if c.get("key") and not is_sensitive_column(str(c["key"]))
     )
     js_code = (
         "const body = $('Webhook').first()?.json?.body || {};\n"
-        "const raw = String(body.parameters?.raw_input || body.raw_input || body.query || body.keyword || '').trim().toLowerCase();\n"
+        "const raw = String(body.parameters?.keyword || body.parameters?.query || body.keyword || body.query || '').trim().toLowerCase();\n"
         "const rows = $input.all().map((item) => item.json).filter((r) => r && r.id);\n"
         "const filtered = raw ? rows.filter((r) => JSON.stringify(r).toLowerCase().includes(raw)) : rows;\n"
         f"const labels = {{{col_labels}}};\n"
@@ -1380,7 +1393,7 @@ def _build_read_workflow(
             {
                 "parameters": {
                     "operation": "executeQuery",
-                    "query": f"SELECT {select_cols} FROM {{{{TENANT_SCHEMA}}}}.{table} ORDER BY created_at DESC LIMIT 50;",
+                    "query": f"SELECT {select_cols} FROM {{{{TENANT_SCHEMA}}}}.{table}{where_sql} ORDER BY created_at DESC LIMIT 50;",
                     "options": {},
                 },
                 "name": "Query Records",
@@ -1960,7 +1973,11 @@ def build_process_and_sla_from_ui_schema(
                 continue
             all_col_keys.append(key)
             col_labels[key] = str(col.get("label") or key).strip() or key
-            if bool(col.get("required")) and key not in required_fields:
+            if (
+                bool(col.get("required"))
+                and key not in required_fields
+                and not is_sensitive_column(key)
+            ):
                 required_fields.append(key)
 
         if not required_fields and "name" in all_col_keys:
