@@ -266,7 +266,23 @@ describe("MarketplaceClient", () => {
     });
   });
 
-  it("opens confirm dialog and deletes uninstalled Studio plugin", async () => {
+  it("opens confirm dialog and deletes uninstalled Studio plugin for Director / SuperAdmin", async () => {
+    (useSession as any).mockReturnValue({
+      user: { name: "Giám đốc", roles: ["general_manager"] },
+      status: "authenticated",
+      isLoading: false,
+      hasRole: (role: string) => role === "general_manager",
+    });
+    (useRBAC as any).mockReturnValue({
+      isAdmin: true,
+      isSuperAdmin: true,
+      hasPermission: () => true,
+      canUsePluginStudio: true,
+      canDeleteStudioPlugin: true,
+      canAccessPlugin: () => true,
+      canManagePlugin: () => true,
+      isLoading: false,
+    });
     (useMarketplace as any).mockReturnValue({
       plugins: [
         {
@@ -307,6 +323,58 @@ describe("MarketplaceClient", () => {
     await waitFor(() => {
       expect(mockDeleteStudioPlugin).toHaveBeenCalledWith("kho-test-module");
     });
+  });
+
+  it("hides Studio delete button for tenant_admin while keeping Studio edit access", () => {
+    (useSession as any).mockReturnValue({
+      user: { name: "Tenant Admin", roles: ["tenant_admin"] },
+      status: "authenticated",
+      isLoading: false,
+      hasRole: (role: string) => role === "tenant_admin",
+    });
+    (useRBAC as any).mockReturnValue({
+      isAdmin: true,
+      isSuperAdmin: false,
+      hasPermission: () => true,
+      canUsePluginStudio: true,
+      canDeleteStudioPlugin: false,
+      canAccessPlugin: () => true,
+      canManagePlugin: () => true,
+      isLoading: false,
+    });
+    (useMarketplace as any).mockReturnValue({
+      plugins: [
+        {
+          id: "studio-1",
+          code_name: "kho-test-module",
+          display_name: "Kho Vật Tư Studio",
+          description: "Custom studio plugin",
+          version: "1.0.0",
+          author: "Proteus AI Studio",
+          is_official: false,
+          download_count: 0,
+          category: "Operations",
+          tags: ["kho", "ai-synthesized"],
+          credentials_schema: [],
+        },
+      ],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      installingId: null,
+      installProgress: 0,
+      installSteps: [],
+      installStatus: null,
+      installPlugin: mockInstallPlugin,
+      uninstallPlugin: mockUninstallPlugin,
+      deleteStudioPlugin: mockDeleteStudioPlugin,
+      closeProgress: vi.fn(),
+    });
+
+    render(<MarketplaceClient />);
+
+    expect(screen.getByLabelText("Chỉnh sửa Kho Vật Tư Studio trong AI Studio")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Xóa Kho Vật Tư Studio khỏi Marketplace")).not.toBeInTheDocument();
   });
 
   it("normalizes LLM abbreviated table prefixes to §3.2 expected prefix in Studio artifacts", async () => {

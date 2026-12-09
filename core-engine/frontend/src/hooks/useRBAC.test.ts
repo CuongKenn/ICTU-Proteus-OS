@@ -210,4 +210,33 @@ describe("useRBAC Hook", () => {
       result.current.canManagePlugin({ code_name: "crm-module", roles: ["crm_manager"] })
     ).toBe(false);
   });
+
+  it("elevates director roles to superadmin and separates them from tenant_admin", async () => {
+    vi.mocked(useAuthStore).mockReturnValue({
+      user: { id: "8", name: "Giám đốc", roles: ["general_manager"] },
+      hasRole: (r: string) => r === "general_manager",
+    } as any);
+
+    const { result: dirResult } = renderHook(() => useRBAC());
+    await waitFor(() => expect(dirResult.current.isLoading).toBe(false));
+
+    expect(dirResult.current.isAdmin).toBe(true);
+    expect(dirResult.current.isSuperAdmin).toBe(true);
+    expect(dirResult.current.canUsePluginStudio).toBe(true);
+    expect(dirResult.current.canDeleteStudioPlugin).toBe(true);
+    expect(dirResult.current.hasPermission("*")).toBe(true);
+
+    vi.mocked(useAuthStore).mockReturnValue({
+      user: { id: "9", name: "Tenant Admin", roles: ["tenant_admin"] },
+      hasRole: (r: string) => r === "tenant_admin",
+    } as any);
+
+    const { result: taResult } = renderHook(() => useRBAC());
+    await waitFor(() => expect(taResult.current.isLoading).toBe(false));
+
+    expect(taResult.current.isAdmin).toBe(true);
+    expect(taResult.current.isSuperAdmin).toBe(false);
+    expect(taResult.current.canUsePluginStudio).toBe(true);
+    expect(taResult.current.canDeleteStudioPlugin).toBe(false);
+  });
 });

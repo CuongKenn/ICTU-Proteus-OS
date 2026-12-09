@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.external.local_manifest_parser import LocalManifestParser
 from app.adapters.external.metabase_adapter import MetabaseAdapter
 from app.core.domain.entities import TenantContext
-from app.core.domain.permissions import has_admin_role
+from app.core.domain.permissions import has_admin_role, has_superadmin_role
 from app.core.use_cases.metabase_dashboard_builder import (
     build_default_metabase_dashboard,
     import_dashboard_with_tenant,
@@ -364,7 +364,7 @@ async def get_metabase_embed_url(
     db: AsyncSession = Depends(get_db_readonly),
 ):
     """Tạo Signed URL cho iframe Metabase, kiểm tra quyền sở hữu đa tenant (#734)."""
-    if "superadmin" not in (ctx.roles or []):
+    if not has_superadmin_role(ctx.roles):
         is_owned = await _verify_tenant_dashboard_ownership(
             db, ctx.tenant_id, dashboard_id
         )

@@ -11,6 +11,7 @@ from app.core.domain.entities import TenantContext
 from app.core.domain.exceptions import InsufficientPermissionsError
 from app.core.domain.permissions import (
     has_admin_role,
+    has_superadmin_role,
     has_wildcard_permission,
 )
 from app.entrypoints.dependencies import require_permission
@@ -18,15 +19,34 @@ from app.entrypoints.schemas.role import RoleResponse
 
 
 def _ctx(roles):
-    return TenantContext(
-        tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), roles=roles
-    )
+    return TenantContext(tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), roles=roles)
 
 
 def test_has_admin_role():
     assert has_admin_role(["tenant_admin"])
     assert has_admin_role(["user", "superadmin"])
+    assert has_admin_role(["general_manager"])
+    assert has_admin_role(["director"])
+    assert has_admin_role(["giam-doc"])
     assert not has_admin_role(["user"])
+
+
+def test_has_superadmin_role_includes_directors_and_excludes_tenant_admin():
+    for role in (
+        "superadmin",
+        "SUPER_ADMIN",
+        "general_manager",
+        "director",
+        "principal",
+        "giam_doc",
+        "giam-doc",
+        "ban_giam_doc",
+        "ceo",
+    ):
+        assert has_superadmin_role([role]) is True
+    assert has_superadmin_role(["tenant_admin"]) is False
+    assert has_superadmin_role(["staff"]) is False
+    assert has_superadmin_role(["hr_manager"]) is False
 
 
 def test_has_wildcard_permission():

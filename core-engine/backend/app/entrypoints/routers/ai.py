@@ -23,6 +23,7 @@ from fastapi import (
 from app.adapters.external.n8n_adapter import N8nAdapterError
 from app.adapters.external.qdrant_adapter import QdrantAdapter
 from app.core.domain.entities import AICommandStatus, TenantContext
+from app.core.domain.permissions import has_superadmin_role
 from app.core.use_cases.ai_chat import AIChatDTO, AIChatUseCase
 from app.core.use_cases.ai_command import AICommandDTO, AICommandUseCase
 from app.core.use_cases.conversation import ConversationUseCase
@@ -291,7 +292,7 @@ async def trigger_rag_ingestion(
         and req_collection_id != tenant_collection
         and not req_collection_id.startswith(local_para_prefix)
         and req_collection_id not in allowed_para_ids
-        and "superadmin" not in (ctx.roles or [])
+        and not has_superadmin_role(ctx.roles)
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -904,7 +905,7 @@ async def sync_knowledge(
         req_collection_id
         and req_collection_id != tenant_collection
         and not req_collection_id.startswith(local_para_prefix)
-        and "superadmin" not in (ctx.roles or [])
+        and not has_superadmin_role(ctx.roles)
     ):
         allowed_para_ids = {
             str(s.get("collection_id"))
@@ -996,7 +997,7 @@ async def upload_knowledge(
         req_collection_id
         and req_collection_id != tenant_collection
         and not req_collection_id.startswith(local_para_prefix)
-        and "superadmin" not in (ctx.roles or [])
+        and not has_superadmin_role(ctx.roles)
     ):
         allowed_para_ids = {
             str(s.get("collection_id"))

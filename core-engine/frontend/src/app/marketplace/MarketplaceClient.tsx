@@ -22,12 +22,24 @@ const CATEGORIES = ["HR", "CRM", "Finance", "IT", "Operations", "Utilities", "An
 
 export const MarketplaceClient: React.FC = () => {
   useSession();
-  const { isAdmin, hasPermission, canAccessPlugin, canManagePlugin, canUsePluginStudio } = useRBAC();
+  const {
+    isAdmin,
+    isSuperAdmin,
+    hasPermission,
+    canAccessPlugin,
+    canManagePlugin,
+    canUsePluginStudio,
+    canDeleteStudioPlugin,
+  } = useRBAC();
   const canInstall = hasPermission("plugins:install");
   const canUseStudio =
     typeof canUsePluginStudio === "boolean"
       ? canUsePluginStudio
       : Boolean(isAdmin) || hasPermission("plugins.studio");
+  const canDeleteStudio =
+    typeof canDeleteStudioPlugin === "boolean"
+      ? canDeleteStudioPlugin
+      : Boolean(isSuperAdmin);
 
   const canManageForPlugin = (plugin: PluginData) =>
     typeof canManagePlugin === "function" ? canManagePlugin(plugin) : canInstall;
@@ -234,7 +246,7 @@ export const MarketplaceClient: React.FC = () => {
   };
 
   const handleConfirmDeleteStudio = async () => {
-    if (!canUseStudio || !deleteStudioTarget?.codeName) return;
+    if (!canDeleteStudio || !deleteStudioTarget?.codeName) return;
     setIsDeletingStudio(true);
     try {
       await deleteStudioPlugin(deleteStudioTarget.codeName);
@@ -378,7 +390,7 @@ export const MarketplaceClient: React.FC = () => {
                       : undefined
                   }
                   onDeleteStudio={
-                    canUseStudio ? (target) => setDeleteStudioTarget(target) : undefined
+                    canDeleteStudio ? (target) => setDeleteStudioTarget(target) : undefined
                   }
                 />
               );
