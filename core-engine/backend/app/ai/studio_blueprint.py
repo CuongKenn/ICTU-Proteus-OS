@@ -23,6 +23,9 @@ from app.core.use_cases.manifest_validator import (
     PROHIBITED_NGSI_COLUMNS,
     ManifestValidator,
 )
+from app.core.use_cases.metabase_dashboard_builder import (
+    build_default_metabase_dashboard,
+)
 from app.core.use_cases.plugin_install import (
     _split_seed_statements_safe,
     _validate_seed_statement,
@@ -2220,6 +2223,13 @@ def build_manifest_and_sql_from_ui_schema(
             "default_config": {"require_hitl_approval": True},
         },
         "workflows": workflow_entries,
+        "dashboards": [
+            {
+                "file": "dashboards/overview.json",
+                "name": f"{display_name} — Tổng quan BI",
+                "description": f"Biểu đồ tổng quan phân hệ {display_name}",
+            }
+        ],
         "ui": {"external_url": f"${{PLUGINS_MFE_URL}}/{code_name}"},
         "roles": [
             {
@@ -2435,6 +2445,15 @@ async def publish_studio_plugin(
     if generated_wf_entries:
         raw_manifest["workflows"] = generated_wf_entries
 
+    if not raw_manifest.get("dashboards"):
+        raw_manifest["dashboards"] = [
+            {
+                "file": "dashboards/overview.json",
+                "name": f"{effective_display_name} — Tổng quan BI",
+                "description": f"Biểu đồ tổng quan phân hệ {effective_display_name}",
+            }
+        ]
+
     final_yaml = yaml.safe_dump(raw_manifest, allow_unicode=True, sort_keys=False)
     ManifestValidator().validate_yaml_string(final_yaml)
     manifest = PluginManifest(**yaml.safe_load(final_yaml))
@@ -2456,6 +2475,19 @@ async def publish_studio_plugin(
     )
     (target_dir / "ui_schema.json").write_text(
         json.dumps(norm_ui, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    overview_dashboard = build_default_metabase_dashboard(
+        plugin_code=code_name,
+        display_name=effective_display_name,
+        tabs=norm_ui.get("tabs"),
+    )
+    dashboards_dir = target_dir / "dashboards"
+    dashboards_dir.mkdir(exist_ok=True)
+    (dashboards_dir / "overview.json").write_text(
+        json.dumps(overview_dashboard, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
         newline="\n",
     )

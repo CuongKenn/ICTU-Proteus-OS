@@ -18,6 +18,7 @@ import {
   Store,
   Bot,
   Calendar,
+  RefreshCw,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
@@ -27,6 +28,13 @@ import { SLAComplianceCard } from "@/components/sla/SLAComplianceCard";
 import { getPluginVisual } from "@/lib/pluginMeta";
 
 const N8N_URL = process.env.NEXT_PUBLIC_N8N_URL || "http://workflow.proteus.local";
+
+interface MetabaseDashboardOption {
+  dashboard_id: number;
+  plugin_code: string;
+  plugin_name: string;
+  title: string;
+}
 
 export function LaunchpadClient() {
   const { data: session } = useSession();
@@ -42,6 +50,10 @@ export function LaunchpadClient() {
   const [activeApp, setActiveApp] = useState<string | null>(null);
   const [iframeUrl, setIframeUrl] = useState<string | null>(null);
   const [isIframeLoading, setIsIframeLoading] = useState(false);
+  const [mbDashboards, setMbDashboards] = useState<MetabaseDashboardOption[]>([]);
+  const [selectedDashboardId, setSelectedDashboardId] = useState<number | null>(null);
+  const [isMbSyncing, setIsMbSyncing] = useState(false);
+  const [mbEmptyReason, setMbEmptyReason] = useState<string | null>(null);
   const addToast = useNotificationStore((state) => state.addToast);
   const router = useRouter();
   const { t, lang } = useLang();
@@ -60,16 +72,112 @@ export function LaunchpadClient() {
     setIsIframeLoading(true);
   };
 
-  const handleOpenMetabase = async () => {
+  const loadMetabaseEmbedUrl = async (dashboardId: number) => {
     setIsIframeLoading(true);
-    setActiveApp("metabase");
+    setMbEmptyReason(null);
+    const res = await fetch(`/api/embed/metabase?dashboard_id=${dashboardId}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || "Không thể tải báo cáo Metabase");
+    }
+    setIframeUrl(data.url);
+  };
+
+  const handleSelectMetabaseDashboard = async (dashboardId: number) => {
+    setSelectedDashboardId(dashboardId);
     try {
-      const res = await fetch("/api/embed/metabase?dashboard_id=1");
-      if (!res.ok) throw new Error("Failed to fetch signed URL");
-      const data = await res.json();
-      setIframeUrl(data.url);
-    } catch {
-      addToast("error", "Không thể tải báo cáo Metabase");
+      await loadMetabaseEmbedUrl(dashboardId);
+    } catch (err) {
+      setIsIframeLoading(false);
+      addToast("error", err instanceof Error ? err.message : "Không thể tải báo cáo Metabase");
+    }
+  };
+
+  const runMetabaseSync = async (): Promise<MetabaseDashboardOption[]> => {
+    setIsMbSyncing(true);
+    try {
+      const syncRes = await fetch("/api/embed/metabase/sync", { method: "POST" });
+      const syncData = await syncRes.json().catch(() => ({}));
+      if (!syncRes.ok) {
+        throw new Error(syncData?.error || "Đồng bộ Metabase thất bại");
+      }
+      const syncedList: MetabaseDashboardOption[] = Array.isArray(syncData?.dashboards)
+        ? syncData.dashboards
+        : [];
+      setMbDashboards(syncedList);
+      return syncedList;
+    } finally {
+      setIsMbSyncing(false);
+    }
+  };
+
+  const handleSyncMetabase = async () => {
+    setMbEmptyReason(null);
+    try {
+      const list = await runMetabaseSync();
+      if (list.length === 0) {
+        setIframeUrl(null);
+        setSelectedDashboardId(null);
+        setMbEmptyReason(
+          "Chưa tạo được dashboard BI nào. Hãy kiểm tra lại kết nối Metabase hoặc cài đặt ít nhất một phân hệ có dữ liệu."
+        );
+        return;
+      }
+      const targetId =
+        selectedDashboardId && list.some((d) => d.dashboard_id === selectedDashboardId)
+          ? selectedDashboardId
+          : list[0].dashboard_id;
+      setSelectedDashboardId(targetId);
+      await loadMetabaseEmbedUrl(targetId);
+      addToast("success", "Đã đồng bộ dashboard Metabase BI thành công");
+    } catch (err) {
+      setIsIframeLoading(false);
+      addToast("error", err instanceof Error ? err.message : "Không thể đồng bộ Metabase");
+    }
+  };
+
+  const handleOpenMetabase = async () => {
+    setActiveApp("metabase");
+    setIsIframeLoading(true);
+    setIframeUrl(null);
+    setMbEmptyReason(null);
+    try {
+      const listRes = await fetch("/api/embed/metabase/dashboards");
+      const listData = await listRes.json().catch(() => ({}));
+      if (!listRes.ok) {
+        throw new Error(listData?.error || "Không thể tải danh sách dashboard Metabase");
+      }
+      let list: MetabaseDashboardOption[] = Array.isArray(listData?.dashboards)
+        ? listData.dashboards
+        : [];
+
+      if (list.length === 0 && isAdmin) {
+        try {
+          list = await runMetabaseSync();
+        } catch {
+          list = [];
+        }
+      }
+
+      setMbDashboards(list);
+      if (list.length === 0) {
+        setSelectedDashboardId(null);
+        setIframeUrl(null);
+        setIsIframeLoading(false);
+        setMbEmptyReason(
+          isAdmin
+            ? "Tổ chức chưa có dashboard BI nào được gắn. Nhấn 'Đồng bộ BI' để khởi tạo tự động cho các phân hệ đang chạy."
+            : "Tổ chức chưa có dashboard BI khả dụng. Vui lòng liên hệ quản trị viên để đồng bộ báo cáo."
+        );
+        return;
+      }
+
+      const target = list[0];
+      setSelectedDashboardId(target.dashboard_id);
+      await loadMetabaseEmbedUrl(target.dashboard_id);
+    } catch (err) {
+      setIsIframeLoading(false);
+      addToast("error", err instanceof Error ? err.message : "Không thể tải báo cáo Metabase");
       setActiveApp(null);
     }
   };
@@ -77,6 +185,8 @@ export function LaunchpadClient() {
   const closeIframe = () => {
     setActiveApp(null);
     setIframeUrl(null);
+    setIsIframeLoading(false);
+    setMbEmptyReason(null);
   };
 
   const handleOpenPlugin = (code_name: string) => {
@@ -283,9 +393,9 @@ export function LaunchpadClient() {
       </div>
 
       {/* Fullscreen Iframe Overlay */}
-      {activeApp && iframeUrl && (
+      {activeApp && (iframeUrl || activeApp === "metabase") && (
         <div className="fixed inset-0 z-[100] flex flex-col bg-paper animate-fade-in">
-          <div className="h-12 flex items-center justify-between px-4 md:px-6 shrink-0 border-b border-line bg-paper-raised">
+          <div className="h-12 flex items-center justify-between px-4 md:px-6 shrink-0 border-b border-line bg-paper-raised gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="pulse-dot" />
               <h2 className="text-sm font-semibold text-ink truncate">
@@ -296,10 +406,49 @@ export function LaunchpadClient() {
                   : plugins.find((p) => p.code_name === activeApp)?.display_name || activeApp}
               </h2>
             </div>
+
+            {activeApp === "metabase" && (
+              <div className="flex items-center gap-2 min-w-0">
+                {mbDashboards.length > 0 && (
+                  <select
+                    aria-label="Chọn dashboard Metabase"
+                    value={selectedDashboardId ?? ""}
+                    onChange={(e) => {
+                      const id = Number(e.target.value);
+                      if (Number.isFinite(id) && id > 0) {
+                        void handleSelectMetabaseDashboard(id);
+                      }
+                    }}
+                    className="h-8 max-w-[260px] rounded-lg border border-line bg-paper px-2.5 text-xs font-medium text-ink focus:outline-none focus:ring-2 focus:ring-accent"
+                  >
+                    {mbDashboards.map((d) => (
+                      <option key={d.dashboard_id} value={d.dashboard_id}>
+                        {d.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncMetabase()}
+                    disabled={isMbSyncing}
+                    className="btn-ghost btn-sm text-xs inline-flex items-center gap-1.5"
+                    title="Đồng bộ dashboard BI cho các phân hệ đã cài"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isMbSyncing ? "animate-spin" : ""}`}
+                    />
+                    <span>{isMbSyncing ? "Đang đồng bộ..." : "Đồng bộ BI"}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={closeIframe}
-              className="btn-ghost btn-sm"
+              className="btn-ghost btn-sm shrink-0"
               title="Đóng (Esc)"
             >
               <X className="w-4 h-4" />
@@ -313,16 +462,44 @@ export function LaunchpadClient() {
                   className="w-7 h-7 border-2 rounded-full animate-spin"
                   style={{ borderColor: "var(--line)", borderTopColor: "var(--accent)" }}
                 />
-                <span className="text-xs text-muted">Đang tải ứng dụng...</span>
+                <span className="text-xs text-muted">
+                  {isMbSyncing ? "Đang đồng bộ dashboard BI..." : "Đang tải ứng dụng..."}
+                </span>
               </div>
             )}
-            <iframe
-              src={iframeUrl}
-              className="w-full h-full border-none"
-              onLoad={() => setIsIframeLoading(false)}
-              allow="clipboard-read; clipboard-write; fullscreen"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-            />
+            {activeApp === "metabase" && mbEmptyReason && !iframeUrl && !isIframeLoading ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-paper">
+                <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-paper-subtle border border-line">
+                  <BarChart3 className="w-6 h-6 text-muted" />
+                </div>
+                <h3 className="text-base font-heading font-semibold text-ink mb-2">
+                  Chưa có báo cáo Metabase BI
+                </h3>
+                <p className="text-sm text-muted max-w-md mb-5">{mbEmptyReason}</p>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncMetabase()}
+                    disabled={isMbSyncing}
+                    className="btn-accent inline-flex items-center gap-2"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${isMbSyncing ? "animate-spin" : ""}`}
+                    />
+                    Đồng bộ BI ngay
+                  </button>
+                )}
+              </div>
+            ) : iframeUrl ? (
+              <iframe
+                key={iframeUrl}
+                src={iframeUrl}
+                className="w-full h-full border-none"
+                onLoad={() => setIsIframeLoading(false)}
+                allow="clipboard-read; clipboard-write; fullscreen"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              />
+            ) : null}
           </div>
         </div>
       )}

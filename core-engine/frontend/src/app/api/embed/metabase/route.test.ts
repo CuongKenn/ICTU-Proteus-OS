@@ -150,6 +150,32 @@ describe("GET /api/embed/metabase", () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("MOCK Signed URL"));
   });
 
+  it("should forward 403 status from backend without falling back to mock or 500", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const fakeToken = createFakeJwt({ tenant_id: "tenant-1" });
+    vi.mocked(getServerSession).mockResolvedValue({
+      accessToken: fakeToken,
+      expires: "12345",
+    });
+    vi.mocked(getToken).mockResolvedValue({
+      accessToken: fakeToken,
+    } as any);
+
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      json: async () => ({ detail: "Dashboard 999 không thuộc quyền sở hữu" }),
+    });
+
+    const request = new NextRequest("http://localhost:3000/api/embed/metabase?dashboard_id=999");
+    const response = await GET(request);
+
+    expect(response.status).toBe(403);
+    const data = await response.json();
+    expect(data.error).toContain("không thuộc quyền sở hữu");
+    vi.stubEnv("NODE_ENV", "development");
+  });
+
   it("should return 500 if backend fetch fails (production mode)", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const fakeToken = createFakeJwt({ tenant_id: "tenant-1" });
