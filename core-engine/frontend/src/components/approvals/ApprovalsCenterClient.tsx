@@ -141,6 +141,9 @@ export function ApprovalsCenterClient() {
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return serverNotifications.filter((n) => {
+      if (n.category === "CHAT_MENTION") {
+        return false;
+      }
       if (filter === "PENDING" && !isActionableApproval(n, currentUserId, currentUserEmail)) {
         return false;
       }

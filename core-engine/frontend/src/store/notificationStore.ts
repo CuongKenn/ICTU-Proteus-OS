@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { extractErrorMessage } from "@/lib/api";
 import {
   isActionableApproval,
+  isApprovalNotification,
+  isBellUnread,
   isCountableUnread,
   isOwnPendingRequest,
 } from "@/lib/notificationUtils";
@@ -62,12 +64,20 @@ interface NotificationState {
   currentUserId: string | null;
   currentUserEmail: string | null;
   unreadCount: number;
+  bellUnreadCount: number;
   pendingCount: number;
   lastResolvedCommand: ResolvedAICommandEvent | null;
   setCurrentUser: (userId?: string | null, email?: string | null) => void;
-  addToast: (type: ToastType, message: any, duration?: number, title?: string) => void;
+  addToast: (
+    type: ToastType,
+    message: any,
+    duration?: number,
+    title?: string,
+    persistInList?: boolean
+  ) => void;
   removeToast: (id: string) => void;
   markAllAsRead: () => void;
+  markAllBellAsRead: () => void;
   clearNotifications: () => void;
   setStreamConnected: (connected: boolean) => void;
   fetchServerNotifications: () => Promise<void>;
@@ -94,6 +104,18 @@ function computeTotalUnread(
   return (
     local.filter((n) => !n.isRead).length +
     server.filter((n) => isCountableUnread(n, userId, email)).length
+  );
+}
+
+function computeBellUnread(
+  local: NotificationItem[],
+  server: ServerNotification[],
+  userId?: string | null,
+  email?: string | null
+): number {
+  return (
+    local.filter((n) => !n.isRead).length +
+    server.filter((n) => isBellUnread(n, userId, email)).length
   );
 }
 
@@ -146,6 +168,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   currentUserId: null,
   currentUserEmail: null,
   unreadCount: 0,
+  bellUnreadCount: 0,
   pendingCount: 0,
   lastResolvedCommand: null,
 
@@ -165,6 +188,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           nextUid,
           nextEmail
         ),
+        bellUnreadCount: computeBellUnread(
+          state.notifications,
+          state.serverNotifications,
+          nextUid,
+          nextEmail
+        ),
         pendingCount: computePendingCount(
           state.serverNotifications,
           nextUid,
@@ -173,7 +202,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       };
     }),
 
-  addToast: (type, message, duration = 5000, title) => {
+  addToast: (type, message, duration = 5000, title, persistInList = true) => {
     const id =
       typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
@@ -183,6 +212,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       typeof message === "string" ? message : extractErrorMessage(message);
 
     set((state) => {
+      if (!persistInList) {
+        return {
+          toasts: [...state.toasts, { id, type, message: safeMessage, title, duration }],
+        };
+      }
       const newNotif: NotificationItem = {
         id,
         type,
@@ -196,6 +230,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         toasts: [...state.toasts, { id, type, message: safeMessage, title, duration }],
         notifications: updatedNotifications,
         unreadCount: computeTotalUnread(
+          updatedNotifications,
+          state.serverNotifications,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
+        bellUnreadCount: computeBellUnread(
           updatedNotifications,
           state.serverNotifications,
           state.currentUserId,
@@ -227,9 +267,37 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         notifications: updatedLocal,
         serverNotifications: updatedServer,
         unreadCount: 0,
+        bellUnreadCount: 0,
       };
     });
     void get().markAllServerRead();
+  },
+
+  markAllBellAsRead: () => {
+    set((state) => {
+      const updatedLocal = state.notifications.map((n) => ({ ...n, isRead: true }));
+      const updatedServer = state.serverNotifications.map((n) =>
+        isApprovalNotification(n) ? n : { ...n, is_read: true }
+      );
+      return {
+        notifications: updatedLocal,
+        serverNotifications: updatedServer,
+        unreadCount: computeTotalUnread(
+          updatedLocal,
+          updatedServer,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
+        bellUnreadCount: 0,
+      };
+    });
+    if (typeof fetch !== "function") return;
+    void fetch("/api/proxy/v1/notifications/read-all?exclude_approvals=true", {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => {
+      // ignore
+    });
   },
 
   clearNotifications: () =>
@@ -237,6 +305,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       notifications: [],
       serverNotifications: [],
       unreadCount: 0,
+      bellUnreadCount: 0,
       pendingCount: 0,
       lastResolvedCommand: null,
     }),
@@ -273,6 +342,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             state.currentUserId,
             state.currentUserEmail
           ),
+          bellUnreadCount: computeBellUnread(
+            state.notifications,
+            items,
+            state.currentUserId,
+            state.currentUserEmail
+          ),
           pendingCount: effectivePending,
         };
       });
@@ -301,6 +376,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           state.currentUserId,
           state.currentUserEmail
         ),
+        bellUnreadCount: computeBellUnread(
+          state.notifications,
+          nextServer,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
         pendingCount: computePendingCount(
           nextServer,
           state.currentUserId,
@@ -317,7 +398,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         get().currentUserEmail
       );
       if (item.action_status === "PENDING" && !ownPending) {
-        get().addToast("warning", item.message || item.title, 6000, item.title);
+        get().addToast("warning", item.message || item.title, 6000, item.title, false);
       } else if (item.category === "AI_RESULT") {
         const tType: ToastType =
           item.action_status === "APPROVED"
@@ -325,7 +406,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             : item.action_status === "REJECTED"
             ? "error"
             : "info";
-        get().addToast(tType, item.message || item.title, 6000, item.title);
+        get().addToast(tType, item.message || item.title, 6000, item.title, false);
+      } else if (item.category === "CHAT_MENTION") {
+        get().addToast("info", item.message || item.title, 6000, item.title, false);
       }
     }
   },
@@ -338,6 +421,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       return {
         serverNotifications: nextServer,
         unreadCount: computeTotalUnread(
+          state.notifications,
+          nextServer,
+          state.currentUserId,
+          state.currentUserEmail
+        ),
+        bellUnreadCount: computeBellUnread(
           state.notifications,
           nextServer,
           state.currentUserId,
@@ -444,6 +533,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         return {
           serverNotifications: nextServer,
           unreadCount: computeTotalUnread(
+            state.notifications,
+            nextServer,
+            state.currentUserId,
+            state.currentUserEmail
+          ),
+          bellUnreadCount: computeBellUnread(
             state.notifications,
             nextServer,
             state.currentUserId,

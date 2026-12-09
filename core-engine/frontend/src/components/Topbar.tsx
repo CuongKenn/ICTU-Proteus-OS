@@ -22,12 +22,10 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const pathname = usePathname();
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
-  const pendingCount = useNotificationStore((s) => s.pendingCount);
+  const bellUnreadCount = useNotificationStore((s) => s.bellUnreadCount);
   const fetchServerNotifications = useNotificationStore(
     (s) => s.fetchServerNotifications
   );
-  const badgeCount = pendingCount > 0 ? pendingCount : unreadCount;
 
   const handleLogout = async () => {
     try {
@@ -103,14 +101,14 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             aria-label="Thông báo"
           >
             <Bell className="w-[18px] h-[18px]" />
-            {badgeCount > 0 && (
+            {bellUnreadCount > 0 && (
               <span
                 className="absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[10px] font-semibold text-white rounded-full flex items-center justify-center pointer-events-none tabular-nums"
                 style={{
-                  background: pendingCount > 0 ? "var(--amber)" : "var(--rose)",
+                  background: "var(--rose)",
                 }}
               >
-                {badgeCount > 99 ? "99+" : badgeCount}
+                {bellUnreadCount > 99 ? "99+" : bellUnreadCount}
               </span>
             )}
           </button>

@@ -30,6 +30,8 @@ interface SsoEmbedProps {
   className?: string;
   /** Key lưu trạng thái đã SSO xong (localStorage). Mỗi dịch vụ 1 key. */
   storageKey?: string;
+  /** Đường dẫn con hợp lệ (VD: /team/channels/town-square) để mở thẳng trong iframe. */
+  initialPath?: string | null;
 }
 
 function stripTrailingSlash(url: string): string {
@@ -56,6 +58,7 @@ export const SsoEmbed: React.FC<SsoEmbedProps> = ({
   title,
   className = "",
   storageKey,
+  initialPath,
 }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [iframeKey, setIframeKey] = useState(0);
@@ -92,7 +95,14 @@ export const SsoEmbed: React.FC<SsoEmbedProps> = ({
     () => (ssoUrl ? stripTrailingSlash(ssoUrl) : safeBase),
     [ssoUrl, safeBase]
   );
-  const embedSrc = safeBase;
+  const safeInitialPath = useMemo(() => {
+    const raw = (initialPath || "").trim();
+    if (!raw || !/^\/[a-zA-Z0-9/_-]+$/.test(raw)) {
+      return "";
+    }
+    return raw;
+  }, [initialPath]);
+  const embedSrc = `${safeBase}${safeInitialPath}`;
   const isEmbedUrlSafe = isSafeEmbedUrl(embedSrc);
 
   const openInNewTab = (url: string) => {

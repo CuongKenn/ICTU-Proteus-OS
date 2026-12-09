@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     MATTERMOST_BOT_TOKEN: str = ""
     MATTERMOST_WEBHOOK_SECRET: str = ""
     MATTERMOST_SYSTEM_CHANNEL_ID: str = ""
+    MATTERMOST_MENTION_SYNC_ENABLED: bool = True
+    MATTERMOST_MENTION_POLL_INTERVAL_SECONDS: int = 5
 
     # ─── Outline (Knowledge Base) ──────────────────────────────────
     OUTLINE_URL: str = "http://localhost:3000"

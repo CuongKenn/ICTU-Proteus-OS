@@ -501,6 +501,30 @@ async def lifespan(app: FastAPI):
             coalesce=True,
         )
 
+    if settings.MATTERMOST_MENTION_SYNC_ENABLED:
+        from app.workers.mattermost_mention_worker import MattermostMentionWorker
+
+        mention_worker = MattermostMentionWorker(
+            session_factory=AsyncSessionLocal,
+            redis_client=getattr(app.state, "redis_client", None),
+        )
+
+        async def run_mattermost_mention_sync() -> None:
+            """Đồng bộ @username/@all/@channel từ Mattermost sang Thông báo."""
+            try:
+                await mention_worker.poll_once()
+            except Exception as exc:
+                logger.warning("Mattermost mention sync skipped: %s", exc)
+
+        scheduler.add_job(
+            run_mattermost_mention_sync,
+            "interval",
+            seconds=max(3, settings.MATTERMOST_MENTION_POLL_INTERVAL_SECONDS),
+            id="mattermost_mention_sync",
+            max_instances=1,
+            coalesce=True,
+        )
+
     scheduler.start()
     # Khởi động Event Subscriber Worker (Redis Pub/Sub)
     manifest_parser = LocalManifestParser()

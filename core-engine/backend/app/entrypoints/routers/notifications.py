@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.adapters.external.n8n_adapter import N8nAdapterError
 from app.adapters.repositories.base import AbstractAuditLogRepository
 from app.adapters.repositories.notification_repo import (
+    APPROVAL_CATEGORIES,
     SQLAlchemyNotificationRepository,
     is_notification_visible_to_user,
 )
@@ -247,10 +248,19 @@ async def mark_notification_read(
     summary="Đánh dấu toàn bộ thông báo của người dùng đã đọc",
 )
 async def mark_all_notifications_read(
+    exclude_approvals: bool = Query(default=False),
     ctx: TenantContext = Depends(get_current_tenant_context),
     repo: SQLAlchemyNotificationRepository = Depends(get_notification_repo_write),
 ) -> dict[str, Any]:
-    count = await repo.mark_all_read(ctx.tenant_id, ctx.user_id, ctx.roles)
+    if exclude_approvals:
+        count = await repo.mark_all_read(
+            ctx.tenant_id,
+            ctx.user_id,
+            ctx.roles,
+            exclude_categories=APPROVAL_CATEGORIES,
+        )
+    else:
+        count = await repo.mark_all_read(ctx.tenant_id, ctx.user_id, ctx.roles)
     await repo.commit()
     return {"marked_count": count}
 
