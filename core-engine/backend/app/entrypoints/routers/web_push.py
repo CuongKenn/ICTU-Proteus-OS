@@ -3,8 +3,6 @@
 
 """Entrypoint — PWA Web Push Subscription & Dispatch Router (VAPID)."""
 
-from __future__ import annotations
-
 import asyncio
 import logging
 import uuid
