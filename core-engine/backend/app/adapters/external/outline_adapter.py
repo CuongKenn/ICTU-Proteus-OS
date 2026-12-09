@@ -84,7 +84,7 @@ class OutlineAdapter(AbstractDocumentSourcePort):
             url, headers=self.headers, json=payload, timeout=timeout
         )
         if (
-            response.status_code == 405
+            getattr(response, "status_code", None) == 405
             and self.base_url.startswith("http://")
             and "X-Forwarded-Proto" not in self.headers
         ):
