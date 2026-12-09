@@ -345,6 +345,31 @@ class DSLValidator:
         if not isinstance(params, dict):
             raise DSLInvalidParametersError("Parameters phải là một JSON object.")
 
+        if hasattr(self.manifest_parser, "resolve_plugin_dir"):
+            plugin_root = self.manifest_parser.resolve_plugin_dir(db_plugin_code)
+            if plugin_root is not None:
+                ui_schema_file = Path(plugin_root) / "ui_schema.json"
+                if ui_schema_file.is_file():
+                    import json
+
+                    from app.core.use_cases.plugin_contract_verifier import (
+                        validate_action_payload_against_ui_schema,
+                    )
+
+                    try:
+                        ui_schema = json.loads(
+                            ui_schema_file.read_text(encoding="utf-8-sig")
+                        )
+                    except (OSError, json.JSONDecodeError):
+                        ui_schema = None
+                    val_errors = validate_action_payload_against_ui_schema(
+                        workflow_id, params, ui_schema
+                    )
+                    if val_errors:
+                        raise DSLInvalidParametersError(
+                            "Dữ liệu đầu vào không hợp lệ: " + "; ".join(val_errors)
+                        )
+
         try:
             verifier = Z3FormalVerifier(tenant_id=self.tenant_id, user_id=self.user_id)
             verifier.verify_dsl(dsl_payload)

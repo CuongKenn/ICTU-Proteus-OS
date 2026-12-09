@@ -319,6 +319,30 @@ class PluginActionUseCase:
             user_roles=ctx.roles,
             action=effective_action,
         )
+
+        # Kiểm định đầu vào dựa trên ui_schema.json (nếu có) trước khi gọi n8n
+        plugin_root = self._resolve_plugin_root(plugin_code)
+        if plugin_root is not None:
+            ui_schema_file = plugin_root / "ui_schema.json"
+            if ui_schema_file.is_file():
+                from app.core.use_cases.plugin_contract_verifier import (
+                    validate_action_payload_against_ui_schema,
+                )
+
+                try:
+                    ui_schema = json.loads(
+                        ui_schema_file.read_text(encoding="utf-8-sig")
+                    )
+                except (OSError, json.JSONDecodeError):
+                    ui_schema = None
+                val_errors = validate_action_payload_against_ui_schema(
+                    effective_action, payload, ui_schema
+                )
+                if val_errors:
+                    raise DSLInvalidParametersError(
+                        "Dữ liệu đầu vào không hợp lệ: " + "; ".join(val_errors)
+                    )
+
         webhook_url = self._resolve_webhook_url(
             plugin_code, wf, tenant_id=ctx.tenant_id
         )
