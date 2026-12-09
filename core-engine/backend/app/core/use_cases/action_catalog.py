@@ -543,7 +543,7 @@ def _build_plugin_read_description(manifest_parser: Any, manifest: Any) -> str:
     )
 
 
-def render_for_prompt(actions: list[CatalogAction], limit: int = 60) -> str:
+def render_for_prompt(actions: list[CatalogAction], limit: int = 80) -> str:
     if len(actions) <= limit:
         return "\n".join(
             f'- "{a.action}" (effect gợi ý: {a.effect_hint}) {a.description}'

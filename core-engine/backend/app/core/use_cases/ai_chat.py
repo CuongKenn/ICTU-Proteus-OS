@@ -71,6 +71,24 @@ _FALLBACK_REPLY = (
     "nghỉ phép, tri thức nội bộ hoặc thực hiện các tác vụ quản trị "
     "(cần phê duyệt). Bạn cần gì?"
 )
+_DEFAULT_EMPTY_GREETING = "Xin chào! Tôi có thể giúp gì cho bạn?"
+
+
+def _is_non_retryable_user_failure(
+    status: AICommandStatus,
+    message: str | None,
+    result: Any,
+) -> bool:
+    """Trả True khi lỗi cần người dùng bổ sung dữ liệu hoặc không có quyền — ReAct không nên retry."""
+    if status != AICommandStatus.FAILED:
+        return False
+    if isinstance(result, dict) and result.get("missing_fields"):
+        return True
+    msg = str(message or "").strip()
+    if msg.startswith(("Bạn chưa có quyền", "Bạn hiện chỉ có quyền")):
+        return True
+    return False
+
 
 _MAX_DATA_ITEMS = 10
 """Số bản ghi tối đa đính kèm vào message (chống spam chat)."""
@@ -411,6 +429,13 @@ class AIChatUseCase:
             "- Trích xuất đầy đủ vào `parameters`: `raw_input` (nguyên văn), `target_name`, "
             "`table`, `context_hint` (nếu có), và `updates` chứa đúng `<column_key>` cùng "
             "giá trị mới.\n\n"
+            "Quy tắc chọn action THÊM / TẠO MỚI bản ghi:\n"
+            "- Khi người dùng yêu cầu thêm, tạo mới hoặc đăng ký bản ghi (VD: thêm nhân "
+            "viên, tạo đơn nghỉ phép, tạo khách hàng, tạo ticket...) kể cả khi chỉ mới "
+            "nêu một phần thông tin (VD chỉ có họ tên): LUÔN chọn action write/create "
+            "tương ứng (VD `hr.wf_employee_onboarding`, `*_create`, `wf_leave_request`...), "
+            "KHÔNG dùng `core.chat.reply` để tự từ chối hay hỏi lại vì hệ thống sẽ tự "
+            "kiểm tra trường bắt buộc và hướng dẫn người dùng.\n\n"
             "Xử lý hội thoại, tra cứu, lọc & phân tích đa phân hệ:\n"
             "- Yêu cầu tra cứu danh sách, lọc theo điều kiện (trạng thái, phòng ban, "
             "giá trị, thời gian...), thống kê, đếm hoặc tổng hợp dữ liệu trên BẤT KỲ "
@@ -609,7 +634,7 @@ class AIChatUseCase:
             logger.warning("Không dựng được catalog động, dùng fallback: %s", e)
             catalog = []
         action_list = (
-            render_for_prompt(catalog, limit=40) if catalog else FALLBACK_PROMPT_ACTIONS
+            render_for_prompt(catalog, limit=60) if catalog else FALLBACK_PROMPT_ACTIONS
         )
 
         def _obs_text(o: dict[str, Any]) -> str:
@@ -637,7 +662,11 @@ class AIChatUseCase:
             f"Tools khả dụng:\n{action_list}\n\n"
             "Quy tắc effect: read (trả lời ngay), write (1 duyệt), "
             "critical (2 duyệt).\n"
-            'Chào hỏi/linh tinh → dùng "core.chat.reply".\n'
+            'Nếu dùng "core.chat.reply", BẮT BUỘC truyền '
+            '"parameters": {"reply": "<câu trả lời tiếng Việt>"}.\n'
+            "Nếu bước trước thất bại do thiếu thông tin bắt buộc từ người dùng hoặc "
+            "không đủ quyền RBAC, HÃY trả về "
+            '{"thought": "<lý do>", "finish": true}.\n'
             "CHỈ trả về JSON, không text thừa:\n"
             '- Còn việc cần làm: {"thought": "<suy luận ngắn gọn vì sao chọn '
             'bước này>", "next_action": {"action": "...", "effect": "...", '
@@ -777,10 +806,17 @@ class AIChatUseCase:
         # Step mồi: chạy ngay không tốn thêm LLM call.
         first, rest = seed_plan[0], seed_plan[1:]
         first_status, first_z3 = await _do_step(1, first)
-        if first_status == AICommandStatus.PENDING_APPROVAL or (
-            isinstance(first_z3, dict) and first_z3.get("verified") is False
+        first_outcome = outcomes[-1]
+        if (
+            first_status == AICommandStatus.PENDING_APPROVAL
+            or (isinstance(first_z3, dict) and first_z3.get("verified") is False)
+            or _is_non_retryable_user_failure(
+                first_status,
+                first_outcome.get("message"),
+                first_outcome.get("result"),
+            )
         ):
-            # Dừng chờ duyệt hoặc khi bị Z3 Poka-yoke chặn cứng (UNSAT).
+            # Dừng chờ duyệt, bị Z3 UNSAT, hoặc lỗi thiếu dữ liệu/không đủ quyền.
             return await self._finish(
                 outcomes,
                 total_hint,
@@ -830,8 +866,15 @@ class AIChatUseCase:
                 break
             suggestion = []
             st, step_z3 = await _do_step(len(outcomes) + 1, nxt)
-            if st == AICommandStatus.PENDING_APPROVAL or (
-                isinstance(step_z3, dict) and step_z3.get("verified") is False
+            last_outcome = outcomes[-1]
+            if (
+                st == AICommandStatus.PENDING_APPROVAL
+                or (isinstance(step_z3, dict) and step_z3.get("verified") is False)
+                or _is_non_retryable_user_failure(
+                    st,
+                    last_outcome.get("message"),
+                    last_outcome.get("result"),
+                )
             ):
                 break
             # FAILED: cho LLM 1 cơ hội cứu ở vòng sau (obs đã ghi) —
@@ -1091,6 +1134,28 @@ class AIChatUseCase:
         done = [o for o in outcomes if o["status"] == AICommandStatus.COMPLETED.value]
         last = outcomes[-1]
         if last["status"] == AICommandStatus.COMPLETED.value:
+            # Chống trường hợp core.chat.reply rỗng đè lên lỗi thật từ step trước.
+            if (
+                last.get("action") == "core.chat.reply"
+                and str(last.get("result") or "").strip() == _DEFAULT_EMPTY_GREETING
+            ):
+                failed_earlier = [
+                    o
+                    for o in outcomes[:-1]
+                    if o.get("status") == AICommandStatus.FAILED.value
+                ]
+                if failed_earlier:
+                    result_err: dict[str, Any] = {
+                        "plan_total": total_hint,
+                        "steps": outcomes,
+                    }
+                    if thoughts:
+                        result_err["thoughts"] = thoughts
+                    return (
+                        AICommandStatus.FAILED,
+                        _format_failed_reply(failed_earlier[-1], len(outcomes)),
+                        result_err,
+                    )
             # Reply trò chuyện thuần túy: trả thẳng nội dung, bỏ wrapper kỹ thuật
             # để UI nào cũng hiển thị sạch.
             if (
