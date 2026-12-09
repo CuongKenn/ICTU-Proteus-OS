@@ -13,6 +13,7 @@ import re
 import shutil
 import unicodedata
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -225,6 +226,33 @@ def _sql_type_for_column(field_type: str, col_key: str) -> str:
     return "VARCHAR(255)"
 
 
+def _normalize_sql_date(value: Any) -> str | None:
+    """Chuẩn hóa ngày mẫu về YYYY-MM-DD; trả None nếu không hợp lệ để tránh lỗi SQL."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    iso_m = re.match(r"^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$", raw)
+    if iso_m:
+        candidate = iso_m.group(1)
+        try:
+            datetime.strptime(candidate, "%Y-%m-%d")
+            return candidate
+        except ValueError:
+            return None
+    dmy_m = re.match(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$", raw)
+    if dmy_m:
+        day, month, year = (
+            int(dmy_m.group(1)),
+            int(dmy_m.group(2)),
+            int(dmy_m.group(3)),
+        )
+        try:
+            return datetime(year, month, day).strftime("%Y-%m-%d")
+        except ValueError:
+            return None
+    return None
+
+
 def _sql_literal(value: Any, field_type: str) -> str:
     if value is None or value == "":
         if field_type == "number":
@@ -236,6 +264,9 @@ def _sql_literal(value: Any, field_type: str) -> str:
             return str(int(num)) if num.is_integer() else str(num)
         except (TypeError, ValueError):
             return "0"
+    if field_type == "date":
+        iso = _normalize_sql_date(value)
+        return f"'{iso}'" if iso else "NULL"
     escaped = str(value).replace("'", "''")
     return f"'{escaped}'"
 

@@ -60,4 +60,34 @@ describe("studioBlueprint", () => {
     expect(rebuilt.manifestYaml).toContain("reviewed: true");
     expect(rebuilt.seedSql).toContain("CREATE TABLE IF NOT EXISTS quan_audit");
   });
+
+  it("normalizes DD/MM/YYYY seed dates to YYYY-MM-DD and converts invalid dates to NULL", () => {
+    const bp = buildDeterministicBlueprint("Quản lý Sự kiện", "Quản lý sự kiện doanh nghiệp");
+    const tab = bp.uiSchema.tabs[0];
+    const nextUi = {
+      ...bp.uiSchema,
+      tabs: [
+        {
+          ...tab,
+          columns: [
+            { key: "name", label: "Tên", type: "text" as const, required: true },
+            { key: "event_date", label: "Ngày tổ chức", type: "date" as const, required: false },
+            { key: "status", label: "Trạng thái", type: "select" as const, required: true },
+          ],
+        },
+      ],
+    };
+    const rebuilt = rebuildArtifactsFromUiSchema(bp.codeName, nextUi, {
+      [tab.table]: [
+        { name: "Hội thảo A", event_date: "08/12/2026", status: "ACTIVE" },
+        { name: "Hội thảo B", event_date: "Chưa xác định", status: "PENDING" },
+        { name: "Hội thảo C", event_date: "2026-02-31", status: "PENDING" },
+      ],
+    });
+    expect(rebuilt.seedSql).toContain("'2026-12-08'");
+    expect(rebuilt.seedSql).not.toContain("'08/12/2026'");
+    expect(rebuilt.seedSql).not.toContain("'Chưa xác định'");
+    expect(rebuilt.seedSql).not.toContain("'2026-02-31'");
+    expect(rebuilt.seedSql).toContain("NULL");
+  });
 });

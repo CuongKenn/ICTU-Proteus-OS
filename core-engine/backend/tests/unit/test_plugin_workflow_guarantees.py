@@ -840,3 +840,99 @@ async def test_n8n_adapter_get_latest_failed_execution():
 
     client.get.side_effect = httpx.ConnectError("down")
     assert await adapter.get_latest_failed_execution("wf-1") is None
+
+
+@pytest.mark.asyncio
+async def test_install_smoke_test_retries_transient_404_then_succeeds_or_fails(
+    tmp_path,
+):
+    ctx = TenantContext(
+        tenant_id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        roles=["superadmin"],
+    )
+    wf_json = {
+        "nodes": [
+            {
+                "name": "Webhook",
+                "type": "n8n-nodes-base.webhook",
+                "parameters": {"path": "custom-items-read"},
+            }
+        ],
+        "connections": {},
+    }
+    uc, plugin_repo, n8n = _build_install_uc(
+        tmp_path,
+        [
+            {
+                "id": "wf_custom_items_read",
+                "file": "workflows/items_read.json",
+                "name": "Read",
+                "trigger": "webhook",
+            }
+        ],
+        {"workflows/items_read.json": wf_json},
+    )
+    n8n.trigger_webhook.side_effect = [
+        N8nAdapterError("n8n trigger_webhook failed: HTTP 404 — not registered"),
+        {"data": [], "count": 0},
+    ]
+
+    with (
+        patch("app.core.use_cases.plugin_install.RoleRepository") as rr_cls,
+        patch(
+            "app.core.use_cases.plugin_install.asyncio.sleep", new=AsyncMock()
+        ) as mock_sleep,
+    ):
+        rr_cls.return_value.list_by_tenant = AsyncMock(return_value=[])
+        await uc.execute(ctx, "custom-module")
+
+    assert n8n.trigger_webhook.await_count == 2
+    mock_sleep.assert_awaited_once_with(1.0)
+    assert plugin_repo.update_status.call_args.kwargs["status"] == PluginStatus.ACTIVE
+
+    # Hết 3 lần vẫn 404 -> phải fail & rollback
+    uc2, plugin_repo2, n8n2 = _build_install_uc(
+        tmp_path,
+        [
+            {
+                "id": "wf_custom_items_read",
+                "file": "workflows/items_read.json",
+                "name": "Read",
+                "trigger": "webhook",
+            }
+        ],
+        {"workflows/items_read.json": wf_json},
+    )
+    n8n2.trigger_webhook.side_effect = N8nAdapterError(
+        "n8n trigger_webhook failed: HTTP 404 — The requested webhook is not registered"
+    )
+    n8n2.get_latest_failed_execution.return_value = None
+    with (
+        patch("app.core.use_cases.plugin_install.RoleRepository") as rr_cls,
+        patch(
+            "app.core.use_cases.plugin_install.asyncio.sleep", new=AsyncMock()
+        ) as mock_sleep2,
+    ):
+        rr_cls.return_value.list_by_tenant = AsyncMock(return_value=[])
+        with pytest.raises(PluginInstallError, match="404"):
+            await uc2.execute(ctx, "custom-module")
+
+    assert n8n2.trigger_webhook.await_count == 3
+    assert mock_sleep2.await_count == 2
+    n8n2.delete_workflow.assert_awaited_once_with("wf-101")
+    assert (
+        plugin_repo2.update_status.call_args.kwargs["status"]
+        == PluginStatus.FAILED_DIRTY
+    )
+
+
+def test_studio_sql_literal_normalizes_dates():
+    from app.ai.studio_blueprint import _sql_literal
+
+    assert _sql_literal("2026-12-08", "date") == "'2026-12-08'"
+    assert _sql_literal("2026-12-08T10:30:00Z", "date") == "'2026-12-08'"
+    assert _sql_literal("08/12/2026", "date") == "'2026-12-08'"
+    assert _sql_literal("8-12-2026", "date") == "'2026-12-08'"
+    assert _sql_literal("2026-02-31", "date") == "NULL"
+    assert _sql_literal("Chưa xác định", "date") == "NULL"

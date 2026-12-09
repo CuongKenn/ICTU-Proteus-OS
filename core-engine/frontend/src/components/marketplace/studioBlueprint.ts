@@ -402,6 +402,38 @@ function sqlTypeForCol(col: StudioColumn): string {
   return "VARCHAR(255)";
 }
 
+function normalizeSqlDate(val: unknown): string | null {
+  const raw = String(val ?? "").trim();
+  if (!raw) return null;
+
+  const isValidCalendarDate = (year: number, month: number, day: number): string | null => {
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (
+      dt.getUTCFullYear() !== year ||
+      dt.getUTCMonth() + 1 !== month ||
+      dt.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    const mm = String(month).padStart(2, "0");
+    const dd = String(day).padStart(2, "0");
+    return `${String(year).padStart(4, "0")}-${mm}-${dd}`;
+  };
+
+  const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    return isValidCalendarDate(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
+  }
+
+  const dmyMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmyMatch) {
+    return isValidCalendarDate(Number(dmyMatch[3]), Number(dmyMatch[2]), Number(dmyMatch[1]));
+  }
+
+  return null;
+}
+
 function sqlLiteral(val: unknown, type: StudioFieldType): string {
   if (val === undefined || val === null || val === "") {
     return type === "number" ? "0" : "NULL";
@@ -409,6 +441,10 @@ function sqlLiteral(val: unknown, type: StudioFieldType): string {
   if (type === "number") {
     const n = Number(val);
     return Number.isFinite(n) ? String(n) : "0";
+  }
+  if (type === "date") {
+    const iso = normalizeSqlDate(val);
+    return iso ? `'${iso}'` : "NULL";
   }
   return `'${String(val).replace(/'/g, "''")}'`;
 }
