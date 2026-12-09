@@ -8,6 +8,7 @@
 // QUY TẮC: mọi gọi API qua BffClient tới /api/proxy, KHÔNG bao giờ gửi mã
 // định danh tenant (tenant suy ra từ session ở BFF/dispatcher).
 import type {
+  DirectoryMember,
   Milestone,
   Project,
   ProjectStatus,
@@ -218,6 +219,7 @@ export type DemoReason =
   | 'offline'; // không tới được BFF
 
 export interface ProjectStore {
+  listMembers(): Promise<DirectoryMember[]>;
   listProjects(): Promise<Project[]>;
   createProject(input: Omit<Project, 'id'>): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
@@ -304,13 +306,25 @@ function toTask(r: Record<string, unknown>): ProjectTask {
     due_date: String(r.due_date ?? '').slice(0, 10),
     priority: (r.priority as TaskPriority) ?? 'MEDIUM',
     status: (r.status as TaskStatus) ?? 'TODO',
+    completion_summary: r.completion_summary == null ? null : String(r.completion_summary),
   };
 }
+
+const DEMO_MEMBERS: DirectoryMember[] = [
+  { id: '00000000-0000-4000-8000-000000000001', name: 'Trần Thị Bình', email: 'binh.tt@company.local' },
+  { id: '00000000-0000-4000-8000-000000000002', name: 'Lê Văn Cường', email: 'cuong.lv@company.local' },
+  { id: '00000000-0000-4000-8000-000000000003', name: 'Nguyễn Văn An', email: 'an.nv@company.local' },
+  { id: '00000000-0000-4000-8000-000000000004', name: 'Phạm Thị Dung', email: 'dung.pt@company.local' },
+  { id: '00000000-0000-4000-8000-000000000005', name: 'Hoàng Minh Đức', email: 'duc.hm@company.local' },
+];
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Demo store: bọc mock sync thành async (giữ nguyên localStorage). */
 export function createDemoStore(): ProjectStore {
   const m = createMockRepo();
   return {
+    async listMembers() { return DEMO_MEMBERS; },
     async listProjects() { return m.listProjects(); },
     async createProject(i) { return m.createProject(i); },
     async updateProject(id, p) { return m.updateProject(id, p); },
@@ -340,11 +354,53 @@ export function createLiveStore(client: BffClient): ProjectStore {
     return res.rows ?? [];
   };
   return {
+    async listMembers() {
+      const seen = new Map<string, DirectoryMember>();
+      const pushMember = (idRaw: unknown, nameRaw: unknown, emailRaw?: unknown) => {
+        const id = String(idRaw ?? '').trim();
+        if (!UUID_RE.test(id) || seen.has(id)) return;
+        const email = emailRaw ? String(emailRaw).trim() : '';
+        const name = String(nameRaw ?? '').trim() || email || id;
+        seen.set(id, { id, name, ...(email ? { email } : {}) });
+      };
+      try {
+        const users = await client.get<Array<Record<string, unknown>>>('/v1/users');
+        if (Array.isArray(users)) {
+          for (const u of users) {
+            if (u?.is_active === false) continue;
+            pushMember(u?.id, u?.full_name, u?.email);
+          }
+        }
+      } catch {
+        /* user không có quyền users.read → fallback HR hoặc auth/me */
+      }
+      if (seen.size === 0) {
+        try {
+          const hrRes = await client.get<{ rows?: Array<Record<string, unknown>> }>(
+            '/v1/plugins/hr-module/records/hr_employees?limit=100',
+          );
+          for (const emp of hrRes?.rows ?? []) {
+            pushMember(emp?.id, emp?.full_name ?? emp?.employee_code, emp?.email);
+          }
+        } catch {
+          /* hr-module chưa cài hoặc chưa có quyền */
+        }
+      }
+      if (seen.size === 0) {
+        try {
+          const me = await client.get<Record<string, unknown>>('/v1/auth/me');
+          pushMember(me?.id ?? me?.user_id, me?.full_name, me?.email);
+        } catch {
+          /* bỏ qua */
+        }
+      }
+      return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    },
     async listProjects() {
       return (await rows<Record<string, unknown>>('project_projects')).map(toProject);
     },
     async createProject(i) {
-      const isUuid = (val?: string | null) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
+      const isUuid = (val?: string | null) => !!val && UUID_RE.test(val);
       return toProject(await client.post(`${R}/project_projects`, {
         code: i.code,
         name: i.name,
@@ -358,8 +414,8 @@ export function createLiveStore(client: BffClient): ProjectStore {
       }));
     },
     async updateProject(id, p) {
-      const isUuid = (val?: string | null) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
-      const payload: any = { ...p };
+      const isUuid = (val?: string | null) => !!val && UUID_RE.test(val);
+      const { manager_name: _mn, ...payload } = p as any;
       if ('manager_id' in payload) payload.manager_id = isUuid(payload.manager_id) ? payload.manager_id : null;
       if ('start_date' in payload) payload.start_date = payload.start_date || null;
       if ('end_date' in payload) payload.end_date = payload.end_date || null;
@@ -414,8 +470,8 @@ export function createLiveStore(client: BffClient): ProjectStore {
       await client.patch(`${R}/project_tasks/${id}`, { status });
     },
     async updateTask(id, p) {
-      const isUuid = (val?: string | null) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
-      const payload: any = { ...p };
+      const isUuid = (val?: string | null) => !!val && UUID_RE.test(val);
+      const { assignee_name: _an, ...payload } = p as any;
       if ('milestone_id' in payload) payload.milestone_id = isUuid(payload.milestone_id) ? payload.milestone_id : null;
       if ('assignee_id' in payload) payload.assignee_id = isUuid(payload.assignee_id) ? payload.assignee_id : null;
       if ('due_date' in payload) payload.due_date = payload.due_date || null;

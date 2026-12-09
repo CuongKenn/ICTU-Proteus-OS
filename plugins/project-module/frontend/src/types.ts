@@ -10,6 +10,12 @@ export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'REVIEW' | 'DONE';
 
 export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 
+export interface DirectoryMember {
+  id: string;
+  name: string;
+  email?: string;
+}
+
 export interface Project {
   id: string;
   code: string;
@@ -43,6 +49,7 @@ export interface ProjectTask {
   due_date: string; // YYYY-MM-DD
   priority: TaskPriority;
   status: TaskStatus;
+  completion_summary?: string | null;
 }
 
 export interface TaskComment {

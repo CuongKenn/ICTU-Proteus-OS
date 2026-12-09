@@ -145,8 +145,8 @@
       <text x="571" y="362" font-size="14" fill="#475569" text-anchor="middle">Micro-Kernel Core</text>
       <path d="M 571 372 L 571 386" fill="none" stroke="#1E3A8A" stroke-width="2" marker-end="url(#arrSolidNavy)" />
       <rect x="484" y="390" width="174" height="58" rx="6" fill="#FFFFFF" stroke="#1E3A8A" stroke-width="1.5" stroke-dasharray="4,3" />
-      <text x="571" y="414" font-size="15" font-weight="bold" fill="#1E3A8A" text-anchor="middle">9 Plugins Bus</text>
-      <text x="571" y="436" font-size="14" fill="#475569" text-anchor="middle">HR · CRM · Fin · Proj</text>
+      <text x="571" y="414" font-size="15" font-weight="bold" fill="#1E3A8A" text-anchor="middle">Plugin Ecosystem</text>
+      <text x="571" y="436" font-size="13" fill="#475569" text-anchor="middle">Manifest · SDK · Studio</text>
       <path d="M 571 448 L 571 468" fill="none" stroke="#D97706" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrDashAmber)" class="flow-dash-sm" />
       <rect x="484" y="472" width="174" height="74" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
       <g transform="translate(555, 478) scale(1.33333)" fill="#DC2626">

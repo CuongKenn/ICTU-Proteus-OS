@@ -6,6 +6,28 @@ Dự án tuân thủ theo nguyên tắc [Semantic Versioning](https://semver.org
 
 ## [Unreleased] - Sắp tới
 
+## [v1.4.0] - 2026-12-09
+
+### Added
+- [wiki/rag] Bổ sung script nạp tri thức chuẩn P.A.R.A lên Outline Wiki và đồng bộ Qdrant (`core-engine/backend/scripts/seed_outline_wiki.py`), mở quyền `read_write` mặc định cho toàn bộ nhân sự khi tạo không gian P.A.R.A trên Outline (`OutlineAdapter.create_collection`, nâng cấp tự động các collection `Private` cũ) (#1025, #1043).
+- [notifications/mattermost] Ẩn luồng phê duyệt AI, kết quả AI và cảnh báo SLA khỏi chuông thông báo topbar (chỉ giữ trên `/approvals`), đồng thời đồng bộ tự động `@username`, `@all`/`@channel` từ Mattermost sang thông báo của người dùng (#1019, #1021).
+- [rbac/studio] Nâng cấp vai trò Giám đốc (`general_manager`, `director`) lên quyền Super Admin đầy đủ và giới hạn quyền gỡ hoàn toàn plugin khỏi Marketplace chỉ dành cho Giám đốc; giới hạn quyền truy cập AI Plugin Studio cho Admin & Giám đốc (#1017).
+- [ai/poka-yoke] Hỗ trợ truy vấn đọc & thống kê an toàn đa phân hệ (`universal safe read`), phân tách chính sách nghỉ phép (`core.knowledge.search`) vs số dư/đơn nghỉ (`hr.wf_record_read`), chuẩn hóa 4 câu lệnh mẫu Proteus AI chạy thật end-to-end với RAG/HR/HITL/Z3 Poka-yoke và bảo toàn tham số âm để Z3 SMT chặn chính thức (#1005, #1029, #1039).
+
+### Changed
+- [digital-twin/v6.0] Tái thiết kế giao diện Digital Twin v6.0 theo 4 làn H-P-D-I, đồ thị Focus Mode hướng tâm và thuật toán sắp xếp chống chồng chéo thẻ GPS.
+- [mfe/ui] Nâng cấp biểu đồ, thẻ KPI, bảng dữ liệu và Kanban UX đồng bộ trên toàn bộ các plugin chính thức và AI Plugin Studio; cập nhật sơ đồ kiến trúc `architecture_flow_v3.svg` & cấu hình OpenAI API trong `README.md` (#1009).
+- [bi/metabase] Nâng cấp toàn diện Metabase BI Embedded v0.49 (phân tách dữ liệu theo tenant, tự động đồng bộ dashboard thứ cấp, portal overlay và cấu hình `METABASE_API_KEY` / `METABASE_ADMIN_*` trong `deploy/.env.example` & `docker-compose.yml`) (#1007).
+- [plugin/verification] Bắt buộc kiểm chứng hợp đồng runtime, chạy thử SQL thật (SQL dry-run), kích hoạt workflow n8n nghiêm ngặt và smoke test webhook khi cài đặt/xuất bản plugin; áp dụng duyệt HITL 1 cấp thống nhất kèm kiểm tra đủ trường bắt buộc trước HITL (`_deferred_fields` hỗ trợ `"bổ sung sau"`) (#1011, #1013).
+- [infra/rag] Tối ưu `QdrantAdapter` sang thuần async với đúng 1 singleton `TextEmbedding` (`FASTEMBED_THREADS=2`, volume `fastembed-cache`) chống OOM-kill backend, nâng mặc định `BACKEND_MEM_LIMIT=4g` / `BACKEND_CPUS=2.0`, bật SSE live stream + heartbeat `10s` và chống gọi đúp `/api/ai/command` (#1029, #1033).
+
+### Fixed
+- [core/stability] Khắc phục hàng loạt lỗi ổn định & bảo mật trong kiểm toán `develop` (#1003), sửa thiếu bước `COPY maturity-assessment/frontend` trong `plugins/mfe-gateway/Dockerfile` (#941) và tăng Nginx `large_client_header_buffers 4 64k` / `client_header_buffer_size 16k` tránh lỗi `400 Request Header Or Cookie Too Large` (#1031).
+- [plugin/install] Tự động retry HTTP 404/not registered thoáng qua khi smoke test n8n webhook và chuẩn hóa chuỗi ngày `DD/MM/YYYY` → `YYYY-MM-DD` (hoặc `NULL`) trong dữ liệu mẫu SQL (#1015).
+- [ai/chat] Dừng vòng lặp ReAct ngay khi thiếu trường bắt buộc hoặc bị từ chối quyền RBAC, không dùng `core.chat.reply` rỗng che lỗi thật (#1023).
+- [wiki/rag] Gửi header `X-Forwarded-Proto: https` khi gọi Outline nội bộ (#1027), dùng đúng ID collection Outline thay cho `tenant_id` khi ingest Qdrant để hết lỗi `403` (#1035), unescape `\[tenant:...\]` khi đối chiếu P.A.R.A tránh tạo trùng và tự gán đúng tên công ty (#1037).
+- [hr/approvals] Bỏ qua chuỗi trì hoãn (`bổ sung sau`, `chưa có`...) ở `email`, `department`, `employee_code` trong HR Onboarding để tự sinh email tạm `bo-sung-sau.<ten>@pending.local` duy nhất, trả HTTP `400` cho `ValueError` và đồng bộ lại danh sách phê duyệt (#1041).
+
 ## [v1.3.2] - 2026-12-08
 
 ### Added & Changed

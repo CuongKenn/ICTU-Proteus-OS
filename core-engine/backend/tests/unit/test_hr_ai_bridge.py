@@ -544,3 +544,77 @@ async def test_plugin_records_hr_leave_requests_blocks_exceeding_balance():
             "hr_leave_requests",
             {"employee_id": str(uuid.uuid4()), "duration_days": 15},
         )
+
+
+@pytest.mark.asyncio
+async def test_hr_bridge_onboarding_deferred_placeholders_generate_unique_pending_email():
+    tid = uuid.uuid4()
+    new_emp_id = uuid.uuid4()
+
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(
+        side_effect=[
+            _scalar_result(),  # set_config RLS
+            _scalar_result(
+                rows=[
+                    {
+                        "id": uuid.uuid4(),
+                        "employee_code": "NV001",
+                        "full_name": "Nhân viên cũ 1",
+                        "email": "bổ sung sau",
+                        "annual_leave_balance": 12,
+                        "department_id": None,
+                    },
+                    {
+                        "id": uuid.uuid4(),
+                        "employee_code": "NV002",
+                        "full_name": "Lê Khải Cũ",
+                        "email": "bo-sung-sau.lekhai@pending.local",
+                        "annual_leave_balance": 12,
+                        "department_id": None,
+                    },
+                ]
+            ),
+            _scalar_result(
+                rows=[
+                    {
+                        "id": uuid.uuid4(),
+                        "code": "MKT",
+                        "name": "Phòng Marketing",
+                    }
+                ]
+            ),
+            _scalar_result(one_row={"id": new_emp_id}),  # insert employee
+            _scalar_result(),  # onboarding task 1
+            _scalar_result(),  # onboarding task 2
+        ]
+    )
+    repo = MagicMock(_session=session)
+
+    handled, res = await execute_hr_write_action(
+        repo,
+        "hr.wf_employee_onboarding",
+        tid,
+        MagicMock(id=uuid.uuid4(), email="admin@ictu.edu.vn"),
+        {
+            "employee_name": "Lê Khải",
+            "email": "bổ sung sau",
+            "department": "bổ sung sau",
+            "employee_code": "bổ sung sau",
+            "position": "nhân viên",
+            "_deferred_fields": ["email", "department"],
+            "raw_input": (
+                "thêm nhân sự Lê Khải phòng ban bổ sung sau vị trí nhân viên email bổ sung sau"
+            ),
+        },
+    )
+
+    assert handled is True
+    assert res["employee_code"] == "NV003"
+    assert res["email"] == "Bổ sung sau"
+    assert res["username"] == "bo-sung-sau.lekhai2"
+    insert_bind = session.execute.await_args_list[3].args[1]
+    assert insert_bind["email"] == "bo-sung-sau.lekhai2@pending.local"
+    assert insert_bind["code"] == "NV003"
+    assert insert_bind["did"] is None
+    assert insert_bind["pos"] == "nhân viên"

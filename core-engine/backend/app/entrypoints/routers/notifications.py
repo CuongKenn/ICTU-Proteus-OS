@@ -335,7 +335,12 @@ async def act_on_notification(
                 approver_email=ctx.email,
                 reject_reason=body.reason,
             )
-        except (N8nAdapterError, ValueError, RuntimeError, SQLAlchemyError) as exc:
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Không thể thực thi yêu cầu phê duyệt: {exc}",
+            ) from exc
+        except (N8nAdapterError, RuntimeError, SQLAlchemyError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"Phê duyệt đã ghi nhận nhưng thực thi workflow thất bại: {exc}",
