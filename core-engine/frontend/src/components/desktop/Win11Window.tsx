@@ -4,16 +4,31 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ExternalLink, Minus, RotateCw, X } from "lucide-react";
+import {
+  ExternalLink,
+  LayoutGrid,
+  Minus,
+  Pin,
+  RotateCw,
+  X,
+} from "lucide-react";
 import { clsx } from "clsx";
 import {
+  BuiltinWin11View,
   SnapZone,
   Win11AppDefinition,
   Win11WindowInstance,
   Win11WindowRect,
-  buildOsWindowSrc,
   computeSnapRect,
 } from "./win11Types";
+import { Win11FluentAppBadge } from "./Win11WallpaperCanvas";
+
+const IFRAME_BEARING_VIEWS: BuiltinWin11View[] = [
+  "mattermost",
+  "outline-wiki",
+  "metabase",
+  "plugin-mfe",
+];
 
 interface Win11WindowProps {
   win: Win11WindowInstance;
@@ -28,6 +43,7 @@ interface Win11WindowProps {
   onMinimize: (instanceId: string) => void;
   onClose: (instanceId: string) => void;
   onSnap: (instanceId: string, zone: SnapZone) => void;
+  onToggleAlwaysOnTop: (instanceId: string) => void;
   onMoveResize: (instanceId: string, rect: Win11WindowRect) => void;
   onReload: (instanceId: string) => void;
   onOpenRouteFullPage: (route: string) => void;
@@ -47,20 +63,14 @@ export function Win11Window({
   onMinimize,
   onClose,
   onSnap,
+  onToggleAlwaysOnTop,
   onMoveResize,
   onReload,
   onOpenRouteFullPage,
   renderBuiltinContent,
 }: Win11WindowProps) {
   const [showSnapMenu, setShowSnapMenu] = useState(false);
-  const [iframeLoading, setIframeLoading] = useState(Boolean(win.route));
   const snapHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (win.route) {
-      setIframeLoading(true);
-    }
-  }, [win.route, win.reloadNonce]);
 
   useEffect(() => {
     return () => {
@@ -111,13 +121,15 @@ export function Win11Window({
       if (!hasMoved && Math.hypot(dx, dy) < 4) return;
       hasMoved = true;
 
-      // If window was snapped/maximized, unsnap proportionally under pointer
       if (currentSnap !== "none") {
         const restoredW = Math.min(win.restoreRect.width, stageWidth - 24);
         const restoredH = Math.min(win.restoreRect.height, stageHeight - 24);
         const ratio = Math.min(
           0.85,
-          Math.max(0.15, (startClientX - effectiveRect.x) / Math.max(1, effectiveRect.width))
+          Math.max(
+            0.15,
+            (startClientX - effectiveRect.x) / Math.max(1, effectiveRect.width)
+          )
         );
         baseRect = {
           x: Math.max(0, startClientX - Math.round(restoredW * ratio)),
@@ -141,7 +153,6 @@ export function Win11Window({
         y: nextY,
       });
 
-      // Edge-snap detection inside desktop stage
       if (ev.clientY <= 12) {
         pendingEdgeSnap = "maximized";
       } else if (ev.clientX <= 16) {
@@ -199,7 +210,10 @@ export function Win11Window({
         width = Math.max(minW, Math.min(stageWidth - x, startRect.width + dx));
       }
       if (dir.includes("s")) {
-        height = Math.max(minH, Math.min(stageHeight - y, startRect.height + dy));
+        height = Math.max(
+          minH,
+          Math.min(stageHeight - y, startRect.height + dy)
+        );
       }
       if (dir.includes("w")) {
         const nextW = Math.max(minW, startRect.width - dx);
@@ -222,9 +236,7 @@ export function Win11Window({
   };
 
   const isMaximized = win.snapZone === "maximized";
-  const iframeSrc = win.route
-    ? buildOsWindowSrc(win.route, win.reloadNonce)
-    : undefined;
+  const hasEmbeddedIframe = IFRAME_BEARING_VIEWS.includes(win.builtinView);
 
   return (
     <section
@@ -237,80 +249,124 @@ export function Win11Window({
         top: effectiveRect.y,
         width: effectiveRect.width,
         height: effectiveRect.height,
-        zIndex: win.zIndex,
+        zIndex: win.alwaysOnTop ? win.zIndex + 500 : win.zIndex,
         display: win.minimized ? "none" : "flex",
       }}
       className={clsx(
-        "absolute flex-col overflow-hidden bg-paper-white/95 dark:bg-slate-900/95 backdrop-blur-xl transition-shadow duration-150",
-        isMaximized ? "rounded-none border-0" : "rounded-[10px] border",
+        "absolute flex-col overflow-hidden bg-paper-white/95 dark:bg-slate-900/95 backdrop-blur-2xl transition-shadow duration-150 animate-fade-in",
+        isMaximized ? "rounded-none border-0" : "rounded-[11px] border",
         isFocused
-          ? "border-blue-500/45 shadow-[0_22px_54px_rgba(2,6,23,0.36),0_0_0_1px_rgba(59,130,246,0.22)]"
-          : "border-slate-300/70 dark:border-slate-700/75 shadow-[0_10px_28px_rgba(2,6,23,0.18)]"
+          ? "border-blue-500/50 shadow-[0_28px_68px_rgba(2,6,23,0.46),0_0_0_1px_rgba(59,130,246,0.28)]"
+          : "border-slate-300/75 dark:border-slate-700/80 shadow-[0_12px_32px_rgba(2,6,23,0.24)]"
       )}
     >
-      {/* ─── Windows 11 Titlebar (38px) ─────────────────────────────────────── */}
+      {/* ─── Windows 11 Mica Titlebar (39px) ────────────────────────────────── */}
       <div
         onMouseDown={handleTitlebarMouseDown}
         onDoubleClick={() =>
           onSnap(win.instanceId, isMaximized ? "none" : "maximized")
         }
         className={clsx(
-          "h-[38px] pl-3 pr-0 flex items-center justify-between select-none shrink-0 border-b",
+          "h-[39px] pl-3 pr-0 flex items-center justify-between select-none shrink-0 border-b shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
           isFocused
-            ? "bg-slate-100/92 dark:bg-slate-900/95 border-slate-200/80 dark:border-slate-800"
-            : "bg-slate-100/65 dark:bg-slate-900/70 border-slate-200/60 dark:border-slate-800/70 opacity-85"
+            ? "bg-gradient-to-r from-slate-100/95 via-white/95 to-slate-100/95 dark:from-slate-900/98 dark:via-slate-800/95 dark:to-slate-900/98 border-slate-200/85 dark:border-slate-800"
+            : "bg-slate-100/75 dark:bg-slate-900/75 border-slate-200/60 dark:border-slate-800/70 opacity-90"
         )}
       >
-        {/* Left: App Icon + Title + Route Pill */}
-        <div className="flex items-center gap-2 min-w-0 pr-2">
-          {app && (
-            <span
-              className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0"
-              style={{
-                background: app.tileBg,
-                color: app.accentColor,
-              }}
-            >
-              {app.icon}
-            </span>
-          )}
+        {/* Left: 3D Fluent App Badge + Title + Category / Route Pill */}
+        <div className="flex items-center gap-2.5 min-w-0 pr-2">
+          {app && <Win11FluentAppBadge app={app} size="xs" />}
           <span className="text-[12.5px] font-semibold text-ink truncate">
             {win.title}
           </span>
+          {app?.category === "plugin" && (
+            <span className="hidden sm:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+              Phân hệ MFE
+            </span>
+          )}
           {win.route && (
-            <span className="hidden md:inline-block text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-dim truncate max-w-[180px]">
-              {win.route}
+            <span className="hidden lg:inline-block text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-dim truncate max-w-[180px]">
+              {win.subPath ? `${win.route}${win.subPath}` : win.route}
+            </span>
+          )}
+          {win.alwaysOnTop && (
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-600/15 text-blue-600 dark:text-blue-400 shrink-0">
+              Pinned
             </span>
           )}
         </div>
 
-        {/* Right: Quick Toolbar + Authentic Windows 11 Caption Controls */}
+        {/* Right: Utility Controls + Authentic Windows 11 Caption Buttons */}
         <div
           data-win11-control="true"
           className="flex items-center h-full shrink-0"
         >
+          {/* Always-on-Top Pin */}
+          <button
+            type="button"
+            onClick={() => onToggleAlwaysOnTop(win.instanceId)}
+            title={
+              win.alwaysOnTop
+                ? "Bỏ ghim cửa sổ luôn nổi trên cùng"
+                : "Ghim cửa sổ luôn nổi trên cùng (Always on Top)"
+            }
+            aria-label="Ghim cửa sổ luôn nổi"
+            className={clsx(
+              "h-full w-8 hidden sm:flex items-center justify-center transition-colors cursor-pointer",
+              win.alwaysOnTop
+                ? "text-blue-600 dark:text-blue-400 bg-blue-500/10"
+                : "text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10"
+            )}
+          >
+            <Pin className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Reload / Re-sync Surface */}
+          <button
+            type="button"
+            onClick={() => onReload(win.instanceId)}
+            title="Đồng bộ / Tải lại cửa sổ"
+            aria-label="Tải lại cửa sổ"
+            className="h-full w-8 flex items-center justify-center text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Open Corresponding Full Web Route */}
           {win.route && (
-            <>
-              <button
-                type="button"
-                onClick={() => onReload(win.instanceId)}
-                title="Tải lại cửa sổ"
-                aria-label="Tải lại cửa sổ"
-                className="h-full w-8 flex items-center justify-center text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => win.route && onOpenRouteFullPage(win.route)}
-                title="Mở ở chế độ Web toàn trang"
-                aria-label="Mở ở chế độ Web toàn trang"
-                className="h-full w-8 flex items-center justify-center text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => {
+                if (!win.route) return;
+                const fullHref =
+                  win.route === "/chat" && win.subPath
+                    ? `/chat?path=${encodeURIComponent(win.subPath)}`
+                    : win.route;
+                onOpenRouteFullPage(fullHref);
+              }}
+              title="Chuyển sang xem ở Giao diện Web toàn trang"
+              aria-label="Mở ở chế độ Web toàn trang"
+              className="h-full w-8 flex items-center justify-center text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
           )}
+
+          {/* Direct 1-Click Snap Layout Button */}
+          <button
+            type="button"
+            onClick={() => setShowSnapMenu((v) => !v)}
+            title="Mở bảng chia màn hình Windows 11 Snap Layouts"
+            aria-label="Mở bảng Snap Layouts"
+            className={clsx(
+              "h-full w-9 flex items-center justify-center transition-colors cursor-pointer",
+              showSnapMenu
+                ? "text-blue-600 dark:text-blue-400 bg-blue-500/12"
+                : "text-dim hover:text-ink hover:bg-black/5 dark:hover:bg-white/10"
+            )}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
 
           {/* Minimize (—) */}
           <button
@@ -318,7 +374,7 @@ export function Win11Window({
             onClick={() => onMinimize(win.instanceId)}
             title="Thu nhỏ xuống Taskbar"
             aria-label="Thu nhỏ cửa sổ"
-            className="h-full w-11 flex items-center justify-center text-ink-soft hover:bg-black/8 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            className="h-full w-11 flex items-center justify-center text-ink-soft hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
@@ -336,7 +392,7 @@ export function Win11Window({
               }
               title="Phóng to / Rê chuột để mở Windows 11 Snap Layouts"
               aria-label="Phóng to hoặc chia màn hình"
-              className="h-full w-11 flex items-center justify-center text-ink-soft hover:bg-black/8 dark:hover:bg-white/10 transition-colors cursor-pointer"
+              className="h-full w-11 flex items-center justify-center text-ink-soft hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               {isMaximized ? (
                 <svg
@@ -387,16 +443,15 @@ export function Win11Window({
               <div
                 onMouseEnter={openSnapMenuDelayed}
                 onMouseLeave={closeSnapMenuDelayed}
-                className="absolute right-0 top-[36px] z-50 p-3 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-300/80 dark:border-slate-700 shadow-2xl w-[288px]"
+                className="absolute right-0 top-[37px] z-50 p-3 rounded-xl bg-white/96 dark:bg-slate-900/96 backdrop-blur-2xl border border-slate-300/80 dark:border-slate-700 shadow-2xl w-[296px]"
               >
                 <div className="text-[11px] font-semibold text-dim mb-2 flex items-center justify-between">
                   <span>Windows 11 Snap Layouts</span>
-                  <span className="text-[10px] text-blue-600 dark:text-blue-400">
-                    Đa nhiệm
+                  <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold">
+                    12 vùng ghép
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {/* Layout 1: 50 / 50 */}
                   <div className="h-12 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-1">
                     <button
                       type="button"
@@ -428,7 +483,6 @@ export function Win11Window({
                     />
                   </div>
 
-                  {/* Layout 2: 65 / 35 */}
                   <div className="h-12 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 grid grid-cols-3 gap-1">
                     <button
                       type="button"
@@ -460,7 +514,6 @@ export function Win11Window({
                     />
                   </div>
 
-                  {/* Layout 3: 3 Columns */}
                   <div className="h-12 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 grid grid-cols-3 gap-1">
                     {(
                       [
@@ -487,7 +540,6 @@ export function Win11Window({
                     ))}
                   </div>
 
-                  {/* Layout 4: 2x2 Quadrants */}
                   <div className="h-12 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 grid grid-cols-2 grid-rows-2 gap-1">
                     {(
                       [
@@ -532,33 +584,11 @@ export function Win11Window({
         </div>
       </div>
 
-      {/* ─── Window Client Surface ──────────────────────────────────────────── */}
-      <div className="relative flex-1 min-h-0 bg-paper overflow-hidden">
-        {win.builtinView ? (
-          renderBuiltinContent(win)
-        ) : iframeSrc ? (
-          <>
-            {iframeLoading && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-paper/90 backdrop-blur-xs gap-2.5">
-                <div className="w-7 h-7 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
-                <span className="text-xs font-medium text-dim">
-                  Đang khởi chạy {win.title}...
-                </span>
-              </div>
-            )}
-            <iframe
-              key={`${win.instanceId}-${win.reloadNonce}`}
-              name={`proteus-win11-${win.instanceId}`}
-              src={iframeSrc}
-              title={win.title}
-              onLoad={() => setIframeLoading(false)}
-              className="w-full h-full border-0 bg-paper"
-            />
-          </>
-        ) : null}
+      {/* ─── Window Client Surface (Flex-Col Full Height — Zero Height Collapse!) ─ */}
+      <div className="relative flex-1 w-full h-full min-h-0 flex flex-col bg-paper overflow-hidden">
+        {renderBuiltinContent(win)}
 
-        {/* Pointer Shield: prevents iframes from stealing mouse events during drag/resize or when unfocused */}
-        {(anyWindowDragging || (!isFocused && Boolean(win.route))) && (
+        {(anyWindowDragging || (!isFocused && hasEmbeddedIframe)) && (
           <div
             onMouseDown={() => onFocus(win.instanceId)}
             className="absolute inset-0 z-20 bg-transparent"
@@ -566,7 +596,7 @@ export function Win11Window({
         )}
       </div>
 
-      {/* ─── Resize Handles (Active when not maximized) ─────────────────────── */}
+      {/* ─── Resize Handles ─────────────────────────────────────────────────── */}
       {!isMaximized && (
         <>
           <div

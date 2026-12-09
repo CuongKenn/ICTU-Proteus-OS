@@ -37,16 +37,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (session?.user as { id?: string } | undefined)?.id ?? null;
   const currentUserEmail = session?.user?.email ?? null;
 
-  useNotifications(
-    Boolean(session) && !isOsWindow,
-    currentUserId,
-    currentUserEmail
-  );
+  useNotifications(Boolean(session), currentUserId, currentUserEmail);
 
   if (isOsWindow) {
     return (
-      <div className="h-screen w-full overflow-y-auto bg-paper text-ink">
-        <main className="min-h-full bg-paper">{children}</main>
+      <div className="h-screen w-full flex flex-col overflow-hidden bg-paper text-ink">
+        <main className="relative z-0 flex-1 h-full min-h-0 overflow-y-auto bg-paper">
+          {children}
+        </main>
       </div>
     );
   }

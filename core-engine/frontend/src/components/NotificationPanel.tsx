@@ -28,6 +28,8 @@ interface NotificationPanelProps {
   onClose: () => void;
   currentUserId?: string | null;
   currentUserEmail?: string | null;
+  /** Optional custom navigation handler (used by Windows 11 Desktop Mode to open apps in OS windows) */
+  onNavigateHref?: (href: string) => void;
 }
 
 type FilterTab = "all" | "chat";
@@ -63,6 +65,7 @@ export function NotificationPanel({
   onClose,
   currentUserId,
   currentUserEmail,
+  onNavigateHref,
 }: NotificationPanelProps) {
   const router = useRouter();
   const {
@@ -129,7 +132,11 @@ export function NotificationPanel({
     }
     if (href) {
       onClose();
-      router.push(href);
+      if (onNavigateHref) {
+        onNavigateHref(href);
+      } else {
+        router.push(href);
+      }
     }
   };
 
@@ -276,7 +283,11 @@ export function NotificationPanel({
                     }
                     if (href) {
                       onClose();
-                      router.push(href);
+                      if (onNavigateHref) {
+                        onNavigateHref(href);
+                      } else {
+                        router.push(href);
+                      }
                     }
                   }}
                   className={`relative pl-4 pr-3.5 py-3 transition-colors hover:bg-paper-subtle/60 ${

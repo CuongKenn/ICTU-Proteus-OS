@@ -90,7 +90,11 @@ function StatusBadge({ n }: { n: ServerNotification }) {
   );
 }
 
-export function ApprovalsCenterClient() {
+export function ApprovalsCenterClient({
+  onNavigateHref,
+}: {
+  onNavigateHref?: (href: string) => void;
+} = {}) {
   const router = useRouter();
   const { data: session } = useSession();
   const currentUserEmail = session?.user?.email ?? null;
@@ -510,7 +514,13 @@ export function ApprovalsCenterClient() {
                 {selectedHref && (
                   <button
                     type="button"
-                    onClick={() => router.push(selectedHref)}
+                    onClick={() => {
+                      if (onNavigateHref) {
+                        onNavigateHref(selectedHref);
+                      } else {
+                        router.push(selectedHref);
+                      }
+                    }}
                     className="btn-ghost btn-sm shrink-0"
                   >
                     Mở phân hệ
