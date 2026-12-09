@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.domain.permissions import has_admin_role, has_wildcard_permission
 from app.infrastructure.models import NotificationModel
 
+APPROVAL_CATEGORIES: frozenset[str] = frozenset({"AI_APPROVAL", "PLUGIN_APPROVAL"})
+
 
 def _is_payload_expired(
     payload: dict[str, Any] | None,
@@ -173,7 +175,7 @@ class SQLAlchemyNotificationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def create_notification(
+    async def create_notification_if_new(
         self,
         tenant_id: uuid.UUID,
         title: str,
@@ -187,8 +189,8 @@ class SQLAlchemyNotificationRepository:
         action_payload: dict[str, Any] | None = None,
         action_status: str = "NONE",
         dedup_key: str | None = None,
-    ) -> dict[str, Any]:
-        """Tạo mới thông báo (idempotent theo `(tenant_id, dedup_key)`)."""
+    ) -> tuple[dict[str, Any], bool]:
+        """Tạo mới thông báo (idempotent theo `(tenant_id, dedup_key)`), trả về `(item, created)`."""
         notif_id = uuid.uuid4()
         now = datetime.now(UTC)
         clean_dedup = dedup_key.strip() if dedup_key and dedup_key.strip() else None
@@ -224,7 +226,7 @@ class SQLAlchemyNotificationRepository:
             res = await self.session.execute(stmt)
             inserted = res.scalars().first()
             if inserted is not None:
-                return _serialize_notification(inserted)
+                return _serialize_notification(inserted), True
 
             existing_stmt = select(NotificationModel).where(
                 NotificationModel.tenant_id == tenant_id,
@@ -233,12 +235,43 @@ class SQLAlchemyNotificationRepository:
             existing_res = await self.session.execute(existing_stmt)
             existing = existing_res.scalars().first()
             if existing is not None:
-                return _serialize_notification(existing)
+                return _serialize_notification(existing), False
 
         model = NotificationModel(**values)
         self.session.add(model)
         await self.session.flush()
-        return _serialize_notification(model)
+        return _serialize_notification(model), True
+
+    async def create_notification(
+        self,
+        tenant_id: uuid.UUID,
+        title: str,
+        message: str,
+        *,
+        user_id: uuid.UUID | None = None,
+        target_role: str | None = None,
+        category: str = "SYSTEM",
+        severity: str = "info",
+        action_type: str | None = None,
+        action_payload: dict[str, Any] | None = None,
+        action_status: str = "NONE",
+        dedup_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Tạo mới thông báo (idempotent theo `(tenant_id, dedup_key)`)."""
+        item, _created = await self.create_notification_if_new(
+            tenant_id=tenant_id,
+            title=title,
+            message=message,
+            user_id=user_id,
+            target_role=target_role,
+            category=category,
+            severity=severity,
+            action_type=action_type,
+            action_payload=action_payload,
+            action_status=action_status,
+            dedup_key=dedup_key,
+        )
+        return item
 
     async def _resolve_visibility_context(
         self,
@@ -503,18 +536,25 @@ class SQLAlchemyNotificationRepository:
         tenant_id: uuid.UUID,
         user_id: uuid.UUID,
         roles: list[str] | None,
+        *,
+        exclude_categories: (
+            list[str] | tuple[str, ...] | set[str] | frozenset[str] | None
+        ) = None,
     ) -> int:
         now = datetime.now(UTC)
         user_ids, effective_roles = await self._resolve_visibility_context(
             tenant_id, user_id, roles
         )
+        filters = [
+            NotificationModel.tenant_id == tenant_id,
+            NotificationModel.is_read.is_(False),
+            _visibility_filter(user_ids, effective_roles),
+        ]
+        if exclude_categories:
+            filters.append(NotificationModel.category.notin_(list(exclude_categories)))
         stmt = (
             update(NotificationModel)
-            .where(
-                NotificationModel.tenant_id == tenant_id,
-                NotificationModel.is_read.is_(False),
-                _visibility_filter(user_ids, effective_roles),
-            )
+            .where(*filters)
             .values(is_read=True, read_at=now, updated_at=now)
         )
         res = await self.session.execute(stmt)

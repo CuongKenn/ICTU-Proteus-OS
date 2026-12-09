@@ -7,35 +7,24 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  ArrowUpRight,
+  AtSign,
   Bell,
   Bot,
   Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Clock,
   ExternalLink,
+  Hash,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
-  UserCheck,
   X,
-  XCircle,
 } from "lucide-react";
 import {
   useNotificationStore,
   type ServerNotification,
 } from "@/store/notificationStore";
 import {
-  QUICK_REJECT_REASONS,
-  extractPayloadEntries,
   formatRelativeTimeVi,
-  getDeadlineInfo,
-  humanizeActionName,
-  isActionableApproval,
-  isNotificationExpired,
-  isOwnApprovalRequest,
+  isApprovalNotification,
+  isBellUnread,
 } from "@/lib/notificationUtils";
 
 interface NotificationPanelProps {
@@ -44,16 +33,16 @@ interface NotificationPanelProps {
   currentUserEmail?: string | null;
 }
 
-type FilterTab = "all" | "pending" | "sla";
+type FilterTab = "all" | "chat" | "sla";
 
 function getCategoryMeta(category: string): {
   label: string;
   badgeStyle: React.CSSProperties;
 } {
   switch (category) {
-    case "AI_APPROVAL":
+    case "CHAT_MENTION":
       return {
-        label: "Duyệt AI",
+        label: "Mattermost",
         badgeStyle: {
           background: "var(--accent-soft)",
           color: "var(--accent)",
@@ -65,14 +54,6 @@ function getCategoryMeta(category: string): {
         badgeStyle: {
           background: "rgba(16, 185, 129, 0.12)",
           color: "var(--emerald)",
-        },
-      };
-    case "PLUGIN_APPROVAL":
-      return {
-        label: "Phê duyệt",
-        badgeStyle: {
-          background: "rgba(245, 158, 11, 0.14)",
-          color: "var(--amber)",
         },
       };
     case "SLA_BREACH":
@@ -102,13 +83,11 @@ function getCategoryMeta(category: string): {
   }
 }
 
-function getRailColor(n: ServerNotification, expired: boolean): string {
-  if (expired) return "var(--dim)";
-  if (n.action_status === "PENDING") return "var(--amber)";
-  if (n.action_status === "APPROVED") return "var(--emerald)";
-  if (n.action_status === "REJECTED" || n.category === "SLA_BREACH") {
-    return "var(--rose)";
-  }
+function getRailColor(n: ServerNotification): string {
+  if (n.category === "CHAT_MENTION") return "var(--accent)";
+  if (n.category === "SLA_BREACH") return "var(--rose)";
+  if (n.category === "SLA_WARNING") return "var(--amber)";
+  if (n.category === "AI_RESULT") return "var(--emerald)";
   return "var(--line-hi)";
 }
 
@@ -123,19 +102,13 @@ export function NotificationPanel({
     serverNotifications,
     isLoadingServer,
     streamConnected,
-    actingIds,
-    unreadCount,
-    markAllAsRead,
+    bellUnreadCount,
+    markAllBellAsRead,
     markServerRead,
     fetchServerNotifications,
-    actOnNotification,
-    cancelAiCommand,
   } = useNotificationStore();
 
   const [tab, setTab] = useState<FilterTab>("all");
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -145,60 +118,63 @@ export function NotificationPanel({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  const pendingCount = useMemo(
+  const bellServer = useMemo(
+    () => serverNotifications.filter((n) => !isApprovalNotification(n)),
+    [serverNotifications]
+  );
+
+  const chatUnreadCount = useMemo(
     () =>
-      serverNotifications.filter((n) =>
-        isActionableApproval(n, currentUserId, currentUserEmail)
+      bellServer.filter(
+        (n) =>
+          n.category === "CHAT_MENTION" &&
+          isBellUnread(n, currentUserId, currentUserEmail)
       ).length,
-    [serverNotifications, currentUserId, currentUserEmail]
+    [bellServer, currentUserId, currentUserEmail]
   );
 
   const filteredServer = useMemo(() => {
-    if (tab === "pending") {
-      return serverNotifications.filter((n) =>
-        isActionableApproval(n, currentUserId, currentUserEmail)
-      );
+    if (tab === "chat") {
+      return bellServer.filter((n) => n.category === "CHAT_MENTION");
     }
     if (tab === "sla") {
-      return serverNotifications.filter(
+      return bellServer.filter(
         (n) => n.category === "SLA_WARNING" || n.category === "SLA_BREACH"
       );
     }
-    return serverNotifications;
-  }, [serverNotifications, tab, currentUserId, currentUserEmail]);
+    return bellServer;
+  }, [bellServer, tab]);
 
   const showLocal = tab === "all" && notifications.length > 0;
   const hasAny = filteredServer.length > 0 || showLocal;
 
+  const resolveItemHref = (item: ServerNotification): string | null => {
+    const rawHref = item.action_payload?.href;
+    if (typeof rawHref === "string" && rawHref.startsWith("/")) {
+      return rawHref;
+    }
+    if (item.category === "CHAT_MENTION") {
+      return "/chat";
+    }
+    return null;
+  };
+
   const handleOpenLink = (item: ServerNotification) => {
-    const href = item.action_payload?.href;
+    const href = resolveItemHref(item);
     if (!item.is_read) {
       void markServerRead(item.id);
     }
-    if (typeof href === "string" && href.startsWith("/")) {
+    if (href) {
       onClose();
       router.push(href);
-    }
-  };
-
-  const handleOpenCenter = () => {
-    onClose();
-    router.push("/approvals");
-  };
-
-  const handleRejectSubmit = async (id: string) => {
-    const ok = await actOnNotification(id, "reject", rejectReason);
-    if (ok) {
-      setRejectingId(null);
-      setRejectReason("");
     }
   };
 
   return (
     <div
       role="dialog"
-      aria-label="Thông báo và phê duyệt"
-      className="w-[calc(100vw-24px)] sm:w-[440px] max-h-[min(680px,calc(100vh-84px))] flex flex-col rounded-2xl bg-paper-white border border-line-hi shadow-elevated animate-scale-in origin-top-right overflow-hidden"
+      aria-label="Thông báo"
+      className="w-[calc(100vw-24px)] sm:w-[420px] max-h-[min(640px,calc(100vh-84px))] flex flex-col rounded-2xl bg-paper-white border border-line-hi shadow-elevated animate-scale-in origin-top-right overflow-hidden"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-line shrink-0">
@@ -212,14 +188,14 @@ export function NotificationPanel({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-sm font-semibold text-ink truncate">
-                Thông báo &amp; Phê duyệt
+                Thông báo
               </span>
-              {unreadCount > 0 && (
+              {bellUnreadCount > 0 && (
                 <span
                   className="px-1.5 py-0.2 rounded-full text-[10px] font-semibold text-white tabular-nums"
                   style={{ background: "var(--accent-solid)" }}
                 >
-                  {unreadCount}
+                  {bellUnreadCount}
                 </span>
               )}
             </div>
@@ -247,10 +223,10 @@ export function NotificationPanel({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingServer ? "animate-spin" : ""}`} />
           </button>
-          {unreadCount > 0 && (
+          {bellUnreadCount > 0 && (
             <button
               type="button"
-              onClick={markAllAsRead}
+              onClick={markAllBellAsRead}
               className="icon-btn p-1.5"
               title="Đánh dấu tất cả đã đọc"
               aria-label="Đánh dấu tất cả đã đọc"
@@ -258,15 +234,6 @@ export function NotificationPanel({
               <Check className="w-4 h-4" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleOpenCenter}
-            className="icon-btn p-1.5"
-            title="Mở không gian xử lý tập trung"
-            aria-label="Mở không gian xử lý tập trung"
-          >
-            <ArrowUpRight className="w-4 h-4" />
-          </button>
           <button
             type="button"
             onClick={onClose}
@@ -293,20 +260,20 @@ export function NotificationPanel({
         </button>
         <button
           type="button"
-          onClick={() => setTab("pending")}
+          onClick={() => setTab("chat")}
           className={`px-2.5 py-1 rounded-lg font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-            tab === "pending"
+            tab === "chat"
               ? "bg-paper-white text-ink shadow-sm border border-line"
               : "text-muted hover:text-ink"
           }`}
         >
-          <span>Cần duyệt</span>
-          {pendingCount > 0 && (
+          <span>Mattermost</span>
+          {chatUnreadCount > 0 && (
             <span
               className="px-1.5 py-0.2 rounded-full text-[10px] font-semibold text-white tabular-nums"
-              style={{ background: "var(--amber)" }}
+              style={{ background: "var(--accent-solid)" }}
             >
-              {pendingCount}
+              {chatUnreadCount}
             </span>
           )}
         </button>
@@ -329,62 +296,42 @@ export function NotificationPanel({
           <div className="py-12 px-5 text-center text-dim">
             <Bell className="w-8 h-8 mx-auto mb-2.5 opacity-35" />
             <p className="text-sm font-medium text-muted">
-              {tab === "pending"
-                ? "Không có yêu cầu nào đang chờ duyệt"
+              {tab === "chat"
+                ? "Chưa có lượt nhắc nào từ Mattermost"
                 : tab === "sla"
                 ? "Chưa có cảnh báo SLA nào"
                 : "Không có thông báo mới"}
             </p>
             <p className="text-xs text-dim mt-1">
-              Mọi đề xuất AI, phê duyệt HITL và cảnh báo hệ thống sẽ cập nhật tức thì tại đây.
+              Lượt nhắc @tag từ Mattermost, cảnh báo SLA và thông báo hệ thống sẽ hiển thị tại đây.
             </p>
           </div>
         ) : (
           <>
             {filteredServer.map((n) => {
               const cat = getCategoryMeta(n.category);
-              const expired = isNotificationExpired(n);
-              const isPendingAction = n.action_status === "PENDING" && !expired;
-              const isActing = Boolean(actingIds[n.id]);
-              const isOwn = isOwnApprovalRequest(n, currentUserId, currentUserEmail);
               const payload = n.action_payload || {};
-              const href = typeof payload.href === "string" && payload.href.startsWith("/") ? payload.href : null;
-              const issuerName =
-                typeof payload.issued_by_name === "string" && payload.issued_by_name
-                  ? payload.issued_by_name
+              const href = resolveItemHref(n);
+              const channelName =
+                typeof payload.channel_name === "string" && payload.channel_name.trim()
+                  ? payload.channel_name.trim()
                   : null;
-              const actedByName =
-                typeof payload.acted_by_name === "string" && payload.acted_by_name
-                  ? payload.acted_by_name
-                  : null;
-              const rejectNote =
-                typeof payload.reject_reason === "string" && payload.reject_reason
-                  ? payload.reject_reason
-                  : null;
-              const actionName =
-                typeof payload.action === "string" ? payload.action : null;
-              const effect =
-                typeof payload.effect === "string" ? payload.effect : null;
-              const z3Status =
-                typeof payload.z3_status === "string" ? payload.z3_status : null;
-              const deadline = isPendingAction
-                ? getDeadlineInfo(payload.approval_deadline)
-                : null;
-              const paramEntries = extractPayloadEntries(payload);
-              const isExpanded = Boolean(expandedIds[n.id]);
-              const { moduleLabel } = humanizeActionName(actionName);
-              const cmdId =
-                typeof payload.command_id === "string" ? payload.command_id : "";
 
               return (
                 <div
                   key={n.id}
                   onClick={() => {
-                    if (!n.is_read && !isPendingAction) {
+                    if (!n.is_read) {
                       void markServerRead(n.id);
                     }
+                    if (href) {
+                      onClose();
+                      router.push(href);
+                    }
                   }}
-                  className="relative pl-4 pr-3.5 py-3 transition-colors hover:bg-paper-subtle/60"
+                  className={`relative pl-4 pr-3.5 py-3 transition-colors hover:bg-paper-subtle/60 ${
+                    href ? "cursor-pointer" : ""
+                  }`}
                   style={{
                     background: n.is_read ? "transparent" : "rgba(37, 99, 235, 0.035)",
                   }}
@@ -393,7 +340,7 @@ export function NotificationPanel({
                   <span
                     aria-hidden="true"
                     className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full"
-                    style={{ background: getRailColor(n, expired) }}
+                    style={{ background: getRailColor(n) }}
                   />
 
                   {/* Top metadata */}
@@ -409,7 +356,9 @@ export function NotificationPanel({
                         className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold"
                         style={cat.badgeStyle}
                       >
-                        {n.category === "AI_APPROVAL" || n.category === "AI_RESULT" ? (
+                        {n.category === "CHAT_MENTION" ? (
+                          <AtSign className="w-3 h-3" />
+                        ) : n.category === "AI_RESULT" ? (
                           <Bot className="w-3 h-3" />
                         ) : n.category === "SLA_BREACH" ? (
                           <ShieldAlert className="w-3 h-3" />
@@ -418,20 +367,10 @@ export function NotificationPanel({
                         ) : null}
                         {cat.label}
                       </span>
-                      {effect === "critical" && (
-                        <span
-                          className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                          style={{
-                            background: "rgba(239, 68, 68, 0.12)",
-                            color: "var(--rose)",
-                          }}
-                        >
-                          Critical · 2 cấp
-                        </span>
-                      )}
-                      {actionName && (
-                        <span className="text-[10.5px] font-medium text-dim truncate max-w-[140px]">
-                          {moduleLabel}
+                      {channelName && (
+                        <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-dim truncate max-w-[140px]">
+                          <Hash className="w-2.5 h-2.5 shrink-0" />
+                          {channelName}
                         </span>
                       )}
                     </div>
@@ -440,246 +379,13 @@ export function NotificationPanel({
                     </span>
                   </div>
 
-                  {/* Title & context chips */}
+                  {/* Title & Message */}
                   <p className="text-[13px] font-semibold text-ink leading-snug">
                     {n.title}
                   </p>
-                  <p className="text-[12.5px] text-muted leading-relaxed mt-0.5">
+                  <p className="text-[12.5px] text-muted leading-relaxed mt-0.5 line-clamp-3">
                     {n.message}
                   </p>
-
-                  {(issuerName || z3Status || deadline) && (
-                    <div className="flex items-center gap-2 flex-wrap mt-2 text-[11px] text-dim">
-                      {issuerName && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-paper-subtle text-ink-soft">
-                          <UserCheck className="w-3 h-3 text-dim" />
-                          {issuerName}
-                        </span>
-                      )}
-                      {z3Status === "SAT" && (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium"
-                          style={{
-                            background: "rgba(16, 185, 129, 0.1)",
-                            color: "var(--emerald)",
-                          }}
-                        >
-                          <ShieldCheck className="w-3 h-3" />
-                          Z3 SAT
-                        </span>
-                      )}
-                      {deadline && (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded tabular-nums font-medium"
-                          style={{
-                            background: deadline.urgent
-                              ? "rgba(245, 158, 11, 0.14)"
-                              : "var(--paper-subtle)",
-                            color: deadline.urgent ? "var(--amber)" : "var(--muted)",
-                          }}
-                        >
-                          <Clock className="w-3 h-3" />
-                          {deadline.label}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Expandable parameter summary */}
-                  {paramEntries.length > 0 && (
-                    <div className="mt-2">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setExpandedIds((prev) => ({ ...prev, [n.id]: !prev[n.id] }));
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline cursor-pointer"
-                      >
-                        {isExpanded ? (
-                          <>
-                            <ChevronUp className="w-3 h-3" />
-                            Ẩn tham số
-                          </>
-                        ) : (
-                          <>
-                            <ChevronDown className="w-3 h-3" />
-                            Chi tiết tham số ({paramEntries.length})
-                          </>
-                        )}
-                      </button>
-                      {isExpanded && (
-                        <div className="mt-1.5 rounded-lg border border-line bg-paper-subtle/70 p-2 space-y-1">
-                          {paramEntries.map((entry) => (
-                            <div
-                              key={entry.key}
-                              className="flex items-start justify-between gap-2 text-[11px]"
-                            >
-                              <span className="text-dim capitalize shrink-0">
-                                {entry.key}:
-                              </span>
-                              <span className="text-ink font-medium text-right break-all">
-                                {entry.value}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Action Area */}
-                  {expired && n.action_status === "PENDING" ? (
-                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-dim">
-                      <Clock className="w-3 h-3" />
-                      Đã hết hạn phê duyệt
-                    </div>
-                  ) : isPendingAction && isOwn ? (
-                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-line bg-paper-subtle/60 px-2.5 py-1.5">
-                      <span className="text-[11px] font-medium text-muted">
-                        Yêu cầu của bạn — đang chờ duyệt
-                      </span>
-                      {cmdId && (
-                        <button
-                          type="button"
-                          disabled={isActing}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void cancelAiCommand(n.id, cmdId);
-                          }}
-                          className="text-[11px] font-semibold px-2 py-0.5 rounded border border-line-hi text-muted hover:text-error hover:border-error/40 cursor-pointer disabled:opacity-50"
-                        >
-                          {isActing ? "Đang huỷ..." : "Huỷ yêu cầu"}
-                        </button>
-                      )}
-                    </div>
-                  ) : isPendingAction ? (
-                    <div className="mt-2.5 space-y-2">
-                      {rejectingId === n.id ? (
-                        <div
-                          className="space-y-2 rounded-lg border border-line bg-paper-subtle/60 p-2.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="flex flex-wrap gap-1">
-                            {QUICK_REJECT_REASONS.map((preset) => (
-                              <button
-                                key={preset}
-                                type="button"
-                                onClick={() => setRejectReason(preset)}
-                                className={`px-2 py-0.5 rounded text-[10.5px] border transition-colors cursor-pointer ${
-                                  rejectReason === preset
-                                    ? "border-accent bg-accent-soft text-accent font-medium"
-                                    : "border-line bg-paper-white text-muted hover:text-ink"
-                                }`}
-                              >
-                                {preset}
-                              </button>
-                            ))}
-                          </div>
-                          <input
-                            type="text"
-                            value={rejectReason}
-                            onChange={(e) => setRejectReason(e.target.value)}
-                            placeholder="Nhập lý do từ chối (tùy chọn)..."
-                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-line bg-paper-white text-ink focus:outline-none focus:border-accent"
-                          />
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isActing}
-                              onClick={() => void handleRejectSubmit(n.id)}
-                              className="px-2.5 py-1 rounded-md text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                              style={{ background: "var(--rose)" }}
-                            >
-                              {isActing ? "Đang xử lý..." : "Xác nhận từ chối"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isActing}
-                              onClick={() => {
-                                setRejectingId(null);
-                                setRejectReason("");
-                              }}
-                              className="px-2 py-1 rounded-md text-xs text-muted hover:text-ink cursor-pointer"
-                            >
-                              Quay lại
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={isActing}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void actOnNotification(n.id, "approve");
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50 transition-opacity hover:opacity-90"
-                            style={{ background: "var(--emerald)" }}
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            {isActing ? "Đang duyệt..." : "Phê duyệt"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isActing}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRejectingId(n.id);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-50 hover:bg-paper-subtle"
-                            style={{
-                              borderColor: "var(--rose)",
-                              color: "var(--rose)",
-                            }}
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            Từ chối
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
-
-                  {/* Completed status stamp */}
-                  {n.action_status === "APPROVED" && (
-                    <div
-                      className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold flex-wrap"
-                      style={{ color: "var(--emerald)" }}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Đã phê duyệt</span>
-                      {actedByName && (
-                        <span className="font-normal text-dim">bởi {actedByName}</span>
-                      )}
-                    </div>
-                  )}
-                  {n.action_status === "REJECTED" && (
-                    <div className="mt-2 space-y-1">
-                      <div
-                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold flex-wrap"
-                        style={{ color: "var(--rose)" }}
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>Đã từ chối</span>
-                        {actedByName && (
-                          <span className="font-normal text-dim">bởi {actedByName}</span>
-                        )}
-                      </div>
-                      {rejectNote && (
-                        <p className="text-[11px] text-muted bg-paper-subtle/70 border border-line rounded-md px-2 py-1">
-                          Lý do: {rejectNote}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {(n.action_status === "EXPIRED" || n.action_status === "TIMEOUT") && (
-                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-dim">
-                      <Clock className="w-3 h-3" />
-                      Đã hết hạn
-                    </div>
-                  )}
 
                   {href && (
                     <div className="mt-2">
@@ -691,7 +397,9 @@ export function NotificationPanel({
                         }}
                         className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline cursor-pointer"
                       >
-                        Mở phân hệ xử lý
+                        {n.category === "CHAT_MENTION"
+                          ? "Mở Mattermost"
+                          : "Mở phân hệ xử lý"}
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     </div>
@@ -726,21 +434,6 @@ export function NotificationPanel({
               ))}
           </>
         )}
-      </div>
-
-      {/* Footer link to dedicated Approvals workspace */}
-      <div className="px-3.5 py-2.5 border-t border-line bg-paper-subtle/70 flex items-center justify-between shrink-0">
-        <span className="text-[11px] text-dim tabular-nums">
-          {pendingCount > 0 ? `${pendingCount} yêu cầu chờ duyệt` : "Đã xử lý gọn"}
-        </span>
-        <button
-          type="button"
-          onClick={handleOpenCenter}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline cursor-pointer"
-        >
-          Xem không gian xử lý
-          <ArrowUpRight className="w-3.5 h-3.5" />
-        </button>
       </div>
     </div>
   );
