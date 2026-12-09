@@ -840,6 +840,23 @@ async def bootstrap_para_knowledge_spaces(
     tenant_name = str((body or {}).get("tenant_name") or "").strip()
     http_client = getattr(request.app.state, "http_client", None)
     source = OutlineAdapter(client=http_client)
+    if not tenant_name and getattr(source, "api_key", None):
+        try:
+            from app.adapters.repositories.tenant_repo import SQLAlchemyTenantRepository
+            from app.infrastructure.database import (
+                AsyncSessionLocal,
+                set_session_tenant,
+            )
+
+            async with AsyncSessionLocal() as db:
+                await set_session_tenant(db, "__system__")
+                tenant = await SQLAlchemyTenantRepository(session=db).get_by_id(
+                    ctx.tenant_id
+                )
+                if tenant and getattr(tenant, "name", None):
+                    tenant_name = str(tenant.name).strip()
+        except Exception as exc:
+            logger.debug("Could not resolve tenant_name for P.A.R.A bootstrap: %s", exc)
     spaces = await source.bootstrap_para_collections(
         tenant_id=str(ctx.tenant_id), tenant_name=tenant_name
     )
