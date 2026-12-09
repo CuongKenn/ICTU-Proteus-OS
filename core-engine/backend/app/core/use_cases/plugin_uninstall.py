@@ -425,11 +425,14 @@ class PluginUninstallUseCase:
     ) -> None:
         """Xóa Dashboards khỏi Metabase."""
         for db_id in asset_ids:
+            raw_id = str(db_id or "").strip()
+            if not raw_id or raw_id == "skipped-metabase-dashboard":
+                continue
             if hasattr(self.metabase_adapter, "delete_dashboard"):
                 try:
-                    await self.metabase_adapter.delete_dashboard(db_id)
+                    await self.metabase_adapter.delete_dashboard(raw_id)
                 except Exception as e:
-                    logger.warning("Không thể xóa Metabase dashboard %s: %s", db_id, e)
+                    logger.warning("Không thể xóa Metabase dashboard %s: %s", raw_id, e)
 
     async def _step_5_n8n(
         self,

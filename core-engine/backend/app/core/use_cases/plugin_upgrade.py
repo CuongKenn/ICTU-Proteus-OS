@@ -792,23 +792,42 @@ class PluginUpgradeUseCase:
         collected: list[str] | None = None,
     ) -> list[str]:
         """Blue-green dashboards: import mới trước, xóa cũ sau."""
-        parser = self.manifest_parser
-        plugins_dir = getattr(parser, "plugins_dir", None)
-        if plugins_dir is None:
-            from app.adapters.external.local_manifest_parser import (
-                LocalManifestParser,
-            )
-
-            plugins_dir = LocalManifestParser().plugins_dir
-
         import json as _json
+        from pathlib import Path
+
+        from app.core.use_cases.metabase_dashboard_builder import (
+            import_dashboard_with_tenant,
+        )
+
+        parser = self.manifest_parser
+        plugin_root = None
+        plugins_base = None
+        if parser is not None and hasattr(parser, "resolve_plugin_dir"):
+            try:
+                resolved = parser.resolve_plugin_dir(plugin_code_name)
+                if isinstance(resolved, str | Path):
+                    plugin_root = Path(resolved).resolve()
+                    plugins_base = plugin_root
+            except Exception:
+                plugin_root = None
+
+        if plugin_root is None:
+            plugins_dir = getattr(parser, "plugins_dir", None)
+            if not isinstance(plugins_dir, str | Path):
+                from app.adapters.external.local_manifest_parser import (
+                    LocalManifestParser,
+                )
+
+                plugins_dir = LocalManifestParser().plugins_dir
+            plugins_dir_path = Path(plugins_dir)
+            plugin_root = (plugins_dir_path / plugin_code_name).resolve()
+            plugins_base = plugins_dir_path.resolve()
 
         tenant_schema = f"tenant_{str(context.tenant_id).replace('-', '_')}"
         tenant_id_str = str(context.tenant_id)
-        plugins_base = plugins_dir.resolve()
         new_ids: list[str] = []
         for db in manifest.dashboards:
-            db_path = (plugins_dir / plugin_code_name / db.file).resolve()
+            db_path = (plugin_root / db.file).resolve()
             if not db_path.is_relative_to(plugins_base):
                 raise PluginUpgradeError(
                     f"Dashboard path '{db.file}' vượt khỏi thư mục plugin."
@@ -820,18 +839,24 @@ class PluginUpgradeUseCase:
                 "{{TENANT_ID}}", tenant_id_str
             )
             db_json = _json.loads(raw_mb)
-            did = await self.metabase_adapter.import_dashboard(db_json)
-            new_ids.append(str(did))
-            if collected is not None:
-                collected.append(str(did))
+            did = await import_dashboard_with_tenant(
+                self.metabase_adapter, db_json, tenant_id=tenant_id_str
+            )
+            if did:
+                new_ids.append(did)
+                if collected is not None:
+                    collected.append(did)
         # Xóa bản cũ sau khi bản mới đã lên (an toàn hơn xóa trước).
         for old_id in (snapshot.get("config_override", {}) or {}).get(
             "metabase", []
         ) or []:
+            old_str = str(old_id or "").strip()
+            if not old_str or old_str == "skipped-metabase-dashboard":
+                continue
             try:
-                await self.metabase_adapter.delete_dashboard(str(old_id))
+                await self.metabase_adapter.delete_dashboard(old_str)
             except Exception as e:
-                logger.warning("Không xóa được dashboard cũ %s: %s", old_id, e)
+                logger.warning("Không xóa được dashboard cũ %s: %s", old_str, e)
         return new_ids
 
     async def _step_keycloak_roles(

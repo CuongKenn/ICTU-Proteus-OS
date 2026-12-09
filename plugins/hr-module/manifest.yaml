@@ -145,6 +145,9 @@ workflows:
 # PHẦN 5: DASHBOARDS
 # ════════════════════════════════════════════════
 dashboards:
+  - file: "dashboards/hr_overview.json"
+    name: "HR Core — Tổng quan Nhân sự"
+    description: "Tổng nhân sự, phân bổ phòng ban, trạng thái nhân sự và đơn nghỉ phép"
   - file: "dashboards/hr_metrics.json"
     name: "HR Overview Dashboard"
     description: "Tổng quan nhân sự: headcount, nghỉ phép, chấm công theo phòng ban"

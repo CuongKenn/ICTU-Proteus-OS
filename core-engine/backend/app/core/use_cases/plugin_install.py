@@ -1203,9 +1203,15 @@ class PluginInstallUseCase:
         manifest: PluginManifest,
         collected: list[str] | None = None,
     ) -> list[str]:
-        """Import dashboards vào Metabase."""
-        dashboard_ids = []
-        tenant_schema = f"tenant_{str(context.tenant_id).replace('-', '_')}"
+        """Import dashboards vào Metabase (hỗ trợ cả fallback auto-dashboard từ ui_schema.json)."""
+        from app.core.use_cases.metabase_dashboard_builder import (
+            build_default_metabase_dashboard,
+            import_dashboard_with_tenant,
+        )
+
+        dashboard_ids: list[str] = []
+        tenant_id_str = str(context.tenant_id)
+        tenant_schema = f"tenant_{tenant_id_str.replace('-', '_')}"
         plugin_root = self._resolve_plugin_root(plugin_code_name)
         for db in manifest.dashboards:
             db_rel = db.file or ""
@@ -1226,15 +1232,51 @@ class PluginInstallUseCase:
                         content_str = f.read()
                         content_str = content_str.replace(
                             "{{TENANT_SCHEMA}}", tenant_schema
-                        ).replace("{{TENANT_ID}}", str(context.tenant_id))
+                        ).replace("{{TENANT_ID}}", tenant_id_str)
                         db_json = json.loads(content_str)
                     except Exception:
                         with open(db_path, encoding="utf-8-sig") as f2:
                             db_json = json.load(f2)
-                did = await self.metabase_adapter.import_dashboard(db_json)
-                dashboard_ids.append(did)
-                if collected is not None:
-                    collected.append(str(did))
+                did = await import_dashboard_with_tenant(
+                    self.metabase_adapter, db_json, tenant_id=tenant_id_str
+                )
+                if did:
+                    dashboard_ids.append(did)
+                    if collected is not None:
+                        collected.append(did)
+                else:
+                    logger.warning(
+                        "Bỏ qua lưu dashboard ID không hợp lệ cho %s (%s)",
+                        plugin_code_name,
+                        db_rel,
+                    )
+
+        if not manifest.dashboards and plugin_root.exists():
+            ui_file = plugin_root / "ui_schema.json"
+            if ui_file.is_file():
+                try:
+                    ui_data = json.loads(ui_file.read_text(encoding="utf-8-sig"))
+                    auto_json = build_default_metabase_dashboard(
+                        plugin_code=plugin_code_name,
+                        display_name=getattr(
+                            manifest, "display_name", plugin_code_name
+                        ),
+                        tenant_schema=tenant_schema,
+                        tabs=ui_data.get("tabs"),
+                    )
+                    did = await import_dashboard_with_tenant(
+                        self.metabase_adapter, auto_json, tenant_id=tenant_id_str
+                    )
+                    if did:
+                        dashboard_ids.append(did)
+                        if collected is not None:
+                            collected.append(did)
+                except Exception as exc:
+                    logger.warning(
+                        "Không thể tự động tạo dashboard BI từ ui_schema cho %s: %s",
+                        plugin_code_name,
+                        exc,
+                    )
         return dashboard_ids
 
     async def _step_5_keycloak(

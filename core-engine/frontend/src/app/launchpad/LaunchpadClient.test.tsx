@@ -192,7 +192,7 @@ describe("LaunchpadClient", () => {
     expect(iframe).toBeTruthy();
   });
 
-  it("fetches signed url and opens Metabase in iframe overlay", async () => {
+  it("fetches dashboards list, signed url and opens Metabase in iframe overlay", async () => {
     vi.mocked(usePluginsModule.usePlugins).mockReturnValue({
       plugins: [],
       isLoading: false,
@@ -206,18 +206,107 @@ describe("LaunchpadClient", () => {
       configureCredentials: vi.fn(),
     });
 
-    vi.mocked(global.fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ url: "http://mocked-metabase-url" }),
-    } as any);
+    vi.mocked(global.fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/embed/metabase/dashboards") {
+        return {
+          ok: true,
+          json: async () => ({
+            dashboards: [
+              {
+                dashboard_id: 12,
+                plugin_code: "hr-module",
+                plugin_name: "HR Core",
+                title: "HR Core — Tổng quan BI",
+              },
+              {
+                dashboard_id: 15,
+                plugin_code: "asset-module",
+                plugin_name: "Quản lý Tài sản",
+                title: "Quản lý Tài sản — Tổng quan BI",
+              },
+            ],
+          }),
+        } as any;
+      }
+      if (url.startsWith("/api/embed/metabase?dashboard_id=")) {
+        const id = url.split("dashboard_id=")[1];
+        return {
+          ok: true,
+          json: async () => ({ url: `http://mocked-metabase-url/${id}` }),
+        } as any;
+      }
+      return { ok: true, json: async () => ({ summary: {}, plugins: [], alerts: [] }) } as any;
+    });
 
     render(<LaunchpadClient />);
-    
+
     const metabaseApp = screen.getByText("Metabase");
     fireEvent.click(metabaseApp);
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase?dashboard_id=1");
+      expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase/dashboards");
+      expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase?dashboard_id=12");
+    });
+
+    const select = await screen.findByLabelText("Chọn dashboard Metabase");
+    fireEvent.change(select, { target: { value: "15" } });
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase?dashboard_id=15");
+    });
+  });
+
+  it("auto-syncs dashboards for admin when list is initially empty", async () => {
+    vi.mocked(usePluginsModule.usePlugins).mockReturnValue({
+      plugins: [],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      install: vi.fn(),
+      uninstall: vi.fn(),
+      disable: vi.fn(),
+      enable: vi.fn(),
+      upgrade: vi.fn(),
+      configureCredentials: vi.fn(),
+    });
+
+    vi.mocked(global.fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/embed/metabase/dashboards") {
+        return { ok: true, json: async () => ({ dashboards: [] }) } as any;
+      }
+      if (url === "/api/embed/metabase/sync") {
+        return {
+          ok: true,
+          json: async () => ({
+            dashboards: [
+              {
+                dashboard_id: 21,
+                plugin_code: "crm-module",
+                plugin_name: "CRM",
+                title: "CRM — Tổng quan BI",
+              },
+            ],
+          }),
+        } as any;
+      }
+      if (url.startsWith("/api/embed/metabase?dashboard_id=21")) {
+        return {
+          ok: true,
+          json: async () => ({ url: "http://mocked-metabase-url/21" }),
+        } as any;
+      }
+      return { ok: true, json: async () => ({ summary: {}, plugins: [], alerts: [] }) } as any;
+    });
+
+    render(<LaunchpadClient />);
+    fireEvent.click(screen.getByText("Metabase"));
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase/dashboards");
+      expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase/sync", { method: "POST" });
+      expect(global.fetch).toHaveBeenCalledWith("/api/embed/metabase?dashboard_id=21");
     });
   });
 });
