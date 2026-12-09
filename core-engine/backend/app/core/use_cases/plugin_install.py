@@ -1284,28 +1284,48 @@ class PluginInstallUseCase:
         plugin_code_name: str,
     ) -> None:
         """Chạy kiểm thử nhẹ workflow đọc (*_read) ngay sau khi kích hoạt trên n8n."""
+        max_attempts = 3
         for wid, wf_file, wh_url in self._smoke_test_targets:
-            try:
-                res = await self.n8n_adapter.trigger_webhook(
-                    wh_url,
-                    {
-                        "tenant_id": str(context.tenant_id),
-                        "plugin": plugin_code_name,
-                        "smoke_test": True,
-                        "parameters": {},
-                    },
-                    timeout=15.0,
-                )
-                if isinstance(res, dict) and (
-                    res.get("ok") is False or res.get("error")
-                ):
-                    detail = res.get("error") or res.get("message") or "ok=false"
-                    raise PluginInstallError(
-                        f"Smoke-test workflow '{wf_file}' trả về lỗi: {detail}"
+            last_exc: Exception | None = None
+            for attempt in range(max_attempts):
+                try:
+                    res = await self.n8n_adapter.trigger_webhook(
+                        wh_url,
+                        {
+                            "tenant_id": str(context.tenant_id),
+                            "plugin": plugin_code_name,
+                            "smoke_test": True,
+                            "parameters": {},
+                        },
+                        timeout=15.0,
                     )
-            except PluginInstallError:
-                raise
-            except Exception as exc:
+                    if isinstance(res, dict) and (
+                        res.get("ok") is False or res.get("error")
+                    ):
+                        detail = res.get("error") or res.get("message") or "ok=false"
+                        raise PluginInstallError(
+                            f"Smoke-test workflow '{wf_file}' trả về lỗi: {detail}"
+                        )
+                    last_exc = None
+                    break
+                except PluginInstallError:
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+                    err_text = str(exc).lower()
+                    is_transient_404 = "404" in err_text or "not registered" in err_text
+                    if is_transient_404 and attempt < max_attempts - 1:
+                        logger.warning(
+                            "Smoke-test webhook '%s' chưa sẵn sàng (404), thử lại (%d/%d)...",
+                            wf_file,
+                            attempt + 1,
+                            max_attempts,
+                        )
+                        await asyncio.sleep(1.0)
+                        continue
+                    break
+
+            if last_exc is not None:
                 diag_text = ""
                 if hasattr(self.n8n_adapter, "get_latest_failed_execution"):
                     try:
@@ -1320,8 +1340,8 @@ class PluginInstallUseCase:
                     except Exception:  # noqa: BLE001
                         pass
                 raise PluginInstallError(
-                    f"Smoke-test workflow '{wf_file}' thất bại: {exc}{diag_text}"
-                ) from exc
+                    f"Smoke-test workflow '{wf_file}' thất bại: {last_exc}{diag_text}"
+                ) from last_exc
 
     async def _step_3_metabase(
         self,
