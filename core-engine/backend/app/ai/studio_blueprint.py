@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import unicodedata
@@ -25,6 +26,10 @@ from app.core.use_cases.manifest_validator import (
 )
 from app.core.use_cases.metabase_dashboard_builder import (
     build_default_metabase_dashboard,
+)
+from app.core.use_cases.plugin_contract_verifier import (
+    assert_runtime_plugin_contracts,
+    dry_run_seed_sql_postgres,
 )
 from app.core.use_cases.plugin_install import (
     _split_seed_statements_safe,
@@ -1459,10 +1464,16 @@ def _build_create_workflow(
         ftype = col.get("type", "text")
         expr_base = f"$json.body.parameters?.{key} ?? $json.body.{key}"
         if ftype == "number":
-            placeholders.append(f"COALESCE(NULLIF(${idx}::text, '')::numeric, 0)")
+            placeholders.append(
+                f"CASE WHEN NULLIF(${idx}::text, '') ~ '^-?[0-9]+(\\.[0-9]+)?$' "
+                f"THEN (${idx}::text)::numeric ELSE 0 END"
+            )
             replacements.append(f"({expr_base} ?? '')")
         elif ftype == "date":
-            placeholders.append(f"NULLIF(${idx}::text, '')::date")
+            placeholders.append(
+                f"CASE WHEN NULLIF(${idx}::text, '') ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$' "
+                f"THEN (${idx}::text)::date ELSE NULL END"
+            )
             replacements.append(f"({expr_base} ?? '')")
         elif key == "name":
             placeholders.append(f"COALESCE(NULLIF(${idx}::text, ''), 'Bản ghi mới')")
@@ -2173,6 +2184,12 @@ def build_manifest_and_sql_from_ui_schema(
     reviewed: bool = False,
 ) -> tuple[str, str]:
     """Sinh manifest.yaml + db/seed_data.sql đồng bộ 100% với UI Schema."""
+    ui_schema = validate_and_normalize_ui_schema(
+        ui_schema,
+        code_name=code_name,
+        display_name=display_name,
+        description=description,
+    )
     prefix = _prefix_from_code(code_name)
     norm_category = category if category in VALID_PLUGIN_CATEGORIES else "Operations"
 
@@ -2385,6 +2402,7 @@ async def publish_studio_plugin(
     reviewed: bool,
     plugin_repo: Any,
     parser: LocalManifestParser | None = None,
+    session: Any | None = None,
 ) -> dict[str, Any]:
     """Lưu plugin đã được Admin duyệt (#689) vào RUNTIME_PLUGINS_DIR & upsert DB."""
     if not reviewed:
@@ -2464,64 +2482,25 @@ async def publish_studio_plugin(
     if not target_dir.is_relative_to(runtime_base) or target_dir == runtime_base:
         raise ValueError("Đường dẫn plugin không hợp lệ.")
 
-    target_dir.mkdir(parents=True, exist_ok=True)
-    (target_dir / "db").mkdir(exist_ok=True)
-
-    (target_dir / "manifest.yaml").write_text(
-        final_yaml, encoding="utf-8", newline="\n"
-    )
-    (target_dir / "db" / "seed_data.sql").write_text(
-        seed_sql.rstrip() + "\n", encoding="utf-8", newline="\n"
-    )
-    (target_dir / "ui_schema.json").write_text(
-        json.dumps(norm_ui, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-
-    overview_dashboard = build_default_metabase_dashboard(
-        plugin_code=code_name,
-        display_name=effective_display_name,
-        tabs=norm_ui.get("tabs"),
-    )
-    dashboards_dir = target_dir / "dashboards"
-    dashboards_dir.mkdir(exist_ok=True)
-    (dashboards_dir / "overview.json").write_text(
-        json.dumps(overview_dashboard, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-
-    # Dọn các workflow JSON cũ không còn nằm trong manifest trước khi ghi bộ mới
-    workflows_dir = target_dir / "workflows"
-    if workflows_dir.exists() and generated_wf_files:
-        for old_file in workflows_dir.glob("*.json"):
-            if f"workflows/{old_file.name}" not in generated_wf_files:
-                old_file.unlink(missing_ok=True)
-
-    # Ghi toàn bộ n8n workflows đa node chuẩn (Webhook -> Postgres -> IF -> Mattermost -> Code)
+    all_wf_files: dict[str, dict[str, Any]] = dict(generated_wf_files)
     for wf in raw_manifest.get("workflows") or []:
         if not isinstance(wf, dict):
             continue
         wf_rel = str(wf.get("file") or "").strip()
         if not wf_rel or ".." in Path(wf_rel).parts or Path(wf_rel).is_absolute():
             continue
-        wf_file = (target_dir / wf_rel).resolve()
-        if not wf_file.is_relative_to(target_dir):
+        if wf_rel in all_wf_files:
             continue
-        wf_file.parent.mkdir(parents=True, exist_ok=True)
-        if wf_rel in generated_wf_files:
-            wf_file.write_text(
-                json.dumps(generated_wf_files[wf_rel], ensure_ascii=False, indent=2)
-                + "\n",
-                encoding="utf-8",
-                newline="\n",
+        existing_wf = (target_dir / wf_rel).resolve()
+        if existing_wf.is_relative_to(target_dir) and existing_wf.is_file():
+            all_wf_files[wf_rel] = json.loads(
+                existing_wf.read_text(encoding="utf-8-sig")
             )
-        elif not wf_file.exists():
+        else:
             hook_path = str(wf.get("webhook_path") or f"{code_name}-items-sync").strip(
                 "/"
             )
-            wf_payload = {
+            all_wf_files[wf_rel] = {
                 "_license": _LICENSE_HEADER,
                 "name": str(
                     wf.get("name")
@@ -2545,11 +2524,83 @@ async def publish_studio_plugin(
                 "active": False,
                 "settings": {"executionOrder": "v1"},
             }
+
+    actual_db_columns: dict[str, set[str]] | None = None
+    if session is not None:
+        actual_db_columns = await dry_run_seed_sql_postgres(session, seed_sql)
+
+    assert_runtime_plugin_contracts(
+        code_name=code_name,
+        raw_manifest=raw_manifest,
+        seed_sql=seed_sql,
+        ui_schema=norm_ui,
+        workflow_files=all_wf_files,
+        actual_db_columns=actual_db_columns,
+    )
+
+    staging_dir = (
+        runtime_base / f".staging_{code_name}_{uuid.uuid4().hex[:8]}"
+    ).resolve()
+    if not staging_dir.is_relative_to(runtime_base) or staging_dir == runtime_base:
+        raise ValueError("Đường dẫn staging plugin không hợp lệ.")
+
+    overview_dashboard = build_default_metabase_dashboard(
+        plugin_code=code_name,
+        display_name=effective_display_name,
+        tabs=norm_ui.get("tabs"),
+    )
+
+    try:
+        staging_dir.mkdir(parents=True, exist_ok=False)
+        (staging_dir / "db").mkdir(exist_ok=True)
+        (staging_dir / "manifest.yaml").write_text(
+            final_yaml, encoding="utf-8", newline="\n"
+        )
+        (staging_dir / "db" / "seed_data.sql").write_text(
+            seed_sql.rstrip() + "\n", encoding="utf-8", newline="\n"
+        )
+        (staging_dir / "ui_schema.json").write_text(
+            json.dumps(norm_ui, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        dashboards_dir = staging_dir / "dashboards"
+        dashboards_dir.mkdir(exist_ok=True)
+        (dashboards_dir / "overview.json").write_text(
+            json.dumps(overview_dashboard, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        for wf_rel, wf_payload in all_wf_files.items():
+            wf_file = (staging_dir / wf_rel).resolve()
+            if not wf_file.is_relative_to(staging_dir):
+                continue
+            wf_file.parent.mkdir(parents=True, exist_ok=True)
             wf_file.write_text(
                 json.dumps(wf_payload, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
                 newline="\n",
             )
+
+        if target_dir.exists():
+            backup_dir = (
+                runtime_base / f".backup_{code_name}_{uuid.uuid4().hex[:8]}"
+            ).resolve()
+            os.replace(target_dir, backup_dir)
+            try:
+                os.replace(staging_dir, target_dir)
+            except Exception:
+                if backup_dir.exists() and not target_dir.exists():
+                    os.replace(backup_dir, target_dir)
+                raise
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        else:
+            os.replace(staging_dir, target_dir)
+    except Exception:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
 
     raw_creds = [
         c.model_dump() if hasattr(c, "model_dump") else dict(c)

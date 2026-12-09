@@ -252,6 +252,54 @@ class N8nAdapter(AbstractWorkflowEnginePort):
         data = response.json()
         return data if isinstance(data, dict) else None
 
+    async def get_latest_failed_execution(
+        self, workflow_id: str
+    ) -> dict[str, Any] | None:
+        """Lấy thông tin execution lỗi gần nhất của workflow để chẩn đoán node lỗi."""
+        url = self._build_url(
+            f"executions?workflowId={workflow_id}&status=error&limit=1"
+        )
+        try:
+            response = await self._client.get(url, headers=self._headers, timeout=10.0)
+            if response.status_code != 200:
+                return None
+            payload = response.json()
+            rows = (
+                payload.get("data")
+                if isinstance(payload, dict) and isinstance(payload.get("data"), list)
+                else (payload if isinstance(payload, list) else [])
+            )
+            if not rows or not isinstance(rows[0], dict):
+                return None
+            latest = rows[0]
+            result_data = (
+                latest.get("data", {}).get("resultData", {})
+                if isinstance(latest.get("data"), dict)
+                else {}
+            )
+            err_obj = (
+                result_data.get("error")
+                if isinstance(result_data.get("error"), dict)
+                else {}
+            )
+            node_obj = (
+                err_obj.get("node") if isinstance(err_obj.get("node"), dict) else {}
+            )
+            return {
+                "execution_id": str(latest.get("id") or ""),
+                "node": str(
+                    node_obj.get("name") or result_data.get("lastNodeExecuted") or ""
+                ),
+                "message": str(err_obj.get("message") or ""),
+            }
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(
+                "Could not fetch latest failed execution for workflow %s: %s",
+                workflow_id,
+                exc,
+            )
+            return None
+
     async def update_workflow(
         self, workflow_id: str, workflow_json: dict[str, Any]
     ) -> dict[str, Any]:

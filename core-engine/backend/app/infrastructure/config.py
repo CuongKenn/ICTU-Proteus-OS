@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     CONTEXT_AUTO_SYNC_ENABLED: bool = True
     CONTEXT_AUTO_SYNC_INTERVAL_SECONDS: int = 5
     PLUGIN_INSTALL_SKIP_SAMPLE_ROWS: bool = False
+    PLUGIN_INSTALL_STRICT_WORKFLOW_ACTIVATE: bool = True
+    PLUGIN_INSTALL_SMOKE_TEST_ENABLED: bool = True
     ORION_URL: str = "http://localhost:1026"
     ORION_WEBHOOK_SECRET: str = ""
     MONGO_URL: str = "mongodb://localhost:27017"

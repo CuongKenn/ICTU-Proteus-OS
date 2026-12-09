@@ -1450,6 +1450,7 @@ async def publish_studio_plugin_endpoint(
                 ui_schema=body.ui_schema,
                 reviewed=body.reviewed,
                 plugin_repo=repo,
+                session=session,
             )
             await session.commit()
         logger.info(
