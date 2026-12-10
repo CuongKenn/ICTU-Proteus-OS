@@ -274,10 +274,11 @@ describe("WindowsDesktopShell v3", { timeout: 15000 }, () => {
     // Open Start Menu -> centered wrapper without -translate-x-1/2 conflict
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     const startDialog = screen.getByRole("dialog", {
-      name: "Windows 11 Start Menu",
+      name: "Proteus OS Start Menu",
     });
     expect(startDialog).toBeInTheDocument();
     expect(startDialog.className).not.toContain("-translate-x-1/2");
+    expect(screen.queryByText(/Windows 11/i)).not.toBeInTheDocument();
 
     // Tab 1 shows Core Platform ONLY (no plugins mixed in!)
     expect(screen.queryByText("Quản lý Dự án")).not.toBeInTheDocument();
@@ -332,14 +333,14 @@ describe("WindowsDesktopShell v3", { timeout: 15000 }, () => {
     ).toBeInTheDocument();
   });
 
-  it("opens Windows Terminal and executes neofetch and z3-proof CLI commands", () => {
+  it("opens Proteus Terminal and executes neofetch and z3-proof CLI commands", () => {
     render(<WindowsDesktopShell />);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Windows Terminal (Proteus CLI)" })
+      screen.getByRole("button", { name: "Proteus Terminal (Kernel CLI)" })
     );
     expect(
-      screen.getByRole("region", { name: "Windows Terminal (Proteus CLI)" })
+      screen.getByRole("region", { name: "Proteus Terminal (Kernel CLI)" })
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "neofetch" }));

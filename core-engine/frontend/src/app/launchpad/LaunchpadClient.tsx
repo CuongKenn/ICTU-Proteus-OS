@@ -371,7 +371,7 @@ export function LaunchpadClient() {
                 className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border border-sky-400/35 transition-colors cursor-pointer"
               >
                 <Monitor className="w-4 h-4 text-sky-300" />
-                Windows 11 OS
+                Proteus OS
               </button>
               <button
                 type="button"

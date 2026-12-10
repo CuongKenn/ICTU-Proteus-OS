@@ -174,7 +174,7 @@ export function Win11StartMenu({
       >
         <div
           role="dialog"
-          aria-label="Windows 11 Start Menu"
+          aria-label="Proteus OS Start Menu"
           onMouseDown={(e) => e.stopPropagation()}
           className={clsx(
             "pointer-events-auto w-[648px] max-w-full rounded-2xl overflow-hidden select-none",
@@ -572,7 +572,7 @@ export function Win11StartMenu({
                     className="w-full px-3 py-2 rounded-lg text-xs font-medium text-ink hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
                   >
                     <Terminal className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Mở Windows Terminal</span>
+                    <span>Mở Proteus Terminal</span>
                   </button>
                   <button
                     type="button"

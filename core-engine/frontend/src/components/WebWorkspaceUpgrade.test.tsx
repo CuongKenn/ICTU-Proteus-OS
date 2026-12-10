@@ -159,11 +159,12 @@ describe("Web Workspace UI Upgrade", { timeout: 15000 }, () => {
     });
   });
 
-  it("renders upgraded Sidebar with ICTU emblem, Windows 11 OS entry, and searchable plugins", () => {
+  it("renders upgraded Sidebar with ICTU emblem, Proteus OS entry, and searchable plugins", () => {
     render(<Sidebar />);
 
     expect(screen.getByAltText("ICTU Proteus OS")).toBeInTheDocument();
-    expect(screen.getAllByText("Windows 11 OS").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Proteus OS").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Windows 11/i)).not.toBeInTheDocument();
 
     const searchInput = screen.getByLabelText("Lọc nhanh phân hệ");
     fireEvent.change(searchInput, { target: { value: "HPDI" } });
@@ -178,6 +179,8 @@ describe("Web Workspace UI Upgrade", { timeout: 15000 }, () => {
     expect(screen.getByText("Dashboard Điều hành")).toBeInTheDocument();
     expect(screen.getByText("H-P-D-I Workspace")).toBeInTheDocument();
     expect(screen.getByText("RLS Protected")).toBeInTheDocument();
+    expect(screen.getByText("Proteus OS")).toBeInTheDocument();
+    expect(screen.queryByText(/Windows 11/i)).not.toBeInTheDocument();
   });
 
   it("renders Web Launchpad Command Deck with H-P-D-I pillars and filters business plugins by domain & search", () => {

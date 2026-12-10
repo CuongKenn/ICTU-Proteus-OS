@@ -810,7 +810,7 @@ export function Win11TerminalView({
       id: "boot-banner",
       lines: [
         {
-          text: "ICTU Proteus OS [Version 1.3.2-win11-fluent · Build 26100]",
+          text: "ICTU Proteus OS [Version 1.4.0-proteus-desktop]",
           tone: "accent",
         },
         {
@@ -863,7 +863,7 @@ export function Win11TerminalView({
         { text: "   ██╔═══╝ ██╔══██╗██║   ██║   ██║   ██╔══╝  ██║   ██║╚════██║", tone: "accent" },
         { text: "   ██║     ██║  ██║╚██████╔╝   ██║   ███████╗╚██████╔╝███████║", tone: "accent" },
         { text: `  User       : ${userName} (Keycloak OIDC SSO)`, tone: "ok" },
-        { text: "  OS Shell   : Proteus Windows 11 Fluent Desktop (24H2 Mica)" },
+        { text: "  OS Shell   : ICTU Proteus OS Desktop Environment (v1.4.0)" },
         { text: "  Architecture: 4-Space H-P-D-I + Layer 3 Live Digital Twin" },
         { text: "  Isolation  : PostgreSQL 15 FORCE ROW LEVEL SECURITY (Multi-Tenant)" },
         { text: "  AI Safety  : Z3 Theorem Prover + Mattermost HITL Gate" },
@@ -891,7 +891,7 @@ export function Win11TerminalView({
             ];
     } else if (lower === "z3-proof" || lower === "z3" || lower === "verify") {
       response = [
-        { text: "[Z3-SMT] Khởi chạy bộ giải định lý Microsoft Z3 trên tập luật Poka-yoke...", tone: "accent" },
+        { text: "[Z3-SMT] Khởi chạy bộ giải định lý Z3 SMT Solver trên tập luật Poka-yoke...", tone: "accent" },
         { text: "  Case 1: CREATE procurement_request (amount = 35,000,000 VND, tenant = current_rls)", tone: "default" },
         { text: "    ⊢ TenantIsolation(SAT) ∧ BudgetPositive(SAT) ∧ HITLRequired(WRITE) => VERIFIED [SAT · 8.4ms]", tone: "ok" },
         { text: "  Case 2: TRANSFER asset (from_room = 'C1-202', to_room = 'C1-202')", tone: "default" },
@@ -908,7 +908,7 @@ export function Win11TerminalView({
       onRunSplitDemo();
       response = [
         {
-          text: "✓ Đã kích hoạt Windows 11 Snap Layout 50/50 (Bản sao số | Trung tâm Phê duyệt).",
+          text: "✓ Đã kích hoạt Proteus OS Snap Layout 50/50 (Bản sao số | Trung tâm Phê duyệt).",
           tone: "ok",
         },
       ];
@@ -987,7 +987,7 @@ export function Win11TerminalView({
         </div>
 
         <span className="text-[10.5px] text-slate-400 pr-2 hidden sm:inline">
-          Windows Terminal · AGPL-3.0
+          Proteus Terminal · AGPL-3.0
         </span>
       </div>
 
@@ -1172,8 +1172,8 @@ export function Win11PersonalizeView({
       {/* Left Settings Rail */}
       <aside className="w-48 sm:w-56 border-r border-line bg-paper-white/80 p-3 space-y-1 shrink-0 overflow-y-auto">
         <div className="px-2 pb-2 mb-1 border-b border-line">
-          <div className="text-xs font-bold text-ink">Windows 11 Settings</div>
-          <div className="text-[11px] text-dim">Proteus 24H2 Fluent Shell</div>
+          <div className="text-xs font-bold text-ink">Cài đặt Proteus OS</div>
+          <div className="text-[11px] text-dim">ICTU Proteus OS v1.4.0</div>
         </div>
         {[
           { id: "wallpaper" as const, label: "Cá nhân hóa & Hình nền", icon: Palette },
@@ -1278,7 +1278,7 @@ export function Win11PersonalizeView({
 
             <div>
               <h4 className="text-xs font-semibold text-ink-soft mb-2.5">
-                Bộ sưu tập Hình nền 3D Windows 11 Bloom ({WIN11_WALLPAPERS.length})
+                Bộ sưu tập Hình nền ICTU Proteus OS ({WIN11_WALLPAPERS.length})
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {WIN11_WALLPAPERS.map((wp) => {
@@ -1342,7 +1342,7 @@ export function Win11PersonalizeView({
             <div className="p-4 rounded-xl border border-line bg-paper-white flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-semibold text-ink">
-                  Chế độ Bảo vệ mắt (Windows Night Light)
+                  Chế độ Bảo vệ mắt (Night Light)
                 </div>
                 <div className="text-[11px] text-dim">
                   Giảm ánh sáng xanh khi làm việc ca tối
@@ -1368,7 +1368,7 @@ export function Win11PersonalizeView({
                   Chế độ Toàn màn hình Hệ điều hành (Trình diễn Ban Giám Khảo)
                 </div>
                 <div className="text-[11px] text-dim">
-                  Ẩn hoàn toàn thanh địa chỉ trình duyệt để biến màn hình thành Hệ điều hành Windows 11 nguyên bản
+                  Ẩn hoàn toàn thanh địa chỉ trình duyệt để trải nghiệm không gian Hệ điều hành Proteus OS toàn màn hình
                 </div>
               </div>
               <button
@@ -1390,7 +1390,7 @@ export function Win11PersonalizeView({
                   Căn chỉnh Thanh Taskbar
                 </div>
                 <div className="text-[11px] text-dim mt-0.5">
-                  Chính giữa chuẩn Windows 11 hoặc căn góc trái cổ điển
+                  Căn chính giữa hiện đại hoặc căn góc trái cổ điển
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1404,7 +1404,7 @@ export function Win11PersonalizeView({
                       : "bg-paper-subtle text-ink"
                   )}
                 >
-                  Chính giữa (Win 11)
+                  Chính giữa
                 </button>
                 <button
                   type="button"
@@ -1492,10 +1492,10 @@ export function Win11PersonalizeView({
               </div>
               <div>
                 <div className="text-sm font-bold text-ink">
-                  ICTU Proteus OS — Windows 11 Enterprise Edition (24H2)
+                  ICTU Proteus OS — Enterprise Digital Operating System (v1.4.0)
                 </div>
                 <div className="text-xs text-dim">
-                  Phiên bản v1.3.2 · Kiến trúc 4 Không gian H-P-D-I + Bản sao số Layer 3
+                  Phiên bản v1.4.0 · Kiến trúc 4 Không gian H-P-D-I + Bản sao số Layer 3
                 </div>
               </div>
             </div>

@@ -372,7 +372,7 @@ export function Win11Window({
           <button
             type="button"
             onClick={() => setShowSnapMenu((v) => !v)}
-            title="Mở bảng chia màn hình Windows 11 Snap Layouts"
+            title="Mở bảng chia màn hình Proteus OS Snap Layouts"
             aria-label="Mở bảng Snap Layouts"
             className={clsx(
               "h-full w-9 flex items-center justify-center transition-colors cursor-pointer",
@@ -406,7 +406,7 @@ export function Win11Window({
               onClick={() =>
                 onSnap(win.instanceId, isMaximized ? "none" : "maximized")
               }
-              title="Phóng to / Rê chuột để mở Windows 11 Snap Layouts"
+              title="Phóng to / Rê chuột để mở Proteus OS Snap Layouts"
               aria-label="Phóng to hoặc chia màn hình"
               className="h-full w-11 flex items-center justify-center text-ink-soft hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
@@ -462,7 +462,7 @@ export function Win11Window({
                 className="absolute right-0 top-[39px] z-50 p-3 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-300/80 dark:border-slate-700 shadow-2xl w-[296px]"
               >
                 <div className="text-[11px] font-semibold text-dim mb-2 flex items-center justify-between">
-                  <span>Windows 11 Snap Layouts</span>
+                  <span>Proteus OS Snap Layouts</span>
                   <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold">
                     12 vùng ghép
                   </span>

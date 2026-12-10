@@ -157,54 +157,14 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
           </Link>
         )}
 
-        {/* Windows 11 OS Mode Switcher */}
+        {/* Proteus OS Desktop Mode Switcher */}
         <Link
           href="/desktop"
-          title="Chuyển sang Giao diện Hệ điều hành Windows 11"
+          title="Chuyển sang Giao diện Hệ điều hành Proteus OS"
           className="h-8 px-3 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
         >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-            className="shrink-0"
-          >
-            <rect
-              x="2.5"
-              y="2.5"
-              width="8.5"
-              height="8.5"
-              rx="1.5"
-              fill="currentColor"
-            />
-            <rect
-              x="13"
-              y="2.5"
-              width="8.5"
-              height="8.5"
-              rx="1.5"
-              fill="currentColor"
-            />
-            <rect
-              x="2.5"
-              y="13"
-              width="8.5"
-              height="8.5"
-              rx="1.5"
-              fill="currentColor"
-            />
-            <rect
-              x="13"
-              y="13"
-              width="8.5"
-              height="8.5"
-              rx="1.5"
-              fill="currentColor"
-            />
-          </svg>
-          <span className="hidden sm:inline">Windows 11 OS</span>
+          <Monitor className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden sm:inline">Proteus OS</span>
         </Link>
         <LanguageToggle />
         <ThemeToggle />
@@ -317,7 +277,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
                       className="w-full px-3 py-2 text-[13px] font-medium rounded-xl transition-colors flex items-center gap-2.5 text-ink hover:bg-paper-subtle"
                     >
                       <Monitor className="w-4 h-4 text-accent" />
-                      Chế độ Windows 11 OS
+                      Chế độ Proteus OS
                     </Link>
                     <Link
                       href="/settings"

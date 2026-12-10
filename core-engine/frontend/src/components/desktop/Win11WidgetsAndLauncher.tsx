@@ -91,7 +91,7 @@ export function Win11WidgetsBoard({
       />
       <aside
         role="dialog"
-        aria-label="Windows 11 Widgets Board"
+        aria-label="Proteus OS Widgets Board"
         onMouseDown={(e) => e.stopPropagation()}
         className="fixed left-3 top-3 bottom-[56px] z-[118] w-[420px] max-w-[calc(100vw-24px)] rounded-2xl p-4 overflow-y-auto select-none bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/90 shadow-[0_24px_64px_rgba(2,6,23,0.45)] animate-scale-in origin-bottom-left space-y-3.5"
       >
@@ -356,7 +356,7 @@ export function Win11CommandPalette({
         title: isFullscreen
           ? "Thoát chế độ Toàn màn hình Hệ điều hành"
           : "Bật Toàn màn hình Hệ điều hành (F11 Showcase)",
-        subtitle: "Ẩn thanh trình duyệt để trình chiếu Windows 11 nguyên bản",
+        subtitle: "Ẩn thanh trình duyệt để trình chiếu Proteus OS toàn màn hình",
         badge: makeActionIcon(
           "linear-gradient(135deg,#4F46E5,#7C3AED)",
           <Maximize2 className="w-4 h-4" />
@@ -377,7 +377,7 @@ export function Win11CommandPalette({
       },
       {
         id: "cmd-terminal",
-        title: "Mở Windows Terminal (Proteus Kernel CLI)",
+        title: "Mở Proteus Terminal (Proteus Kernel CLI)",
         subtitle: "Chạy neofetch, z3-proof và kiểm tra dịch vụ lõi",
         badge: makeActionIcon(
           "linear-gradient(135deg,#1E293B,#0F172A)",
@@ -399,7 +399,7 @@ export function Win11CommandPalette({
       },
       {
         id: "cmd-lock",
-        title: "Khóa màn hình Windows 11 (Alt + L)",
+        title: "Khóa màn hình Proteus OS (Alt + L)",
         subtitle: "Bảo vệ phiên làm việc Keycloak Zero-Trust",
         badge: makeActionIcon(
           "linear-gradient(135deg,#D97706,#B45309)",
@@ -483,7 +483,7 @@ export function Win11CommandPalette({
       <div className="fixed inset-x-0 top-[14vh] z-[140] flex justify-center px-3 pointer-events-none">
         <div
           role="dialog"
-          aria-label="Windows Command Launcher"
+          aria-label="Proteus Command Launcher"
           onMouseDown={(e) => e.stopPropagation()}
           onKeyDown={handleKeyDown}
           className="pointer-events-auto w-[580px] max-w-full rounded-2xl overflow-hidden select-none bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/90 shadow-[0_28px_72px_rgba(2,6,23,0.5)] animate-scale-in"
@@ -560,7 +560,7 @@ export function Win11CommandPalette({
 
           <div className="h-8 px-4 bg-slate-100/90 dark:bg-slate-950/70 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[10.5px] text-dim">
             <span>↑↓ Di chuyển · Enter Thực thi · Esc Đóng</span>
-            <span>PowerToys Run · Proteus OS</span>
+            <span>Command Launcher · Proteus OS</span>
           </div>
         </div>
       </div>
@@ -588,7 +588,7 @@ export function Win11SnapAssistOverlay({
   return (
     <div
       role="region"
-      aria-label="Windows 11 Snap Assist"
+      aria-label="Proteus OS Snap Assist"
       style={{
         left: bounds.x,
         top: bounds.y,
@@ -602,7 +602,7 @@ export function Win11SnapAssistOverlay({
           <div>
             <div className="text-xs font-bold text-ink flex items-center gap-1.5">
               <SquareSplitHorizontal className="w-3.5 h-3.5 text-blue-600" />
-              <span>Windows 11 Snap Assist</span>
+              <span>Proteus OS Snap Assist</span>
             </div>
             <div className="text-[11px] text-dim mt-0.5">
               Chọn ứng dụng để ghép vào nửa màn hình còn lại

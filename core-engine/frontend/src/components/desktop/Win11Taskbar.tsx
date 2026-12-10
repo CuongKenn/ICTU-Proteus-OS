@@ -80,45 +80,17 @@ interface Win11TaskbarProps {
   onNavigateHref: (href: string) => void;
 }
 
-function Windows11StartLogo() {
+function ProteusStartLogo() {
   return (
-    <svg
-      width="21"
-      height="21"
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="win11-tl" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#60A5FA" />
-          <stop offset="100%" stopColor="#2563EB" />
-        </linearGradient>
-        <linearGradient id="win11-br" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#3B82F6" />
-          <stop offset="100%" stopColor="#1D4ED8" />
-        </linearGradient>
-      </defs>
-      <rect
-        x="2.2"
-        y="2.2"
-        width="8.8"
-        height="8.8"
-        rx="1.7"
-        fill="url(#win11-tl)"
+    <div className="w-[26px] h-[26px] rounded-lg bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 p-0.5 shadow-[0_2px_8px_rgba(37,99,235,0.4)] flex items-center justify-center overflow-hidden">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/ictu-emblem.png"
+        alt=""
+        aria-hidden="true"
+        className="w-[20px] h-[20px] object-contain"
       />
-      <rect x="13" y="2.2" width="8.8" height="8.8" rx="1.7" fill="#2563EB" />
-      <rect x="2.2" y="13" width="8.8" height="8.8" rx="1.7" fill="#2563EB" />
-      <rect
-        x="13"
-        y="13"
-        width="8.8"
-        height="8.8"
-        rx="1.7"
-        fill="url(#win11-br)"
-      />
-    </svg>
+    </div>
   );
 }
 
@@ -367,7 +339,7 @@ export function Win11Taskbar({
             className="pointer-events-auto p-3.5 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/90 shadow-2xl select-none animate-scale-in"
           >
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2 flex items-center justify-between gap-6">
-              <span>Windows 11 Virtual Desktops (Task View)</span>
+              <span>Không gian Màn hình ảo Proteus OS (Task View)</span>
               <button
                 type="button"
                 onClick={() => {
@@ -419,17 +391,17 @@ export function Win11Taskbar({
         </div>
       )}
 
-      {/* ─── Windows 11 Quick Settings Flyout (Solid Frosted Mica) ─────────── */}
+      {/* ─── Proteus OS Quick Settings Flyout ─────────────────────────────── */}
       {showQuickSettings && (
         <div
           role="dialog"
-          aria-label="Windows 11 Quick Settings"
+          aria-label="Proteus OS Quick Settings"
           onMouseDown={(e) => e.stopPropagation()}
           className="fixed right-3 bottom-[56px] z-[115] w-[356px] max-w-[calc(100vw-24px)] p-4 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/90 shadow-2xl select-none space-y-3.5 animate-scale-in origin-bottom-right"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-900 dark:text-white">
-              Windows 11 Control Center
+              Proteus OS Control Center
             </span>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
               <ShieldCheck className="w-3 h-3" />
@@ -553,7 +525,7 @@ export function Win11Taskbar({
           <div>
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5 flex items-center gap-1.5">
               <Palette className="w-3.5 h-3.5" />
-              <span>Hình nền Hệ điều hành ICTU &amp; Fluent</span>
+              <span>Hình nền Hệ điều hành ICTU Proteus OS</span>
             </div>
             <div className="grid grid-cols-6 gap-1.5">
               {WIN11_WALLPAPERS.map((wp) => (
@@ -584,7 +556,7 @@ export function Win11Taskbar({
               className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1.5 cursor-pointer"
             >
               <Settings className="w-3.5 h-3.5" />
-              <span>Windows Settings</span>
+              <span>Cài đặt Proteus OS</span>
             </button>
             <button
               type="button"
@@ -613,7 +585,7 @@ export function Win11Taskbar({
           WINDOWS 11 24H2 BOTTOM TASKBAR — High-Contrast Frosted Mica (/95 & /90)
          ═══════════════════════════════════════════════════════════════════════ */}
       <footer
-        aria-label="Windows 11 Taskbar"
+        aria-label="Proteus OS Taskbar"
         style={{ height: WIN11_TASKBAR_HEIGHT }}
         className={clsx(
           "fixed inset-x-0 bottom-0 z-[100] px-2.5 items-center select-none bg-white/95 dark:bg-slate-950/90 backdrop-blur-2xl border-t border-slate-200/90 dark:border-slate-800/90 shadow-[0_-4px_24px_rgba(2,6,23,0.22)]",
@@ -631,8 +603,8 @@ export function Win11Taskbar({
                 closeFlyouts();
                 onToggleWidgets();
               }}
-              aria-label="Mở Windows 11 Widgets"
-              title="Mở bảng tiện ích Windows 11 Widgets (Alt + W)"
+              aria-label="Mở Proteus OS Widgets"
+              title="Mở bảng tiện ích Proteus OS Widgets (Alt + W)"
               className={clsx(
                 "hidden lg:flex h-9 px-2.5 rounded-lg items-center gap-2 transition-colors cursor-pointer",
                 widgetsOpen
@@ -678,7 +650,7 @@ export function Win11Taskbar({
                 : "hover:bg-slate-200/70 dark:hover:bg-white/10"
             )}
           >
-            <Windows11StartLogo />
+            <ProteusStartLogo />
           </button>
 
           <button
@@ -688,7 +660,7 @@ export function Win11Taskbar({
               onToggleCommandPalette();
             }}
             aria-label="Tìm kiếm phân hệ"
-            title="Windows Search & Command Launcher (Alt + Space)"
+            title="Tìm kiếm & Khởi chạy lệnh Proteus OS (Alt + Space)"
             className={clsx(
               "hidden sm:flex items-center gap-2 h-8 px-3 mx-0.5 rounded-full border text-xs transition-colors cursor-pointer shrink-0",
               commandOpen
@@ -729,8 +701,8 @@ export function Win11Taskbar({
                 closeFlyouts();
                 onToggleWidgets();
               }}
-              title="Windows 11 Widgets"
-              aria-label="Mở Windows 11 Widgets"
+              title="Proteus OS Widgets"
+              aria-label="Mở Proteus OS Widgets"
               className={clsx(
                 "w-10 h-10 rounded-lg flex items-center justify-center transition-all cursor-pointer shrink-0",
                 widgetsOpen

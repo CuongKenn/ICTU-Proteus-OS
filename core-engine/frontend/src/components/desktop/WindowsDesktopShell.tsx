@@ -508,7 +508,7 @@ export function WindowsDesktopShell() {
       },
       {
         id: "win11-terminal",
-        title: "Windows Terminal (Proteus CLI)",
+        title: "Proteus Terminal (Kernel CLI)",
         shortTitle: "Terminal",
         subtitle: "Kernel Shell & Z3 SMT Formal Verifier",
         category: "utility",
@@ -521,7 +521,7 @@ export function WindowsDesktopShell() {
         pinnedByDefault: true,
         onDesktopByDefault: true,
         defaultSize: { width: 880, height: 550 },
-        version: "1.21.24",
+        version: "1.4.0",
       },
       {
         id: "launchpad-overview",
@@ -569,11 +569,11 @@ export function WindowsDesktopShell() {
         tileBg: "rgba(5, 150, 105, 0.15)",
         pinnedByDefault: true,
         defaultSize: { width: 880, height: 560 },
-        version: "24H2",
+        version: "1.4.0",
       },
       {
         id: "win11-settings",
-        title: "Windows 11 Settings",
+        title: "Cài đặt Proteus OS",
         shortTitle: "Cài đặt OS",
         subtitle: "Cá nhân hóa Hình nền, Taskbar & Màn hình",
         category: "utility",
@@ -585,7 +585,7 @@ export function WindowsDesktopShell() {
         tileBg: "rgba(37, 99, 235, 0.14)",
         pinnedByDefault: true,
         defaultSize: { width: 900, height: 580 },
-        version: "24H2",
+        version: "1.4.0",
       },
     ];
 
@@ -1551,7 +1551,7 @@ export function WindowsDesktopShell() {
                     className="w-full px-3 py-2 rounded-lg text-ink hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
                   >
                     <Terminal className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Mở trong Windows Terminal</span>
+                    <span>Mở trong Proteus Terminal</span>
                   </button>
 
                   <button
@@ -1564,7 +1564,7 @@ export function WindowsDesktopShell() {
                     className="w-full px-3 py-2 rounded-lg text-ink hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
                   >
                     <Search className="w-3.5 h-3.5 text-blue-600" />
-                    <span>PowerToys Run (Alt + Space)</span>
+                    <span>Tìm kiếm nhanh (Alt + Space)</span>
                   </button>
 
                   <button
@@ -1653,7 +1653,7 @@ export function WindowsDesktopShell() {
                       <span className="text-dim">Định tuyến:</span>
                       <span className="font-mono text-ink">
                         {propertiesApp.route ||
-                          `win11://${propertiesApp.builtinView}`}
+                          `proteus://${propertiesApp.builtinView}`}
                       </span>
                     </div>
                     <div className="flex justify-between">
@@ -1890,7 +1890,7 @@ function Win11LockScreen({
   return (
     <div
       role="dialog"
-      aria-label="Windows 11 Lock Screen"
+      aria-label="Proteus OS Lock Screen"
       className="fixed inset-0 z-[200] flex flex-col items-center justify-between py-16 px-6 text-white overflow-hidden"
     >
       <Win11WallpaperCanvas preset={preset} />

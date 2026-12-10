@@ -147,8 +147,8 @@ export const WIN11_WALLPAPERS: WallpaperPreset[] = [
   },
   {
     id: "bloom-cobalt",
-    name: "Windows 11 Bloom Signature",
-    subtitle: "Cánh hoa lụa 3D Fluent Cobalt",
+    name: "Proteus Cobalt Silk",
+    subtitle: "Dải lụa 3D Cobalt đặc trưng",
     recommendedTheme: "dark",
     variant: "bloom-dark",
     backgroundCss:
@@ -158,7 +158,7 @@ export const WIN11_WALLPAPERS: WallpaperPreset[] = [
   },
   {
     id: "bloom-light",
-    name: "Windows 11 Sun Valley Day",
+    name: "Proteus Daylight Silk",
     subtitle: "Ánh sáng lụa xanh ngọc ban ngày",
     recommendedTheme: "light",
     variant: "bloom-day",
@@ -169,8 +169,8 @@ export const WIN11_WALLPAPERS: WallpaperPreset[] = [
   },
   {
     id: "fluent-aurora",
-    name: "Fluent Sapphire & Violet Silk",
-    subtitle: "Dải lụa sóng âm 24H2 hiện đại",
+    name: "Proteus Sapphire & Violet",
+    subtitle: "Dải lụa sóng âm quang học hiện đại",
     recommendedTheme: "dark",
     variant: "sapphire-silk",
     backgroundCss:

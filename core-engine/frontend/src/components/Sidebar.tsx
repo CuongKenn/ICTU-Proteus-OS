@@ -45,7 +45,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Không gian Điều hành",
     items: [
       { id: "launchpad", label: "Dashboard", icon: LayoutDashboard, href: "/launchpad" },
-      { id: "desktop", label: "Windows 11 OS", icon: Monitor, href: "/desktop", highlight: true },
+      { id: "desktop", label: "Proteus OS", icon: Monitor, href: "/desktop", highlight: true },
       { id: "digital-twin", label: "Bản sao số (Digital Twin)", icon: Network, href: "/digital-twin" },
       { id: "approvals", label: "Trung tâm Phê duyệt", icon: ClipboardCheck, href: "/approvals" },
       { id: "ai", label: "Proteus AI", icon: Bot, href: "/ai" },
