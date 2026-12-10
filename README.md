@@ -115,6 +115,16 @@ Toàn bộ hệ thống **Proteus OS** được module hóa thành **5 phân vù
   <p><em>Sơ đồ Kiến trúc Công nghệ &amp; 4 Luồng Ngữ nghĩa Hệ thống Proteus OS</em></p>
 </div>
 
+<div align="center">
+  <img src="./docs/images/architecture_layers_v2.svg" alt="Proteus OS 3-Tier DX-OS Layered Architecture with Input-Process-Output Flow" width="100%">
+  <p><em>Sơ đồ Kiến trúc Phân tầng 3 Lớp &amp; Luồng Input → Process → Output (Proteus OS · DX-OS · H-P-D-I)</em></p>
+</div>
+
+### Mô hình Tháp 3 tầng theo luồng Input → Process → Output
+* **Tầng 3 — Ứng dụng Mỏng & Trải nghiệm *(Thin Applications)*:** Tiếp nhận **Input** từ thao tác Web/Desktop/PWA, câu lệnh AI tự nhiên, Form Public Intake, tệp `manifest.yaml` và tài liệu Wiki P.A.R.A → **Process** qua `Next.js 14 Launchpad`, **Plugin Ecosystem** (MFE · SDK · AI Plugin Studio), `Outline Wiki`, `Mattermost`, `Metabase BI` → trả về **Output** là giao diện plugin nạp động, dashboard BI nhúng JWT, câu trả lời AI có trích dẫn Wiki, thẻ duyệt HITL 1 chạm và cảnh báo Push/SLA.
+* **Tầng 2 — Vi nhân Điều phối & Dịch vụ Lõi *(Micro-Kernel Open-Core)*:** Tiếp nhận **Input** gồm API Request + JWT/Tenant, lệnh DX-DSL, gói plugin (SQL + n8n), sự kiện Webhook/Bus và luật Poka-Yoke/SLA → **Process** qua `FastAPI Core` (Saga 6 bước + Rollback, RBAC 3 tầng), `Poka-Yoke + Z3 SMT Solver`, `OpenAI API` (ReAct · DX-DSL · RAG, tương thích Ollama), `n8n Engine`, `Hasura GraphQL` và `FIWARE Orion-LD` → tạo **Output** là phán quyết Z3 `SAT/UNSAT`, chặn lỗi trước khi lưu, workflow n8n Active (đã smoke test), dữ liệu realtime `<2s` và thực thể NGSI-LD.
+* **Tầng 1 — Nền tảng Dày *(Thick Foundation)*:** Tiếp nhận **Input** gồm lưu lượng HTTPS/TLS, phiên SSO OIDC + 2FA, giao dịch SQL + Outbox, vector chunk và telemetry/logs → **Process** qua `Traefik v3.7`, `Keycloak 26`, `PostgreSQL 16 + PostGIS`, `Redis 7`, `Qdrant`, `Grafana · Prometheus · Loki` và `Docker Compose` → bảo đảm **Output** là dữ liệu cô lập `FORCE RLS`, Audit Log băm SHA-256, kết xuất chủ quyền NĐ 13 JSON/CSV, dashboard giám sát và bản sao lưu DR Drill.
+
 ### Giải mã 4 luồng dữ liệu & 5 phân vùng chính
 1. **Giao diện (Presentation Layer):** `Next.js 14 Launchpad` (BFF + Proxy an toàn, không lộ access token xuống trình duyệt), `Plugins MFE Gateway` (Module Federation nạp UI động từ `plugins/<code>/frontend`), `Outline Wiki` (kho tri thức RAG), `Metabase BI` (báo cáo nhúng IFrame ký JWT) và `Mattermost` (ChatOps & duyệt lệnh AI **HITL**).
 2. **Edge & Định danh (Ingress & IAM):** `Traefik Proxy v3.7` tiếp nhận HTTPS/TLS (Let's Encrypt) và định tuyến qua Path/Host; `Keycloak 26` xác thực tập trung **OIDC/JWT**, nhúng claim `x-hasura-tenant-id` / `x-hasura-default-role` và bắt buộc **2FA TOTP** với tài khoản quản trị.
