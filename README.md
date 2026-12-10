@@ -115,6 +115,16 @@ Toàn bộ hệ thống **Proteus OS** được module hóa thành **5 phân vù
   <p><em>Sơ đồ Kiến trúc Công nghệ &amp; 4 Luồng Ngữ nghĩa Hệ thống Proteus OS</em></p>
 </div>
 
+<div align="center">
+  <img src="./docs/images/architecture_layers_v1.svg" alt="Proteus OS 3-Tier DX-OS Layered Architecture Diagram" width="100%">
+  <p><em>Sơ đồ Kiến trúc Phân tầng 3 Lớp Proteus OS (Nền tảng Dày – Dịch vụ Lõi – Ứng dụng Mỏng · 4 Trục H-P-D-I)</em></p>
+</div>
+
+### Mô hình Tháp 3 tầng (Nền tảng Dày – Dịch vụ Lõi – Ứng dụng Mỏng)
+* **Tầng 3 — Ứng dụng Mỏng & Trải nghiệm *(Thin Applications)*:** `Next.js 14 Launchpad` (Web/Desktop + PWA), **Hệ sinh thái Plugin** khai báo mỏng qua `manifest.yaml` · MFE · SDK · AI Plugin Studio (không sửa mã lõi), cùng các bề mặt `[H]` / `[D]` (`Outline Wiki` P.A.R.A, `Mattermost` ChatOps & HITL, `Metabase BI`, Digital Twin 2D).
+* **Tầng 2 — Vi nhân Điều phối & Dịch vụ Lõi *(Micro-Kernel Open-Core)*:** `FastAPI Core` (Hexagonal, Saga 6 bước + Rollback, RBAC 3 tầng), `Poka-Yoke + Z3 SMT Solver` (chứng minh ràng buộc toán học trước khi lưu + SLA Watchdog), `OpenAI API` (ReAct + DX-DSL + RAG Grounding, tương thích Ollama), `n8n Engine`, `Hasura GraphQL` và `FIWARE Orion-LD` (ETSI NGSI-LD, Anti-Loop, Replay DLQ).
+* **Tầng 1 — Nền tảng Dày *(Thick Foundation)*:** `Traefik v3.7` + `Keycloak 26` (SSO OIDC, 2FA, Offboarding 1 chạm), `PostgreSQL 16 + PostGIS` (`FORCE RLS`, Outbox, Audit SHA-256, NĐ 13/2023), `Redis 7` Event Bus, `Qdrant` Vector DB, `Grafana · Prometheus · Loki` và `Docker Compose` (100% Build from Source).
+
 ### Giải mã 4 luồng dữ liệu & 5 phân vùng chính
 1. **Giao diện (Presentation Layer):** `Next.js 14 Launchpad` (BFF + Proxy an toàn, không lộ access token xuống trình duyệt), `Plugins MFE Gateway` (Module Federation nạp UI động từ `plugins/<code>/frontend`), `Outline Wiki` (kho tri thức RAG), `Metabase BI` (báo cáo nhúng IFrame ký JWT) và `Mattermost` (ChatOps & duyệt lệnh AI **HITL**).
 2. **Edge & Định danh (Ingress & IAM):** `Traefik Proxy v3.7` tiếp nhận HTTPS/TLS (Let's Encrypt) và định tuyến qua Path/Host; `Keycloak 26` xác thực tập trung **OIDC/JWT**, nhúng claim `x-hasura-tenant-id` / `x-hasura-default-role` và bắt buộc **2FA TOTP** với tài khoản quản trị.
